@@ -1,0 +1,1172 @@
+{
+  "label": "DOCUMENT-DERIVED. Written by the builder (Claude Code), NOT by a payroll specialist. Each expected value was worked by hand from the table cited, before the rule data was written, and is not taken from the code. A specialist-written case in this folder overrides any case here and the code.",
+  "asOf": "2026-06-15",
+  "cases": [
+    {
+      "id": "SSS-01",
+      "inputs": {
+        "monthly_compensation": "4000"
+      },
+      "expected": {
+        "ph.sss_employee": "250",
+        "ph.sss_employer": "500",
+        "ph.sss_ec": "10"
+      },
+      "working": "4,000 is below 5,250, the first row: MSC 5,000. Regular SS employee 250.00, employer 500.00, EC 10.00 (SSS circular 2024-006 table).",
+      "source": "inputs/sss/Cir-2024-006-Employers.jpg, row 'BELOW 5,250'"
+    },
+    {
+      "id": "SSS-02",
+      "inputs": {
+        "monthly_compensation": "5250"
+      },
+      "expected": {
+        "ph.sss_employee": "275",
+        "ph.sss_employer": "550",
+        "ph.sss_ec": "10"
+      },
+      "working": "5,250 starts the row 5,250 to 5,749.99: MSC 5,500. Employee 275.00, employer 550.00, EC 10.00.",
+      "source": "inputs/sss/Cir-2024-006-Employers.jpg"
+    },
+    {
+      "id": "SSS-04",
+      "inputs": {
+        "monthly_compensation": "14250"
+      },
+      "expected": {
+        "ph.sss_employee": "725",
+        "ph.sss_employer": "1450",
+        "ph.sss_ec": "10"
+      },
+      "working": "14,250 starts the row 14,250 to 14,749.99: MSC 14,500. Employee 725.00, employer 1,450.00, EC 10.00. Cross-check with the printed total column: employer total 1,460.00 = 1,450.00 + 10.00; employee 725.00; grand total 2,185.00 = 1,460.00 + 725.00.",
+      "source": "inputs/sss/Cir-2024-006-Employers.jpg"
+    },
+    {
+      "id": "SSS-05",
+      "inputs": {
+        "monthly_compensation": "14749.99"
+      },
+      "expected": {
+        "ph.sss_employee": "725",
+        "ph.sss_employer": "1450",
+        "ph.sss_ec": "10"
+      },
+      "working": "14,749.99 is the last centavo of the row 14,250 to 14,749.99: same row as SSS-04.",
+      "source": "inputs/sss/Cir-2024-006-Employers.jpg"
+    },
+    {
+      "id": "SSS-06",
+      "inputs": {
+        "monthly_compensation": "14750"
+      },
+      "expected": {
+        "ph.sss_employee": "750",
+        "ph.sss_employer": "1500",
+        "ph.sss_ec": "30"
+      },
+      "working": "14,750 starts the row 14,750 to 15,249.99: MSC 15,000. Employee 750.00, employer 1,500.00, and the EC share is 30.00 from this row up (it is 10.00 in every row above it).",
+      "source": "inputs/sss/Cir-2024-006-Employers.jpg"
+    },
+    {
+      "id": "SSS-07",
+      "inputs": {
+        "monthly_compensation": "20000"
+      },
+      "expected": {
+        "ph.sss_employee": "1000",
+        "ph.sss_employer": "2000",
+        "ph.sss_ec": "30"
+      },
+      "working": "Row 19,750 to 20,249.99: MSC 20,000, the top of the regular SS program. Employee 1,000.00, employer 2,000.00, EC 30.00, no MPF.",
+      "source": "inputs/sss/Cir-2024-006-Employers.jpg"
+    },
+    {
+      "id": "SSS-08",
+      "inputs": {
+        "monthly_compensation": "20250"
+      },
+      "expected": {
+        "ph.sss_employee": "1025",
+        "ph.sss_employer": "2050",
+        "ph.sss_ec": "30"
+      },
+      "working": "Row 20,250 to 20,749.99: MSC 20,500: regular SS on 20,000 plus MPF on 500. Employee 1,000.00 + MPF 25.00 = 1,025.00. Employer 2,000.00 + MPF 50.00 = 2,050.00. EC 30.00.",
+      "source": "inputs/sss/Cir-2024-006-Employers.jpg"
+    },
+    {
+      "id": "SSS-09",
+      "inputs": {
+        "monthly_compensation": "27300"
+      },
+      "expected": {
+        "ph.sss_employee": "1375",
+        "ph.sss_employer": "2750",
+        "ph.sss_ec": "30"
+      },
+      "working": "Row 27,250 to 27,749.99: MSC 27,500. Employee 1,000.00 + MPF 375.00 = 1,375.00 (printed). Employer 2,000.00 + MPF 750.00 = 2,750.00. EC 30.00.",
+      "source": "inputs/sss/Cir-2024-006-Employers.jpg"
+    },
+    {
+      "id": "SSS-10",
+      "inputs": {
+        "monthly_compensation": "34750"
+      },
+      "expected": {
+        "ph.sss_employee": "1750",
+        "ph.sss_employer": "3500",
+        "ph.sss_ec": "30"
+      },
+      "working": "Last row '34,750 - Over': MSC 35,000. Employee 1,000.00 + MPF 750.00 = 1,750.00. Employer 2,000.00 + MPF 1,500.00 = 3,500.00. EC 30.00. Printed grand total 5,280.00 = 1,750 + 3,500 + 30.",
+      "source": "inputs/sss/Cir-2024-006-Employers.jpg"
+    },
+    {
+      "id": "SSS-11",
+      "inputs": {
+        "monthly_compensation": "80000"
+      },
+      "expected": {
+        "ph.sss_employee": "1750",
+        "ph.sss_employer": "3500",
+        "ph.sss_ec": "30"
+      },
+      "working": "Anything over 34,750 is the same last row as SSS-10.",
+      "source": "inputs/sss/Cir-2024-006-Employers.jpg"
+    },
+    {
+      "id": "PHIC-01",
+      "inputs": {
+        "monthly_basic_salary": "8000"
+      },
+      "expected": {
+        "ph.philhealth_premium": "500",
+        "ph.philhealth_employee": "250",
+        "ph.philhealth_employer": "250"
+      },
+      "working": "8,000 is under the income floor of 10,000, so the premium is on 10,000: 10,000 x 5% = 500.00. Shared equally: 250.00 each (RA 7875 as amended, Sec. 17 and 19(a)).",
+      "source": "inputs/philhealth/PA2025-0002.pdf; inputs/philhealth/ra7875_as_Amended.pdf"
+    },
+    {
+      "id": "PHIC-02",
+      "inputs": {
+        "monthly_basic_salary": "10000"
+      },
+      "expected": {
+        "ph.philhealth_premium": "500",
+        "ph.philhealth_employee": "250",
+        "ph.philhealth_employer": "250"
+      },
+      "working": "10,000 x 5% = 500.00 (the advisory's own first row: P10,000.00 gives P500.00). 250.00 each.",
+      "source": "inputs/philhealth/PA2025-0002.pdf"
+    },
+    {
+      "id": "PHIC-03",
+      "inputs": {
+        "monthly_basic_salary": "25000"
+      },
+      "expected": {
+        "ph.philhealth_premium": "1250",
+        "ph.philhealth_employee": "625",
+        "ph.philhealth_employer": "625"
+      },
+      "working": "25,000 x 5% = 1,250.00. 625.00 each.",
+      "source": "inputs/philhealth/PA2025-0002.pdf"
+    },
+    {
+      "id": "PHIC-04",
+      "inputs": {
+        "monthly_basic_salary": "12345.67"
+      },
+      "expected": {
+        "ph.philhealth_premium": "617.28",
+        "ph.philhealth_employee": "308.64",
+        "ph.philhealth_employer": "308.64"
+      },
+      "working": "12,345.67 x 5% = 617.2835, rounded half up to 617.28. Half each: 308.64. (The rounding to the centavo is the builder's assumption: the advisory does not state a rounding rule.)",
+      "source": "inputs/philhealth/PA2025-0002.pdf"
+    },
+    {
+      "id": "PHIC-05",
+      "inputs": {
+        "monthly_basic_salary": "10020.20"
+      },
+      "expected": {
+        "ph.philhealth_premium": "501.01",
+        "ph.philhealth_employee": "250.51",
+        "ph.philhealth_employer": "250.50"
+      },
+      "working": "10,020.20 x 5% = 501.01. An odd centavo: half is 250.505. The employee share is rounded half up to 250.51 and the employer takes the rest, 250.50, so the two always add to the premium. (Builder's assumption, for the specialist to confirm.)",
+      "source": "inputs/philhealth/PA2025-0002.pdf"
+    },
+    {
+      "id": "PHIC-06",
+      "inputs": {
+        "monthly_basic_salary": "100000"
+      },
+      "expected": {
+        "ph.philhealth_premium": "5000",
+        "ph.philhealth_employee": "2500",
+        "ph.philhealth_employer": "2500"
+      },
+      "working": "100,000 x 5% = 5,000.00, the advisory's top row. 2,500.00 each.",
+      "source": "inputs/philhealth/PA2025-0002.pdf"
+    },
+    {
+      "id": "PHIC-07",
+      "inputs": {
+        "monthly_basic_salary": "150000"
+      },
+      "expected": {
+        "ph.philhealth_premium": "5000",
+        "ph.philhealth_employee": "2500",
+        "ph.philhealth_employer": "2500"
+      },
+      "working": "150,000 is over the income ceiling of 100,000, so the premium is on 100,000: 5,000.00. 2,500.00 each.",
+      "source": "inputs/philhealth/PA2025-0002.pdf"
+    },
+    {
+      "id": "BIR-M-01",
+      "inputs": {
+        "taxable_income": "20833",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_withholding_monthly": "0"
+      },
+      "working": "20,833 and below: 0.00 (Annex E, monthly, column 1). At 20,833 column 2's formula also gives 0.",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1"
+    },
+    {
+      "id": "BIR-M-02",
+      "inputs": {
+        "taxable_income": "25000",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_withholding_monthly": "625.05"
+      },
+      "working": "Column 2 (20,833 to 33,332): 0.00 + 15% x (25,000 - 20,833) = 0.15 x 4,167 = 625.05.",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1"
+    },
+    {
+      "id": "BIR-M-03",
+      "inputs": {
+        "taxable_income": "33333",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_withholding_monthly": "1875"
+      },
+      "working": "Column 3 starts at 33,333: 1,875.00 + 20% x 0 = 1,875.00.",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1"
+    },
+    {
+      "id": "BIR-M-04",
+      "inputs": {
+        "taxable_income": "50000",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_withholding_monthly": "5208.40"
+      },
+      "working": "Column 3: 1,875.00 + 20% x (50,000 - 33,333) = 1,875.00 + 0.20 x 16,667 = 1,875.00 + 3,333.40 = 5,208.40.",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1"
+    },
+    {
+      "id": "BIR-M-05",
+      "inputs": {
+        "taxable_income": "66667",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_withholding_monthly": "8541.80"
+      },
+      "working": "Column 4 starts at 66,667: 8,541.80 + 25% x 0 = 8,541.80.",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1"
+    },
+    {
+      "id": "BIR-M-06",
+      "inputs": {
+        "taxable_income": "100000",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_withholding_monthly": "16875.05"
+      },
+      "working": "Column 4: 8,541.80 + 25% x (100,000 - 66,667) = 8,541.80 + 0.25 x 33,333 = 8,541.80 + 8,333.25 = 16,875.05.",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1"
+    },
+    {
+      "id": "BIR-M-07",
+      "inputs": {
+        "taxable_income": "200000",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_withholding_monthly": "43541.70"
+      },
+      "working": "Column 5: 33,541.80 + 30% x (200,000 - 166,667) = 33,541.80 + 0.30 x 33,333 = 33,541.80 + 9,999.90 = 43,541.70.",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1"
+    },
+    {
+      "id": "BIR-M-08",
+      "inputs": {
+        "taxable_income": "700000",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_withholding_monthly": "195208.35"
+      },
+      "working": "Column 6: 183,541.80 + 35% x (700,000 - 666,667) = 183,541.80 + 0.35 x 33,333 = 183,541.80 + 11,666.55 = 195,208.35.",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1"
+    },
+    {
+      "id": "BIR-M-09",
+      "inputs": {
+        "taxable_income": "50000",
+        "is_minimum_wage_earner": true
+      },
+      "expected": {
+        "ph.bir_withholding_monthly": "0"
+      },
+      "working": "A minimum wage earner's compensation is exempt from withholding (RR 11-2018, exemptions, item (13)): 0.00 whatever the table says.",
+      "source": "inputs/bir/RR-11-2018.pdf, Sec. 2.78.1(B)(13)"
+    },
+    {
+      "id": "BIR-S-01",
+      "inputs": {
+        "taxable_income": "10417",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_withholding_semi_monthly": "0"
+      },
+      "working": "10,417 and below: 0.00 (Annex E, semi-monthly, column 1).",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1"
+    },
+    {
+      "id": "BIR-S-02",
+      "inputs": {
+        "taxable_income": "15000",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_withholding_semi_monthly": "687.45"
+      },
+      "working": "Column 2 (10,417 to 16,666): 0.00 + 15% x (15,000 - 10,417) = 0.15 x 4,583 = 687.45.",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1"
+    },
+    {
+      "id": "BIR-S-03",
+      "inputs": {
+        "taxable_income": "25000",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_withholding_semi_monthly": "2604.10"
+      },
+      "working": "Column 3 (16,667 to 33,332): 937.50 + 20% x (25,000 - 16,667) = 937.50 + 0.20 x 8,333 = 937.50 + 1,666.60 = 2,604.10.",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1"
+    },
+    {
+      "id": "BIR-S-04",
+      "inputs": {
+        "taxable_income": "50000",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_withholding_semi_monthly": "8437.45"
+      },
+      "working": "Column 4 (33,333 to 83,332): 4,270.70 + 25% x (50,000 - 33,333) = 4,270.70 + 0.25 x 16,667 = 4,270.70 + 4,166.75 = 8,437.45.",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1"
+    },
+    {
+      "id": "BIR-S-05",
+      "inputs": {
+        "taxable_income": "100000",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_withholding_semi_monthly": "21770.80"
+      },
+      "working": "Column 5 (83,333 to 333,332): 16,770.70 + 30% x (100,000 - 83,333) = 16,770.70 + 0.30 x 16,667 = 16,770.70 + 5,000.10 = 21,770.80.",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1"
+    },
+    {
+      "id": "BIR-S-06",
+      "inputs": {
+        "taxable_income": "400000",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_withholding_semi_monthly": "115104.15"
+      },
+      "working": "Column 6 (333,333 and above): 91,770.70 + 35% x (400,000 - 333,333) = 91,770.70 + 0.35 x 66,667 = 91,770.70 + 23,333.45 = 115,104.15.",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1"
+    },
+    {
+      "id": "BIR-S-07",
+      "inputs": {
+        "taxable_income": "50000",
+        "is_minimum_wage_earner": true
+      },
+      "expected": {
+        "ph.bir_withholding_semi_monthly": "0"
+      },
+      "working": "Minimum wage earner: exempt, 0.00.",
+      "source": "inputs/bir/RR-11-2018.pdf, Sec. 2.78.1(B)(13)"
+    },
+    {
+      "id": "BIR-A-01",
+      "inputs": {
+        "annual_taxable_income": "250000"
+      },
+      "expected": {
+        "ph.bir_annual_tax_due": "0"
+      },
+      "working": "Not over 250,000: 0.00 (RR 11-2018, annualized method, Step 3(b), table for 2023 onwards).",
+      "source": "inputs/bir/RR-11-2018.pdf pp.34-35"
+    },
+    {
+      "id": "BIR-A-02",
+      "inputs": {
+        "annual_taxable_income": "300000"
+      },
+      "expected": {
+        "ph.bir_annual_tax_due": "7500"
+      },
+      "working": "Over 250,000 not over 400,000: 15% of the excess over 250,000 = 0.15 x 50,000 = 7,500.00.",
+      "source": "inputs/bir/RR-11-2018.pdf pp.34-35"
+    },
+    {
+      "id": "BIR-A-03",
+      "inputs": {
+        "annual_taxable_income": "400000"
+      },
+      "expected": {
+        "ph.bir_annual_tax_due": "22500"
+      },
+      "working": "At 400,000: 15% x 150,000 = 22,500.00 (also the printed basic amount of the next row).",
+      "source": "inputs/bir/RR-11-2018.pdf pp.34-35"
+    },
+    {
+      "id": "BIR-A-04",
+      "inputs": {
+        "annual_taxable_income": "600000"
+      },
+      "expected": {
+        "ph.bir_annual_tax_due": "62500"
+      },
+      "working": "Over 400,000 not over 800,000: 22,500.00 + 20% x (600,000 - 400,000) = 22,500.00 + 40,000.00 = 62,500.00.",
+      "source": "inputs/bir/RR-11-2018.pdf pp.34-35"
+    },
+    {
+      "id": "BIR-A-05",
+      "inputs": {
+        "annual_taxable_income": "1000000"
+      },
+      "expected": {
+        "ph.bir_annual_tax_due": "152500"
+      },
+      "working": "Over 800,000 not over 2,000,000: 102,500.00 + 25% x (1,000,000 - 800,000) = 102,500.00 + 50,000.00 = 152,500.00.",
+      "source": "inputs/bir/RR-11-2018.pdf pp.34-35"
+    },
+    {
+      "id": "BIR-A-06",
+      "inputs": {
+        "annual_taxable_income": "3000000"
+      },
+      "expected": {
+        "ph.bir_annual_tax_due": "702500"
+      },
+      "working": "Over 2,000,000 not over 8,000,000: 402,500.00 + 30% x (3,000,000 - 2,000,000) = 402,500.00 + 300,000.00 = 702,500.00.",
+      "source": "inputs/bir/RR-11-2018.pdf pp.34-35"
+    },
+    {
+      "id": "BIR-A-07",
+      "inputs": {
+        "annual_taxable_income": "9000000"
+      },
+      "expected": {
+        "ph.bir_annual_tax_due": "2552500"
+      },
+      "working": "Over 8,000,000: 2,202,500.00 + 35% x (9,000,000 - 8,000,000) = 2,202,500.00 + 350,000.00 = 2,552,500.00.",
+      "source": "inputs/bir/RR-11-2018.pdf pp.34-35"
+    },
+    {
+      "id": "BIR-Y-01",
+      "inputs": {
+        "annual_taxable_income": "600000",
+        "tax_withheld_ytd": "60000",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_year_end_adjustment": "2500"
+      },
+      "working": "Annual tax 62,500.00 (BIR-A-04) less 60,000.00 already withheld = 2,500.00 deficiency, withheld from the last payment of the year (Step 4).",
+      "source": "inputs/bir/RR-11-2018.pdf pp.34-35, Step 4"
+    },
+    {
+      "id": "BIR-Y-02",
+      "inputs": {
+        "annual_taxable_income": "600000",
+        "tax_withheld_ytd": "70000",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_year_end_adjustment": "-7500"
+      },
+      "working": "Annual tax 62,500.00 less 70,000.00 withheld = -7,500.00: an excess to refund to the employee (Step 4).",
+      "source": "inputs/bir/RR-11-2018.pdf pp.34-35, Step 4"
+    },
+    {
+      "id": "BIR-Y-03",
+      "inputs": {
+        "annual_taxable_income": "420000",
+        "tax_withheld_ytd": "50458.80",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_year_end_adjustment": "-23958.80"
+      },
+      "working": "MID-YEAR HIRE: 7 months at 60,000 taxable a month = 420,000 for the year. Each month withheld 1,875.00 + 20% x (60,000 - 33,333) = 1,875.00 + 5,333.40 = 7,208.40, over 7 months 50,458.80. Annual tax on 420,000 = 22,500.00 + 20% x 20,000 = 26,500.00. 26,500.00 - 50,458.80 = -23,958.80, a refund (the monthly table assumes 12 months of pay).",
+      "source": "inputs/bir/Annex-E-RR-11-2018.pdf p.1; inputs/bir/RR-11-2018.pdf pp.34-35"
+    },
+    {
+      "id": "BIR-Y-04",
+      "inputs": {
+        "annual_taxable_income": "210000",
+        "tax_withheld_ytd": "0",
+        "is_minimum_wage_earner": false
+      },
+      "expected": {
+        "ph.bir_year_end_adjustment": "0"
+      },
+      "working": "MID-YEAR HIRE: 7 months at 30,000 = 210,000, not over 250,000, so the annual tax is 0.00 and nothing was withheld: 0.00.",
+      "source": "inputs/bir/RR-11-2018.pdf pp.34-35"
+    },
+    {
+      "id": "BIR-Y-05",
+      "inputs": {
+        "annual_taxable_income": "150000",
+        "tax_withheld_ytd": "0",
+        "is_minimum_wage_earner": true
+      },
+      "expected": {
+        "ph.bir_year_end_adjustment": "0"
+      },
+      "working": "MINIMUM WAGE EARNER: exempt, annual tax 0.00, nothing withheld: 0.00.",
+      "source": "inputs/bir/RR-11-2018.pdf Sec. 2.78.1(B)(13)"
+    },
+    {
+      "id": "BIR-Y-06",
+      "inputs": {
+        "annual_taxable_income": "150000",
+        "tax_withheld_ytd": "500",
+        "is_minimum_wage_earner": true
+      },
+      "expected": {
+        "ph.bir_year_end_adjustment": "-500"
+      },
+      "working": "MINIMUM WAGE EARNER with 500.00 wrongly withheld: annual tax 0.00 - 500.00 = -500.00, refunded.",
+      "source": "inputs/bir/RR-11-2018.pdf Sec. 2.78.1(B)(13)"
+    },
+    {
+      "id": "13M-01",
+      "inputs": {
+        "basic_salary_earned_in_year": "360000"
+      },
+      "expected": {
+        "ph.thirteenth_month_pay": "30000"
+      },
+      "working": "One-twelfth of the basic salary earned in the calendar year: 360,000 / 12 = 30,000.00 (PD 851, DOLE Handbook 2023).",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, 13th month pay"
+    },
+    {
+      "id": "13M-02",
+      "inputs": {
+        "basic_salary_earned_in_year": "140000"
+      },
+      "expected": {
+        "ph.thirteenth_month_pay": "11666.67"
+      },
+      "working": "PARTIAL SERVICE: 7 months at 20,000 = 140,000 earned. 140,000 / 12 = 11,666.666..., rounded half up to 11,666.67.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf"
+    },
+    {
+      "id": "13M-03",
+      "inputs": {
+        "basic_salary_earned_in_year": "0"
+      },
+      "expected": {
+        "ph.thirteenth_month_pay": "0"
+      },
+      "working": "Nothing earned, nothing due.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf"
+    },
+    {
+      "id": "13M-04",
+      "inputs": {
+        "benefits_total": "85000"
+      },
+      "expected": {
+        "ph.thirteenth_month_taxable_excess": "0"
+      },
+      "working": "13th month and other benefits are exempt up to 90,000.00 a year (RR 11-2018 Sec. 2.78.1(B)(11)). 85,000 is under it: taxable excess 0.00.",
+      "source": "inputs/bir/RR-11-2018.pdf"
+    },
+    {
+      "id": "13M-05",
+      "inputs": {
+        "benefits_total": "90000"
+      },
+      "expected": {
+        "ph.thirteenth_month_taxable_excess": "0"
+      },
+      "working": "Exactly 90,000: the ceiling is 'shall not exceed 90,000', so 0.00 is taxable.",
+      "source": "inputs/bir/RR-11-2018.pdf"
+    },
+    {
+      "id": "13M-06",
+      "inputs": {
+        "benefits_total": "120000"
+      },
+      "expected": {
+        "ph.thirteenth_month_taxable_excess": "30000"
+      },
+      "working": "120,000 - 90,000 = 30,000.00 taxable.",
+      "source": "inputs/bir/RR-11-2018.pdf"
+    },
+    {
+      "id": "13M-07",
+      "inputs": {
+        "benefits_total": "90000.01"
+      },
+      "expected": {
+        "ph.thirteenth_month_taxable_excess": "0.01"
+      },
+      "working": "90,000.01 - 90,000 = 0.01 taxable.",
+      "source": "inputs/bir/RR-11-2018.pdf"
+    },
+    {
+      "id": "OT-01",
+      "inputs": {
+        "hourly_rate": "100",
+        "ot_minutes_ordinary": "120",
+        "ot_minutes_rest_day": "0",
+        "ot_minutes_regular_holiday": "0",
+        "ot_minutes_special_nonworking": "0"
+      },
+      "expected": {
+        "ph.overtime_pay": "250"
+      },
+      "working": "Ordinary day: plus 25% of the hourly rate: 100 x 125% x 2 hours = 250.00.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, Overtime pay C.1"
+    },
+    {
+      "id": "OT-02",
+      "inputs": {
+        "hourly_rate": "100",
+        "ot_minutes_ordinary": "0",
+        "ot_minutes_rest_day": "60",
+        "ot_minutes_regular_holiday": "0",
+        "ot_minutes_special_nonworking": "0"
+      },
+      "expected": {
+        "ph.overtime_pay": "169"
+      },
+      "working": "Rest day: hourly rate x 130% x 130% (guide table: 1.3 x 1.3 = 1.69): 100 x 1.69 x 1 hour = 169.00.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, Overtime pay C.2"
+    },
+    {
+      "id": "OT-03",
+      "inputs": {
+        "hourly_rate": "100",
+        "ot_minutes_ordinary": "0",
+        "ot_minutes_rest_day": "0",
+        "ot_minutes_regular_holiday": "60",
+        "ot_minutes_special_nonworking": "0"
+      },
+      "expected": {
+        "ph.overtime_pay": "260"
+      },
+      "working": "Regular holiday: hourly rate x 200% x 130% (2 x 1.3 = 2.6): 100 x 2.6 x 1 hour = 260.00.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, Overtime pay C.4"
+    },
+    {
+      "id": "OT-04",
+      "inputs": {
+        "hourly_rate": "100",
+        "ot_minutes_ordinary": "0",
+        "ot_minutes_rest_day": "0",
+        "ot_minutes_regular_holiday": "0",
+        "ot_minutes_special_nonworking": "60"
+      },
+      "expected": {
+        "ph.overtime_pay": "169"
+      },
+      "working": "Special non-working day: hourly rate x 130% x 130% = 1.69: 100 x 1.69 x 1 hour = 169.00.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, Overtime pay C.2"
+    },
+    {
+      "id": "OT-05",
+      "inputs": {
+        "hourly_rate": "100",
+        "ot_minutes_ordinary": "90",
+        "ot_minutes_rest_day": "30",
+        "ot_minutes_regular_holiday": "45",
+        "ot_minutes_special_nonworking": "15"
+      },
+      "expected": {
+        "ph.overtime_pay": "509.25"
+      },
+      "working": "1.5 h x 125.00 = 187.50; 0.5 h x 169.00 = 84.50; 0.75 h x 260.00 = 195.00; 0.25 h x 169.00 = 42.25. Total 509.25.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf"
+    },
+    {
+      "id": "OT-06",
+      "inputs": {
+        "hourly_rate": "76.25",
+        "ot_minutes_ordinary": "60",
+        "ot_minutes_rest_day": "0",
+        "ot_minutes_regular_holiday": "0",
+        "ot_minutes_special_nonworking": "0"
+      },
+      "expected": {
+        "ph.overtime_pay": "95.31"
+      },
+      "working": "The handbook's own example hourly rate 610/8 = 76.25. 76.25 x 125% = 95.3125, rounded half up to 95.31.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, Overtime pay C.1"
+    },
+    {
+      "id": "HOL-01",
+      "inputs": {
+        "hourly_rate": "100",
+        "worked_minutes_rest_day": "480",
+        "worked_minutes_regular_holiday": "0",
+        "worked_minutes_special_nonworking": "0"
+      },
+      "expected": {
+        "ph.holiday_work_premium": "240"
+      },
+      "working": "PREMIUM OVER THE BASE RATE. Work on a rest day is 130%: the extra 30% x 100 x 8 hours = 240.00.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, Premium pay 1"
+    },
+    {
+      "id": "HOL-02",
+      "inputs": {
+        "hourly_rate": "100",
+        "worked_minutes_rest_day": "0",
+        "worked_minutes_regular_holiday": "480",
+        "worked_minutes_special_nonworking": "0"
+      },
+      "expected": {
+        "ph.holiday_work_premium": "800"
+      },
+      "working": "Work on a regular holiday is 200%: the extra 100% x 100 x 8 hours = 800.00.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, Holiday pay"
+    },
+    {
+      "id": "HOL-03",
+      "inputs": {
+        "hourly_rate": "100",
+        "worked_minutes_rest_day": "0",
+        "worked_minutes_regular_holiday": "0",
+        "worked_minutes_special_nonworking": "480"
+      },
+      "expected": {
+        "ph.holiday_work_premium": "240"
+      },
+      "working": "Work on a special non-working day is 130%: the extra 30% x 100 x 8 hours = 240.00.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, Premium pay 1"
+    },
+    {
+      "id": "HOL-04",
+      "inputs": {
+        "hourly_rate": "100",
+        "worked_minutes_rest_day": "240",
+        "worked_minutes_regular_holiday": "120",
+        "worked_minutes_special_nonworking": "60"
+      },
+      "expected": {
+        "ph.holiday_work_premium": "350"
+      },
+      "working": "Rest day 4 h x 30.00 = 120.00; regular holiday 2 h x 100.00 = 200.00; special day 1 h x 30.00 = 30.00. Total 350.00.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf"
+    },
+    {
+      "id": "HOL-05",
+      "inputs": {
+        "daily_rate": "800",
+        "unworked_regular_holidays": "2"
+      },
+      "expected": {
+        "ph.regular_holiday_pay_unworked": "1600"
+      },
+      "working": "An unworked regular holiday is paid at 100% of the daily wage: 800 x 100% x 2 = 1,600.00.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, Holiday pay"
+    },
+    {
+      "id": "HOL-06",
+      "inputs": {
+        "daily_rate": "800",
+        "unworked_regular_holidays": "0"
+      },
+      "expected": {
+        "ph.regular_holiday_pay_unworked": "0"
+      },
+      "working": "No unworked holiday, nothing due.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf"
+    },
+    {
+      "id": "HOL-07",
+      "inputs": {
+        "hourly_rate": "100",
+        "worked_minutes_rh_rest_day": "480",
+        "worked_minutes_snw_rest_day": "480",
+        "ot_minutes_rh_rest_day": "60",
+        "ot_minutes_snw_rest_day": "60"
+      },
+      "expected": {
+        "ph.rest_day_holiday_pay": "2213"
+      },
+      "working": "Premium over base. Regular holiday on a rest day is 260%: extra 160% x 100 x 8 h = 1,280.00. Special day on a rest day is 150%: extra 50% x 100 x 8 h = 400.00. Overtime (whole amount): regular holiday on rest day 260% x 130% = 338%: 100 x 3.38 x 1 h = 338.00; special day on rest day 150% x 130% = 195%: 195.00. Total 1,280 + 400 + 338 + 195 = 2,213.00.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, Premium pay 2 and 3, Overtime pay C.3 and C.5"
+    },
+    {
+      "id": "HOL-08",
+      "inputs": {
+        "hourly_rate": "100",
+        "worked_minutes_rh_rest_day": "480",
+        "worked_minutes_snw_rest_day": "0",
+        "ot_minutes_rh_rest_day": "0",
+        "ot_minutes_snw_rest_day": "0"
+      },
+      "expected": {
+        "ph.rest_day_holiday_pay": "1280"
+      },
+      "working": "Regular holiday on a rest day, 8 h: extra 160% x 100 x 8 = 1,280.00.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, Premium pay 3"
+    },
+    {
+      "id": "ND-01",
+      "inputs": {
+        "hourly_rate": "100",
+        "nd_minutes": "120"
+      },
+      "expected": {
+        "ph.night_differential": "20"
+      },
+      "working": "Night shift differential is an additional 10% of the hourly rate for each hour between 10 p.m. and 6 a.m.: 100 x 10% x 2 hours = 20.00.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, Night shift differential"
+    },
+    {
+      "id": "ND-02",
+      "inputs": {
+        "hourly_rate": "76.25",
+        "nd_minutes": "480"
+      },
+      "expected": {
+        "ph.night_differential": "61"
+      },
+      "working": "76.25 x 10% x 8 hours = 61.00 (the handbook's example rate 610/8).",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf"
+    },
+    {
+      "id": "ND-03",
+      "inputs": {
+        "hourly_rate": "100",
+        "nd_minutes": "0"
+      },
+      "expected": {
+        "ph.night_differential": "0"
+      },
+      "working": "No night minutes, nothing due.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf"
+    },
+    {
+      "id": "ND-04",
+      "inputs": {
+        "hourly_rate": "100",
+        "nd_minutes": "45"
+      },
+      "expected": {
+        "ph.night_differential": "7.50"
+      },
+      "working": "100 x 10% x 0.75 hour = 7.50.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf"
+    },
+    {
+      "id": "LV-01",
+      "inputs": {
+        "leave_code": "sil"
+      },
+      "expected": {
+        "ph.statutory_leave_days": "5"
+      },
+      "working": "Service incentive leave: five days a year after at least one year of service (Labor Code Art. 95, DOLE Handbook).",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, Service incentive leave"
+    },
+    {
+      "id": "LV-02",
+      "inputs": {
+        "leave_code": "maternity"
+      },
+      "expected": {
+        "ph.statutory_leave_days": "105"
+      },
+      "working": "105 days with full pay (RA 11210 Sec. 3 and 5).",
+      "source": "inputs/leave/RA-11210-maternity.html"
+    },
+    {
+      "id": "LV-03",
+      "inputs": {
+        "leave_code": "maternity_miscarriage"
+      },
+      "expected": {
+        "ph.statutory_leave_days": "60"
+      },
+      "working": "60 days for miscarriage or emergency termination of pregnancy (RA 11210 Sec. 3 and 5).",
+      "source": "inputs/leave/RA-11210-maternity.html"
+    },
+    {
+      "id": "LV-04",
+      "inputs": {
+        "leave_code": "maternity_solo_parent_addition"
+      },
+      "expected": {
+        "ph.statutory_leave_days": "15"
+      },
+      "working": "An additional 15 days for a solo parent (RA 11210 Sec. 5).",
+      "source": "inputs/leave/RA-11210-maternity.html"
+    },
+    {
+      "id": "LV-05",
+      "inputs": {
+        "leave_code": "paternity"
+      },
+      "expected": {
+        "ph.statutory_leave_days": "7"
+      },
+      "working": "Seven days with full pay for the first four deliveries (RA 8187 Sec. 2).",
+      "source": "inputs/leave/RA-8187-paternity.html"
+    },
+    {
+      "id": "LV-06",
+      "inputs": {
+        "leave_code": "solo_parent_parental"
+      },
+      "expected": {
+        "ph.statutory_leave_days": "7"
+      },
+      "working": "Not more than seven working days with pay a year, after six months of service (RA 11861 Sec. 8).",
+      "source": "inputs/leave/RA-11861-solo-parent.html"
+    },
+    {
+      "id": "LV-07",
+      "inputs": {
+        "leave_code": "vawc"
+      },
+      "expected": {
+        "ph.statutory_leave_days": "10"
+      },
+      "working": "Up to ten days of paid leave (RA 9262 Sec. 43).",
+      "source": "inputs/leave/RA-9262-vawc.html"
+    },
+    {
+      "id": "LV-08",
+      "inputs": {
+        "leave_code": "women_special"
+      },
+      "expected": {
+        "ph.statutory_leave_days": "0",
+        "ph.statutory_leave_months": "2"
+      },
+      "working": "Two months with full pay, counted in months, not days (RA 9710 Sec. 18).",
+      "source": "inputs/leave/RA-9710-magna-carta-women.html"
+    },
+    {
+      "id": "LV-09",
+      "inputs": {
+        "leave_code": "sil",
+        "service_months": "11"
+      },
+      "expected": {
+        "ph.statutory_leave_eligible": false
+      },
+      "working": "SIL needs at least 12 months: 11 is not enough.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf"
+    },
+    {
+      "id": "LV-10",
+      "inputs": {
+        "leave_code": "sil",
+        "service_months": "12"
+      },
+      "expected": {
+        "ph.statutory_leave_eligible": true
+      },
+      "working": "12 months is enough.",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf"
+    },
+    {
+      "id": "LV-11",
+      "inputs": {
+        "leave_code": "solo_parent_parental",
+        "service_months": "5"
+      },
+      "expected": {
+        "ph.statutory_leave_eligible": false
+      },
+      "working": "Needs six months: 5 is not enough.",
+      "source": "inputs/leave/RA-11861-solo-parent.html"
+    },
+    {
+      "id": "LV-12",
+      "inputs": {
+        "leave_code": "solo_parent_parental",
+        "service_months": "6"
+      },
+      "expected": {
+        "ph.statutory_leave_eligible": true
+      },
+      "working": "Six months is enough.",
+      "source": "inputs/leave/RA-11861-solo-parent.html"
+    },
+    {
+      "id": "LV-13",
+      "inputs": {
+        "leave_code": "women_special",
+        "service_months": "6"
+      },
+      "expected": {
+        "ph.statutory_leave_eligible": true
+      },
+      "working": "Six months of service in the last twelve (RA 9710 Sec. 18): the rule tests the length of service only.",
+      "source": "inputs/leave/RA-9710-magna-carta-women.html"
+    },
+    {
+      "id": "LV-14",
+      "inputs": {
+        "leave_code": "maternity",
+        "service_months": "0"
+      },
+      "expected": {
+        "ph.statutory_leave_eligible": true
+      },
+      "working": "Maternity leave has no minimum service in RA 11210.",
+      "source": "inputs/leave/RA-11210-maternity.html"
+    },
+    {
+      "id": "CAL-01",
+      "inputs": {
+        "date": "2026-01-01"
+      },
+      "expected": {
+        "ph.holiday_type": "1"
+      },
+      "working": "New Year's Day, regular holiday (Proclamation 1006).",
+      "source": "inputs/holidays/proc-1006-2025.html"
+    },
+    {
+      "id": "CAL-02",
+      "inputs": {
+        "date": "2026-02-17"
+      },
+      "expected": {
+        "ph.holiday_type": "2"
+      },
+      "working": "Chinese New Year, special non-working (Proclamation 1006, D).",
+      "source": "inputs/holidays/proc-1006-2025.html"
+    },
+    {
+      "id": "CAL-03",
+      "inputs": {
+        "date": "2026-02-25"
+      },
+      "expected": {
+        "ph.holiday_type": "3"
+      },
+      "working": "EDSA anniversary, special working day (Proclamation 1006, C).",
+      "source": "inputs/holidays/proc-1006-2025.html"
+    },
+    {
+      "id": "CAL-04",
+      "inputs": {
+        "date": "2026-03-20"
+      },
+      "expected": {
+        "ph.holiday_type": "1"
+      },
+      "working": "Eid'l Fitr, regular holiday (Proclamation 1189).",
+      "source": "inputs/holidays/proc-1189-2026.html"
+    },
+    {
+      "id": "CAL-05",
+      "inputs": {
+        "date": "2026-05-27"
+      },
+      "expected": {
+        "ph.holiday_type": "1"
+      },
+      "working": "Eid'l Adha, regular holiday (Proclamation 1264).",
+      "source": "inputs/holidays/proc-1264-2026.html"
+    },
+    {
+      "id": "CAL-06",
+      "inputs": {
+        "date": "2026-12-31"
+      },
+      "expected": {
+        "ph.holiday_type": "2"
+      },
+      "working": "Last day of the year, special non-working (Proclamation 1006, B).",
+      "source": "inputs/holidays/proc-1006-2025.html"
+    },
+    {
+      "id": "CAL-07",
+      "inputs": {
+        "date": "2027-03-25"
+      },
+      "expected": {
+        "ph.holiday_type": "1"
+      },
+      "working": "Maundy Thursday 2027, regular holiday (Proclamation 1427).",
+      "source": "inputs/holidays/proc-1427-2026.html",
+      "asOf": "2027-06-01"
+    },
+    {
+      "id": "CAL-08",
+      "inputs": {
+        "date": "2027-02-06"
+      },
+      "expected": {
+        "ph.holiday_type": "2"
+      },
+      "working": "Chinese New Year 2027, special non-working (Proclamation 1427 whereas clause; see decision D87 on the text's layout).",
+      "source": "inputs/holidays/proc-1427-2026.html",
+      "asOf": "2027-06-01"
+    },
+    {
+      "id": "LV-15",
+      "inputs": {
+        "leave_code": "sil"
+      },
+      "expected": {
+        "ph.statutory_leave_requires_document": false
+      },
+      "working": "Service incentive leave needs no supporting document: flag 0 (the flag is the builder's reading, for the labor-law reviewer to confirm).",
+      "source": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf, Service incentive leave"
+    },
+    {
+      "id": "LV-16",
+      "inputs": {
+        "leave_code": "maternity"
+      },
+      "expected": {
+        "ph.statutory_leave_requires_document": true
+      },
+      "working": "Maternity leave needs supporting documents (notice and medical proof): flag 1 (builder's reading, to confirm).",
+      "source": "inputs/leave/RA-11210-maternity.html, Sec. 5"
+    }
+  ]
+}

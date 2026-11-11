@@ -1,0 +1,20 @@
+{
+  "label": "SPECIALIST-WRITTEN. <name, role, date>. Worked by hand from <documents>; not taken from the code or from document-derived.json.",
+  "asOf": "2026-06-15",
+  "cases": [
+    {
+      "id": "SPEC-SSS-001",
+      "inputs": { "monthly_compensation": "0.00" },
+      "expected": { "ph.sss_employee": "0.00", "ph.sss_employer": "0.00", "ph.sss_ec": "0.00" },
+      "working": "Replace this with your calculation, one line per step, naming the table row or formula you used.",
+      "source": "inputs/<file>, <page or section>, effective <YYYY-MM-DD>"
+    },
+    {
+      "id": "SPEC-BIR-001",
+      "inputs": { "taxable_compensation": "0.00", "is_minimum_wage_earner": false },
+      "expected": { "ph.bir_withholding_monthly": "0.00" },
+      "working": "Replace this with your calculation.",
+      "source": "inputs/<file>, <page or section>, effective <YYYY-MM-DD>"
+    }
+  ]
+}

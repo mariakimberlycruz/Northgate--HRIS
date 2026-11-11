@@ -123,3 +123,6 @@ Also: `attendance_recompute_request` (Block 6) is now consumed by the daily job.
 | loan_installment | A row of its schedule | seq, due_date, principal_part, interest_part, amount; status scheduled, deducted (with run_id) or cancelled |
 
 Also: attendance days gain their lock from payroll (D84). Audit actions added: `pay_group.create`, `pay_group_member.add`, `pay_component.create`, `.active`, `payroll_run.create`, `.compute`, `.review`, `.approve`, `.lock`, `.paid`, `.post`, `.void`, `.exclude`, `.include`, `.edit_rejected`, `.denied`, `payroll_adjustment.create`, `.cancel`, `loan.create`, `.cancel`. Permissions: `payroll.read`, `payroll.prepare`, `payroll.approve`, `payroll.manage`.
+
+## Block 11 (Philippine Country Pack v1): no migration
+No table changed. The pack is data: `platform/country-packs/ph/v1/manifest.json`, installed into a tenant through the existing platform endpoint into `rule_set` and `rule_version` (origin `platform_pack`, verification `unverified`). Sources are in `inputs/SOURCES.md`; rules and sources are listed in `outputs/country-pack-ph-v1-rules.md`.

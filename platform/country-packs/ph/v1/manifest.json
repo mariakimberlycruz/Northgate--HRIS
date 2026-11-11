@@ -1,0 +1,4684 @@
+{
+  "packKey": "ph",
+  "packVersion": "v1",
+  "countryCode": "PH",
+  "rules": [
+    {
+      "key": "ph.sss_employee",
+      "ruleType": "contribution_table",
+      "name": "SSS employee share (regular SS plus MPF), monthly",
+      "versions": [
+        {
+          "effectiveFrom": "2025-01-01",
+          "sourceRef": "inputs/sss/Cir-2024-006-Employers.jpg | SSS Circular 2024-006 schedule of contributions, every row (RA 11199) | effective 2025-01-01",
+          "body": {
+            "description": "Employee SSS contribution for one month, from the monthly compensation. Applied per payroll period per employer policy (BRS 9.1).",
+            "variables": [
+              {
+                "name": "monthly_compensation",
+                "type": "number"
+              }
+            ],
+            "tables": {
+              "sss": {
+                "type": "brackets",
+                "columns": [
+                  "ee_regular",
+                  "ee_mpf",
+                  "er_regular",
+                  "er_mpf",
+                  "ec"
+                ],
+                "rows": [
+                  {
+                    "from": "0",
+                    "to": "5250",
+                    "values": {
+                      "ee_regular": "250",
+                      "ee_mpf": "0",
+                      "er_regular": "500",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "5250",
+                    "to": "5750",
+                    "values": {
+                      "ee_regular": "275",
+                      "ee_mpf": "0",
+                      "er_regular": "550",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "5750",
+                    "to": "6250",
+                    "values": {
+                      "ee_regular": "300",
+                      "ee_mpf": "0",
+                      "er_regular": "600",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "6250",
+                    "to": "6750",
+                    "values": {
+                      "ee_regular": "325",
+                      "ee_mpf": "0",
+                      "er_regular": "650",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "6750",
+                    "to": "7250",
+                    "values": {
+                      "ee_regular": "350",
+                      "ee_mpf": "0",
+                      "er_regular": "700",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "7250",
+                    "to": "7750",
+                    "values": {
+                      "ee_regular": "375",
+                      "ee_mpf": "0",
+                      "er_regular": "750",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "7750",
+                    "to": "8250",
+                    "values": {
+                      "ee_regular": "400",
+                      "ee_mpf": "0",
+                      "er_regular": "800",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "8250",
+                    "to": "8750",
+                    "values": {
+                      "ee_regular": "425",
+                      "ee_mpf": "0",
+                      "er_regular": "850",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "8750",
+                    "to": "9250",
+                    "values": {
+                      "ee_regular": "450",
+                      "ee_mpf": "0",
+                      "er_regular": "900",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "9250",
+                    "to": "9750",
+                    "values": {
+                      "ee_regular": "475",
+                      "ee_mpf": "0",
+                      "er_regular": "950",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "9750",
+                    "to": "10250",
+                    "values": {
+                      "ee_regular": "500",
+                      "ee_mpf": "0",
+                      "er_regular": "1000",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "10250",
+                    "to": "10750",
+                    "values": {
+                      "ee_regular": "525",
+                      "ee_mpf": "0",
+                      "er_regular": "1050",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "10750",
+                    "to": "11250",
+                    "values": {
+                      "ee_regular": "550",
+                      "ee_mpf": "0",
+                      "er_regular": "1100",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "11250",
+                    "to": "11750",
+                    "values": {
+                      "ee_regular": "575",
+                      "ee_mpf": "0",
+                      "er_regular": "1150",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "11750",
+                    "to": "12250",
+                    "values": {
+                      "ee_regular": "600",
+                      "ee_mpf": "0",
+                      "er_regular": "1200",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "12250",
+                    "to": "12750",
+                    "values": {
+                      "ee_regular": "625",
+                      "ee_mpf": "0",
+                      "er_regular": "1250",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "12750",
+                    "to": "13250",
+                    "values": {
+                      "ee_regular": "650",
+                      "ee_mpf": "0",
+                      "er_regular": "1300",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "13250",
+                    "to": "13750",
+                    "values": {
+                      "ee_regular": "675",
+                      "ee_mpf": "0",
+                      "er_regular": "1350",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "13750",
+                    "to": "14250",
+                    "values": {
+                      "ee_regular": "700",
+                      "ee_mpf": "0",
+                      "er_regular": "1400",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "14250",
+                    "to": "14750",
+                    "values": {
+                      "ee_regular": "725",
+                      "ee_mpf": "0",
+                      "er_regular": "1450",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "14750",
+                    "to": "15250",
+                    "values": {
+                      "ee_regular": "750",
+                      "ee_mpf": "0",
+                      "er_regular": "1500",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "15250",
+                    "to": "15750",
+                    "values": {
+                      "ee_regular": "775",
+                      "ee_mpf": "0",
+                      "er_regular": "1550",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "15750",
+                    "to": "16250",
+                    "values": {
+                      "ee_regular": "800",
+                      "ee_mpf": "0",
+                      "er_regular": "1600",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "16250",
+                    "to": "16750",
+                    "values": {
+                      "ee_regular": "825",
+                      "ee_mpf": "0",
+                      "er_regular": "1650",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "16750",
+                    "to": "17250",
+                    "values": {
+                      "ee_regular": "850",
+                      "ee_mpf": "0",
+                      "er_regular": "1700",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "17250",
+                    "to": "17750",
+                    "values": {
+                      "ee_regular": "875",
+                      "ee_mpf": "0",
+                      "er_regular": "1750",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "17750",
+                    "to": "18250",
+                    "values": {
+                      "ee_regular": "900",
+                      "ee_mpf": "0",
+                      "er_regular": "1800",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "18250",
+                    "to": "18750",
+                    "values": {
+                      "ee_regular": "925",
+                      "ee_mpf": "0",
+                      "er_regular": "1850",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "18750",
+                    "to": "19250",
+                    "values": {
+                      "ee_regular": "950",
+                      "ee_mpf": "0",
+                      "er_regular": "1900",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "19250",
+                    "to": "19750",
+                    "values": {
+                      "ee_regular": "975",
+                      "ee_mpf": "0",
+                      "er_regular": "1950",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "19750",
+                    "to": "20250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "0",
+                      "er_regular": "2000",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "20250",
+                    "to": "20750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "25",
+                      "er_regular": "2000",
+                      "er_mpf": "50",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "20750",
+                    "to": "21250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "50",
+                      "er_regular": "2000",
+                      "er_mpf": "100",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "21250",
+                    "to": "21750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "75",
+                      "er_regular": "2000",
+                      "er_mpf": "150",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "21750",
+                    "to": "22250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "100",
+                      "er_regular": "2000",
+                      "er_mpf": "200",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "22250",
+                    "to": "22750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "125",
+                      "er_regular": "2000",
+                      "er_mpf": "250",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "22750",
+                    "to": "23250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "150",
+                      "er_regular": "2000",
+                      "er_mpf": "300",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "23250",
+                    "to": "23750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "175",
+                      "er_regular": "2000",
+                      "er_mpf": "350",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "23750",
+                    "to": "24250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "200",
+                      "er_regular": "2000",
+                      "er_mpf": "400",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "24250",
+                    "to": "24750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "225",
+                      "er_regular": "2000",
+                      "er_mpf": "450",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "24750",
+                    "to": "25250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "250",
+                      "er_regular": "2000",
+                      "er_mpf": "500",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "25250",
+                    "to": "25750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "275",
+                      "er_regular": "2000",
+                      "er_mpf": "550",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "25750",
+                    "to": "26250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "300",
+                      "er_regular": "2000",
+                      "er_mpf": "600",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "26250",
+                    "to": "26750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "325",
+                      "er_regular": "2000",
+                      "er_mpf": "650",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "26750",
+                    "to": "27250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "350",
+                      "er_regular": "2000",
+                      "er_mpf": "700",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "27250",
+                    "to": "27750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "375",
+                      "er_regular": "2000",
+                      "er_mpf": "750",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "27750",
+                    "to": "28250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "400",
+                      "er_regular": "2000",
+                      "er_mpf": "800",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "28250",
+                    "to": "28750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "425",
+                      "er_regular": "2000",
+                      "er_mpf": "850",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "28750",
+                    "to": "29250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "450",
+                      "er_regular": "2000",
+                      "er_mpf": "900",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "29250",
+                    "to": "29750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "475",
+                      "er_regular": "2000",
+                      "er_mpf": "950",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "29750",
+                    "to": "30250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "500",
+                      "er_regular": "2000",
+                      "er_mpf": "1000",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "30250",
+                    "to": "30750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "525",
+                      "er_regular": "2000",
+                      "er_mpf": "1050",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "30750",
+                    "to": "31250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "550",
+                      "er_regular": "2000",
+                      "er_mpf": "1100",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "31250",
+                    "to": "31750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "575",
+                      "er_regular": "2000",
+                      "er_mpf": "1150",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "31750",
+                    "to": "32250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "600",
+                      "er_regular": "2000",
+                      "er_mpf": "1200",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "32250",
+                    "to": "32750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "625",
+                      "er_regular": "2000",
+                      "er_mpf": "1250",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "32750",
+                    "to": "33250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "650",
+                      "er_regular": "2000",
+                      "er_mpf": "1300",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "33250",
+                    "to": "33750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "675",
+                      "er_regular": "2000",
+                      "er_mpf": "1350",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "33750",
+                    "to": "34250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "700",
+                      "er_regular": "2000",
+                      "er_mpf": "1400",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "34250",
+                    "to": "34750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "725",
+                      "er_regular": "2000",
+                      "er_mpf": "1450",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "34750",
+                    "to": null,
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "750",
+                      "er_regular": "2000",
+                      "er_mpf": "1500",
+                      "ec": "30"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "lookup('sss', monthly_compensation, 'ee_regular') + lookup('sss', monthly_compensation, 'ee_mpf')",
+            "examples": [
+              {
+                "name": "SSS-01",
+                "inputs": {
+                  "monthly_compensation": "4000"
+                },
+                "expected": "250"
+              },
+              {
+                "name": "SSS-02",
+                "inputs": {
+                  "monthly_compensation": "5250"
+                },
+                "expected": "275"
+              },
+              {
+                "name": "SSS-04",
+                "inputs": {
+                  "monthly_compensation": "14250"
+                },
+                "expected": "725"
+              },
+              {
+                "name": "SSS-05",
+                "inputs": {
+                  "monthly_compensation": "14749.99"
+                },
+                "expected": "725"
+              },
+              {
+                "name": "SSS-06",
+                "inputs": {
+                  "monthly_compensation": "14750"
+                },
+                "expected": "750"
+              },
+              {
+                "name": "SSS-07",
+                "inputs": {
+                  "monthly_compensation": "20000"
+                },
+                "expected": "1000"
+              },
+              {
+                "name": "SSS-08",
+                "inputs": {
+                  "monthly_compensation": "20250"
+                },
+                "expected": "1025"
+              },
+              {
+                "name": "SSS-09",
+                "inputs": {
+                  "monthly_compensation": "27300"
+                },
+                "expected": "1375"
+              },
+              {
+                "name": "SSS-10",
+                "inputs": {
+                  "monthly_compensation": "34750"
+                },
+                "expected": "1750"
+              },
+              {
+                "name": "SSS-11",
+                "inputs": {
+                  "monthly_compensation": "80000"
+                },
+                "expected": "1750"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.sss_employer",
+      "ruleType": "contribution_table",
+      "name": "SSS employer share (regular SS plus MPF), monthly, excluding EC",
+      "versions": [
+        {
+          "effectiveFrom": "2025-01-01",
+          "sourceRef": "inputs/sss/Cir-2024-006-Employers.jpg | SSS Circular 2024-006 schedule of contributions, every row (RA 11199) | effective 2025-01-01",
+          "body": {
+            "description": "Employer SSS contribution for one month, without EC.",
+            "variables": [
+              {
+                "name": "monthly_compensation",
+                "type": "number"
+              }
+            ],
+            "tables": {
+              "sss": {
+                "type": "brackets",
+                "columns": [
+                  "ee_regular",
+                  "ee_mpf",
+                  "er_regular",
+                  "er_mpf",
+                  "ec"
+                ],
+                "rows": [
+                  {
+                    "from": "0",
+                    "to": "5250",
+                    "values": {
+                      "ee_regular": "250",
+                      "ee_mpf": "0",
+                      "er_regular": "500",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "5250",
+                    "to": "5750",
+                    "values": {
+                      "ee_regular": "275",
+                      "ee_mpf": "0",
+                      "er_regular": "550",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "5750",
+                    "to": "6250",
+                    "values": {
+                      "ee_regular": "300",
+                      "ee_mpf": "0",
+                      "er_regular": "600",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "6250",
+                    "to": "6750",
+                    "values": {
+                      "ee_regular": "325",
+                      "ee_mpf": "0",
+                      "er_regular": "650",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "6750",
+                    "to": "7250",
+                    "values": {
+                      "ee_regular": "350",
+                      "ee_mpf": "0",
+                      "er_regular": "700",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "7250",
+                    "to": "7750",
+                    "values": {
+                      "ee_regular": "375",
+                      "ee_mpf": "0",
+                      "er_regular": "750",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "7750",
+                    "to": "8250",
+                    "values": {
+                      "ee_regular": "400",
+                      "ee_mpf": "0",
+                      "er_regular": "800",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "8250",
+                    "to": "8750",
+                    "values": {
+                      "ee_regular": "425",
+                      "ee_mpf": "0",
+                      "er_regular": "850",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "8750",
+                    "to": "9250",
+                    "values": {
+                      "ee_regular": "450",
+                      "ee_mpf": "0",
+                      "er_regular": "900",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "9250",
+                    "to": "9750",
+                    "values": {
+                      "ee_regular": "475",
+                      "ee_mpf": "0",
+                      "er_regular": "950",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "9750",
+                    "to": "10250",
+                    "values": {
+                      "ee_regular": "500",
+                      "ee_mpf": "0",
+                      "er_regular": "1000",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "10250",
+                    "to": "10750",
+                    "values": {
+                      "ee_regular": "525",
+                      "ee_mpf": "0",
+                      "er_regular": "1050",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "10750",
+                    "to": "11250",
+                    "values": {
+                      "ee_regular": "550",
+                      "ee_mpf": "0",
+                      "er_regular": "1100",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "11250",
+                    "to": "11750",
+                    "values": {
+                      "ee_regular": "575",
+                      "ee_mpf": "0",
+                      "er_regular": "1150",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "11750",
+                    "to": "12250",
+                    "values": {
+                      "ee_regular": "600",
+                      "ee_mpf": "0",
+                      "er_regular": "1200",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "12250",
+                    "to": "12750",
+                    "values": {
+                      "ee_regular": "625",
+                      "ee_mpf": "0",
+                      "er_regular": "1250",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "12750",
+                    "to": "13250",
+                    "values": {
+                      "ee_regular": "650",
+                      "ee_mpf": "0",
+                      "er_regular": "1300",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "13250",
+                    "to": "13750",
+                    "values": {
+                      "ee_regular": "675",
+                      "ee_mpf": "0",
+                      "er_regular": "1350",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "13750",
+                    "to": "14250",
+                    "values": {
+                      "ee_regular": "700",
+                      "ee_mpf": "0",
+                      "er_regular": "1400",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "14250",
+                    "to": "14750",
+                    "values": {
+                      "ee_regular": "725",
+                      "ee_mpf": "0",
+                      "er_regular": "1450",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "14750",
+                    "to": "15250",
+                    "values": {
+                      "ee_regular": "750",
+                      "ee_mpf": "0",
+                      "er_regular": "1500",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "15250",
+                    "to": "15750",
+                    "values": {
+                      "ee_regular": "775",
+                      "ee_mpf": "0",
+                      "er_regular": "1550",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "15750",
+                    "to": "16250",
+                    "values": {
+                      "ee_regular": "800",
+                      "ee_mpf": "0",
+                      "er_regular": "1600",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "16250",
+                    "to": "16750",
+                    "values": {
+                      "ee_regular": "825",
+                      "ee_mpf": "0",
+                      "er_regular": "1650",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "16750",
+                    "to": "17250",
+                    "values": {
+                      "ee_regular": "850",
+                      "ee_mpf": "0",
+                      "er_regular": "1700",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "17250",
+                    "to": "17750",
+                    "values": {
+                      "ee_regular": "875",
+                      "ee_mpf": "0",
+                      "er_regular": "1750",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "17750",
+                    "to": "18250",
+                    "values": {
+                      "ee_regular": "900",
+                      "ee_mpf": "0",
+                      "er_regular": "1800",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "18250",
+                    "to": "18750",
+                    "values": {
+                      "ee_regular": "925",
+                      "ee_mpf": "0",
+                      "er_regular": "1850",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "18750",
+                    "to": "19250",
+                    "values": {
+                      "ee_regular": "950",
+                      "ee_mpf": "0",
+                      "er_regular": "1900",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "19250",
+                    "to": "19750",
+                    "values": {
+                      "ee_regular": "975",
+                      "ee_mpf": "0",
+                      "er_regular": "1950",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "19750",
+                    "to": "20250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "0",
+                      "er_regular": "2000",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "20250",
+                    "to": "20750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "25",
+                      "er_regular": "2000",
+                      "er_mpf": "50",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "20750",
+                    "to": "21250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "50",
+                      "er_regular": "2000",
+                      "er_mpf": "100",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "21250",
+                    "to": "21750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "75",
+                      "er_regular": "2000",
+                      "er_mpf": "150",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "21750",
+                    "to": "22250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "100",
+                      "er_regular": "2000",
+                      "er_mpf": "200",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "22250",
+                    "to": "22750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "125",
+                      "er_regular": "2000",
+                      "er_mpf": "250",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "22750",
+                    "to": "23250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "150",
+                      "er_regular": "2000",
+                      "er_mpf": "300",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "23250",
+                    "to": "23750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "175",
+                      "er_regular": "2000",
+                      "er_mpf": "350",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "23750",
+                    "to": "24250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "200",
+                      "er_regular": "2000",
+                      "er_mpf": "400",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "24250",
+                    "to": "24750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "225",
+                      "er_regular": "2000",
+                      "er_mpf": "450",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "24750",
+                    "to": "25250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "250",
+                      "er_regular": "2000",
+                      "er_mpf": "500",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "25250",
+                    "to": "25750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "275",
+                      "er_regular": "2000",
+                      "er_mpf": "550",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "25750",
+                    "to": "26250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "300",
+                      "er_regular": "2000",
+                      "er_mpf": "600",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "26250",
+                    "to": "26750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "325",
+                      "er_regular": "2000",
+                      "er_mpf": "650",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "26750",
+                    "to": "27250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "350",
+                      "er_regular": "2000",
+                      "er_mpf": "700",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "27250",
+                    "to": "27750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "375",
+                      "er_regular": "2000",
+                      "er_mpf": "750",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "27750",
+                    "to": "28250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "400",
+                      "er_regular": "2000",
+                      "er_mpf": "800",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "28250",
+                    "to": "28750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "425",
+                      "er_regular": "2000",
+                      "er_mpf": "850",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "28750",
+                    "to": "29250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "450",
+                      "er_regular": "2000",
+                      "er_mpf": "900",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "29250",
+                    "to": "29750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "475",
+                      "er_regular": "2000",
+                      "er_mpf": "950",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "29750",
+                    "to": "30250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "500",
+                      "er_regular": "2000",
+                      "er_mpf": "1000",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "30250",
+                    "to": "30750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "525",
+                      "er_regular": "2000",
+                      "er_mpf": "1050",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "30750",
+                    "to": "31250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "550",
+                      "er_regular": "2000",
+                      "er_mpf": "1100",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "31250",
+                    "to": "31750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "575",
+                      "er_regular": "2000",
+                      "er_mpf": "1150",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "31750",
+                    "to": "32250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "600",
+                      "er_regular": "2000",
+                      "er_mpf": "1200",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "32250",
+                    "to": "32750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "625",
+                      "er_regular": "2000",
+                      "er_mpf": "1250",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "32750",
+                    "to": "33250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "650",
+                      "er_regular": "2000",
+                      "er_mpf": "1300",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "33250",
+                    "to": "33750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "675",
+                      "er_regular": "2000",
+                      "er_mpf": "1350",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "33750",
+                    "to": "34250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "700",
+                      "er_regular": "2000",
+                      "er_mpf": "1400",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "34250",
+                    "to": "34750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "725",
+                      "er_regular": "2000",
+                      "er_mpf": "1450",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "34750",
+                    "to": null,
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "750",
+                      "er_regular": "2000",
+                      "er_mpf": "1500",
+                      "ec": "30"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "lookup('sss', monthly_compensation, 'er_regular') + lookup('sss', monthly_compensation, 'er_mpf')",
+            "examples": [
+              {
+                "name": "SSS-01",
+                "inputs": {
+                  "monthly_compensation": "4000"
+                },
+                "expected": "500"
+              },
+              {
+                "name": "SSS-02",
+                "inputs": {
+                  "monthly_compensation": "5250"
+                },
+                "expected": "550"
+              },
+              {
+                "name": "SSS-04",
+                "inputs": {
+                  "monthly_compensation": "14250"
+                },
+                "expected": "1450"
+              },
+              {
+                "name": "SSS-05",
+                "inputs": {
+                  "monthly_compensation": "14749.99"
+                },
+                "expected": "1450"
+              },
+              {
+                "name": "SSS-06",
+                "inputs": {
+                  "monthly_compensation": "14750"
+                },
+                "expected": "1500"
+              },
+              {
+                "name": "SSS-07",
+                "inputs": {
+                  "monthly_compensation": "20000"
+                },
+                "expected": "2000"
+              },
+              {
+                "name": "SSS-08",
+                "inputs": {
+                  "monthly_compensation": "20250"
+                },
+                "expected": "2050"
+              },
+              {
+                "name": "SSS-09",
+                "inputs": {
+                  "monthly_compensation": "27300"
+                },
+                "expected": "2750"
+              },
+              {
+                "name": "SSS-10",
+                "inputs": {
+                  "monthly_compensation": "34750"
+                },
+                "expected": "3500"
+              },
+              {
+                "name": "SSS-11",
+                "inputs": {
+                  "monthly_compensation": "80000"
+                },
+                "expected": "3500"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.sss_ec",
+      "ruleType": "contribution_table",
+      "name": "SSS Employees' Compensation (EC), employer, monthly",
+      "versions": [
+        {
+          "effectiveFrom": "2025-01-01",
+          "sourceRef": "inputs/sss/Cir-2024-006-Employers.jpg | SSS Circular 2024-006 schedule of contributions, every row (RA 11199) | effective 2025-01-01",
+          "body": {
+            "description": "Employees' Compensation contribution, paid by the employer.",
+            "variables": [
+              {
+                "name": "monthly_compensation",
+                "type": "number"
+              }
+            ],
+            "tables": {
+              "sss": {
+                "type": "brackets",
+                "columns": [
+                  "ee_regular",
+                  "ee_mpf",
+                  "er_regular",
+                  "er_mpf",
+                  "ec"
+                ],
+                "rows": [
+                  {
+                    "from": "0",
+                    "to": "5250",
+                    "values": {
+                      "ee_regular": "250",
+                      "ee_mpf": "0",
+                      "er_regular": "500",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "5250",
+                    "to": "5750",
+                    "values": {
+                      "ee_regular": "275",
+                      "ee_mpf": "0",
+                      "er_regular": "550",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "5750",
+                    "to": "6250",
+                    "values": {
+                      "ee_regular": "300",
+                      "ee_mpf": "0",
+                      "er_regular": "600",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "6250",
+                    "to": "6750",
+                    "values": {
+                      "ee_regular": "325",
+                      "ee_mpf": "0",
+                      "er_regular": "650",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "6750",
+                    "to": "7250",
+                    "values": {
+                      "ee_regular": "350",
+                      "ee_mpf": "0",
+                      "er_regular": "700",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "7250",
+                    "to": "7750",
+                    "values": {
+                      "ee_regular": "375",
+                      "ee_mpf": "0",
+                      "er_regular": "750",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "7750",
+                    "to": "8250",
+                    "values": {
+                      "ee_regular": "400",
+                      "ee_mpf": "0",
+                      "er_regular": "800",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "8250",
+                    "to": "8750",
+                    "values": {
+                      "ee_regular": "425",
+                      "ee_mpf": "0",
+                      "er_regular": "850",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "8750",
+                    "to": "9250",
+                    "values": {
+                      "ee_regular": "450",
+                      "ee_mpf": "0",
+                      "er_regular": "900",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "9250",
+                    "to": "9750",
+                    "values": {
+                      "ee_regular": "475",
+                      "ee_mpf": "0",
+                      "er_regular": "950",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "9750",
+                    "to": "10250",
+                    "values": {
+                      "ee_regular": "500",
+                      "ee_mpf": "0",
+                      "er_regular": "1000",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "10250",
+                    "to": "10750",
+                    "values": {
+                      "ee_regular": "525",
+                      "ee_mpf": "0",
+                      "er_regular": "1050",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "10750",
+                    "to": "11250",
+                    "values": {
+                      "ee_regular": "550",
+                      "ee_mpf": "0",
+                      "er_regular": "1100",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "11250",
+                    "to": "11750",
+                    "values": {
+                      "ee_regular": "575",
+                      "ee_mpf": "0",
+                      "er_regular": "1150",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "11750",
+                    "to": "12250",
+                    "values": {
+                      "ee_regular": "600",
+                      "ee_mpf": "0",
+                      "er_regular": "1200",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "12250",
+                    "to": "12750",
+                    "values": {
+                      "ee_regular": "625",
+                      "ee_mpf": "0",
+                      "er_regular": "1250",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "12750",
+                    "to": "13250",
+                    "values": {
+                      "ee_regular": "650",
+                      "ee_mpf": "0",
+                      "er_regular": "1300",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "13250",
+                    "to": "13750",
+                    "values": {
+                      "ee_regular": "675",
+                      "ee_mpf": "0",
+                      "er_regular": "1350",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "13750",
+                    "to": "14250",
+                    "values": {
+                      "ee_regular": "700",
+                      "ee_mpf": "0",
+                      "er_regular": "1400",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "14250",
+                    "to": "14750",
+                    "values": {
+                      "ee_regular": "725",
+                      "ee_mpf": "0",
+                      "er_regular": "1450",
+                      "er_mpf": "0",
+                      "ec": "10"
+                    }
+                  },
+                  {
+                    "from": "14750",
+                    "to": "15250",
+                    "values": {
+                      "ee_regular": "750",
+                      "ee_mpf": "0",
+                      "er_regular": "1500",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "15250",
+                    "to": "15750",
+                    "values": {
+                      "ee_regular": "775",
+                      "ee_mpf": "0",
+                      "er_regular": "1550",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "15750",
+                    "to": "16250",
+                    "values": {
+                      "ee_regular": "800",
+                      "ee_mpf": "0",
+                      "er_regular": "1600",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "16250",
+                    "to": "16750",
+                    "values": {
+                      "ee_regular": "825",
+                      "ee_mpf": "0",
+                      "er_regular": "1650",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "16750",
+                    "to": "17250",
+                    "values": {
+                      "ee_regular": "850",
+                      "ee_mpf": "0",
+                      "er_regular": "1700",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "17250",
+                    "to": "17750",
+                    "values": {
+                      "ee_regular": "875",
+                      "ee_mpf": "0",
+                      "er_regular": "1750",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "17750",
+                    "to": "18250",
+                    "values": {
+                      "ee_regular": "900",
+                      "ee_mpf": "0",
+                      "er_regular": "1800",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "18250",
+                    "to": "18750",
+                    "values": {
+                      "ee_regular": "925",
+                      "ee_mpf": "0",
+                      "er_regular": "1850",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "18750",
+                    "to": "19250",
+                    "values": {
+                      "ee_regular": "950",
+                      "ee_mpf": "0",
+                      "er_regular": "1900",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "19250",
+                    "to": "19750",
+                    "values": {
+                      "ee_regular": "975",
+                      "ee_mpf": "0",
+                      "er_regular": "1950",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "19750",
+                    "to": "20250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "0",
+                      "er_regular": "2000",
+                      "er_mpf": "0",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "20250",
+                    "to": "20750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "25",
+                      "er_regular": "2000",
+                      "er_mpf": "50",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "20750",
+                    "to": "21250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "50",
+                      "er_regular": "2000",
+                      "er_mpf": "100",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "21250",
+                    "to": "21750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "75",
+                      "er_regular": "2000",
+                      "er_mpf": "150",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "21750",
+                    "to": "22250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "100",
+                      "er_regular": "2000",
+                      "er_mpf": "200",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "22250",
+                    "to": "22750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "125",
+                      "er_regular": "2000",
+                      "er_mpf": "250",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "22750",
+                    "to": "23250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "150",
+                      "er_regular": "2000",
+                      "er_mpf": "300",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "23250",
+                    "to": "23750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "175",
+                      "er_regular": "2000",
+                      "er_mpf": "350",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "23750",
+                    "to": "24250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "200",
+                      "er_regular": "2000",
+                      "er_mpf": "400",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "24250",
+                    "to": "24750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "225",
+                      "er_regular": "2000",
+                      "er_mpf": "450",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "24750",
+                    "to": "25250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "250",
+                      "er_regular": "2000",
+                      "er_mpf": "500",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "25250",
+                    "to": "25750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "275",
+                      "er_regular": "2000",
+                      "er_mpf": "550",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "25750",
+                    "to": "26250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "300",
+                      "er_regular": "2000",
+                      "er_mpf": "600",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "26250",
+                    "to": "26750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "325",
+                      "er_regular": "2000",
+                      "er_mpf": "650",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "26750",
+                    "to": "27250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "350",
+                      "er_regular": "2000",
+                      "er_mpf": "700",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "27250",
+                    "to": "27750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "375",
+                      "er_regular": "2000",
+                      "er_mpf": "750",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "27750",
+                    "to": "28250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "400",
+                      "er_regular": "2000",
+                      "er_mpf": "800",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "28250",
+                    "to": "28750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "425",
+                      "er_regular": "2000",
+                      "er_mpf": "850",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "28750",
+                    "to": "29250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "450",
+                      "er_regular": "2000",
+                      "er_mpf": "900",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "29250",
+                    "to": "29750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "475",
+                      "er_regular": "2000",
+                      "er_mpf": "950",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "29750",
+                    "to": "30250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "500",
+                      "er_regular": "2000",
+                      "er_mpf": "1000",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "30250",
+                    "to": "30750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "525",
+                      "er_regular": "2000",
+                      "er_mpf": "1050",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "30750",
+                    "to": "31250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "550",
+                      "er_regular": "2000",
+                      "er_mpf": "1100",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "31250",
+                    "to": "31750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "575",
+                      "er_regular": "2000",
+                      "er_mpf": "1150",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "31750",
+                    "to": "32250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "600",
+                      "er_regular": "2000",
+                      "er_mpf": "1200",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "32250",
+                    "to": "32750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "625",
+                      "er_regular": "2000",
+                      "er_mpf": "1250",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "32750",
+                    "to": "33250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "650",
+                      "er_regular": "2000",
+                      "er_mpf": "1300",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "33250",
+                    "to": "33750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "675",
+                      "er_regular": "2000",
+                      "er_mpf": "1350",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "33750",
+                    "to": "34250",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "700",
+                      "er_regular": "2000",
+                      "er_mpf": "1400",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "34250",
+                    "to": "34750",
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "725",
+                      "er_regular": "2000",
+                      "er_mpf": "1450",
+                      "ec": "30"
+                    }
+                  },
+                  {
+                    "from": "34750",
+                    "to": null,
+                    "values": {
+                      "ee_regular": "1000",
+                      "ee_mpf": "750",
+                      "er_regular": "2000",
+                      "er_mpf": "1500",
+                      "ec": "30"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "lookup('sss', monthly_compensation, 'ec')",
+            "examples": [
+              {
+                "name": "SSS-01",
+                "inputs": {
+                  "monthly_compensation": "4000"
+                },
+                "expected": "10"
+              },
+              {
+                "name": "SSS-02",
+                "inputs": {
+                  "monthly_compensation": "5250"
+                },
+                "expected": "10"
+              },
+              {
+                "name": "SSS-04",
+                "inputs": {
+                  "monthly_compensation": "14250"
+                },
+                "expected": "10"
+              },
+              {
+                "name": "SSS-05",
+                "inputs": {
+                  "monthly_compensation": "14749.99"
+                },
+                "expected": "10"
+              },
+              {
+                "name": "SSS-06",
+                "inputs": {
+                  "monthly_compensation": "14750"
+                },
+                "expected": "30"
+              },
+              {
+                "name": "SSS-07",
+                "inputs": {
+                  "monthly_compensation": "20000"
+                },
+                "expected": "30"
+              },
+              {
+                "name": "SSS-08",
+                "inputs": {
+                  "monthly_compensation": "20250"
+                },
+                "expected": "30"
+              },
+              {
+                "name": "SSS-09",
+                "inputs": {
+                  "monthly_compensation": "27300"
+                },
+                "expected": "30"
+              },
+              {
+                "name": "SSS-10",
+                "inputs": {
+                  "monthly_compensation": "34750"
+                },
+                "expected": "30"
+              },
+              {
+                "name": "SSS-11",
+                "inputs": {
+                  "monthly_compensation": "80000"
+                },
+                "expected": "30"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.philhealth_premium",
+      "ruleType": "contribution_table",
+      "name": "PhilHealth monthly premium (total), direct contributors",
+      "versions": [
+        {
+          "effectiveFrom": "2025-01-01",
+          "sourceRef": "inputs/philhealth/PA2025-0002.pdf | Advisory 2025-0002, rate, floor and ceiling table p.1 | effective 2025-01-01 ;; inputs/philhealth/ra7875_as_Amended.pdf | RA 7875 as amended, Sec. 17 and 19(a): shared equally | effective 2025-01-01 ;; inputs/philhealth/PA2026-0042.pdf | Advisory 2026-0042: rate 5.0% since January 2025 | effective 2025-01-01",
+          "body": {
+            "description": "Monthly Basic Salary clamped between the income floor and ceiling, times the rate. Rounded to the centavo (builder's assumption: the advisory states no rounding rule).",
+            "variables": [
+              {
+                "name": "monthly_basic_salary",
+                "type": "number"
+              }
+            ],
+            "parameters": {
+              "rate": "0.05",
+              "income_floor": "10000",
+              "income_ceiling": "100000",
+              "employee_share": "0.5"
+            },
+            "rounding": "half_up",
+            "expression": "round(min(max(monthly_basic_salary, param.income_floor), param.income_ceiling) * param.rate, 2)",
+            "examples": [
+              {
+                "name": "PHIC-01",
+                "inputs": {
+                  "monthly_basic_salary": "8000"
+                },
+                "expected": "500"
+              },
+              {
+                "name": "PHIC-02",
+                "inputs": {
+                  "monthly_basic_salary": "10000"
+                },
+                "expected": "500"
+              },
+              {
+                "name": "PHIC-03",
+                "inputs": {
+                  "monthly_basic_salary": "25000"
+                },
+                "expected": "1250"
+              },
+              {
+                "name": "PHIC-04",
+                "inputs": {
+                  "monthly_basic_salary": "12345.67"
+                },
+                "expected": "617.28"
+              },
+              {
+                "name": "PHIC-05",
+                "inputs": {
+                  "monthly_basic_salary": "10020.20"
+                },
+                "expected": "501.01"
+              },
+              {
+                "name": "PHIC-06",
+                "inputs": {
+                  "monthly_basic_salary": "100000"
+                },
+                "expected": "5000"
+              },
+              {
+                "name": "PHIC-07",
+                "inputs": {
+                  "monthly_basic_salary": "150000"
+                },
+                "expected": "5000"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.philhealth_employee",
+      "ruleType": "contribution_table",
+      "name": "PhilHealth employee share (half of the premium)",
+      "versions": [
+        {
+          "effectiveFrom": "2025-01-01",
+          "sourceRef": "inputs/philhealth/PA2025-0002.pdf | Advisory 2025-0002, rate, floor and ceiling table p.1 | effective 2025-01-01 ;; inputs/philhealth/ra7875_as_Amended.pdf | RA 7875 as amended, Sec. 17 and 19(a): shared equally | effective 2025-01-01 ;; inputs/philhealth/PA2026-0042.pdf | Advisory 2026-0042: rate 5.0% since January 2025 | effective 2025-01-01",
+          "body": {
+            "description": "Employee half of the premium, rounded half up to the centavo (builder's assumption).",
+            "variables": [
+              {
+                "name": "monthly_basic_salary",
+                "type": "number"
+              }
+            ],
+            "parameters": {
+              "rate": "0.05",
+              "income_floor": "10000",
+              "income_ceiling": "100000",
+              "employee_share": "0.5"
+            },
+            "rounding": "half_up",
+            "expression": "round(round(min(max(monthly_basic_salary, param.income_floor), param.income_ceiling) * param.rate, 2) * param.employee_share, 2)",
+            "examples": [
+              {
+                "name": "PHIC-01",
+                "inputs": {
+                  "monthly_basic_salary": "8000"
+                },
+                "expected": "250"
+              },
+              {
+                "name": "PHIC-02",
+                "inputs": {
+                  "monthly_basic_salary": "10000"
+                },
+                "expected": "250"
+              },
+              {
+                "name": "PHIC-03",
+                "inputs": {
+                  "monthly_basic_salary": "25000"
+                },
+                "expected": "625"
+              },
+              {
+                "name": "PHIC-04",
+                "inputs": {
+                  "monthly_basic_salary": "12345.67"
+                },
+                "expected": "308.64"
+              },
+              {
+                "name": "PHIC-05",
+                "inputs": {
+                  "monthly_basic_salary": "10020.20"
+                },
+                "expected": "250.51"
+              },
+              {
+                "name": "PHIC-06",
+                "inputs": {
+                  "monthly_basic_salary": "100000"
+                },
+                "expected": "2500"
+              },
+              {
+                "name": "PHIC-07",
+                "inputs": {
+                  "monthly_basic_salary": "150000"
+                },
+                "expected": "2500"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.philhealth_employer",
+      "ruleType": "contribution_table",
+      "name": "PhilHealth employer share (premium less the employee share)",
+      "versions": [
+        {
+          "effectiveFrom": "2025-01-01",
+          "sourceRef": "inputs/philhealth/PA2025-0002.pdf | Advisory 2025-0002, rate, floor and ceiling table p.1 | effective 2025-01-01 ;; inputs/philhealth/ra7875_as_Amended.pdf | RA 7875 as amended, Sec. 17 and 19(a): shared equally | effective 2025-01-01 ;; inputs/philhealth/PA2026-0042.pdf | Advisory 2026-0042: rate 5.0% since January 2025 | effective 2025-01-01",
+          "body": {
+            "description": "Employer half: the premium less the employee share, so the two always add to the premium.",
+            "variables": [
+              {
+                "name": "monthly_basic_salary",
+                "type": "number"
+              }
+            ],
+            "parameters": {
+              "rate": "0.05",
+              "income_floor": "10000",
+              "income_ceiling": "100000",
+              "employee_share": "0.5"
+            },
+            "rounding": "half_up",
+            "expression": "round(min(max(monthly_basic_salary, param.income_floor), param.income_ceiling) * param.rate, 2) - round(round(min(max(monthly_basic_salary, param.income_floor), param.income_ceiling) * param.rate, 2) * param.employee_share, 2)",
+            "examples": [
+              {
+                "name": "PHIC-01",
+                "inputs": {
+                  "monthly_basic_salary": "8000"
+                },
+                "expected": "250"
+              },
+              {
+                "name": "PHIC-02",
+                "inputs": {
+                  "monthly_basic_salary": "10000"
+                },
+                "expected": "250"
+              },
+              {
+                "name": "PHIC-03",
+                "inputs": {
+                  "monthly_basic_salary": "25000"
+                },
+                "expected": "625"
+              },
+              {
+                "name": "PHIC-04",
+                "inputs": {
+                  "monthly_basic_salary": "12345.67"
+                },
+                "expected": "308.64"
+              },
+              {
+                "name": "PHIC-05",
+                "inputs": {
+                  "monthly_basic_salary": "10020.20"
+                },
+                "expected": "250.50"
+              },
+              {
+                "name": "PHIC-06",
+                "inputs": {
+                  "monthly_basic_salary": "100000"
+                },
+                "expected": "2500"
+              },
+              {
+                "name": "PHIC-07",
+                "inputs": {
+                  "monthly_basic_salary": "150000"
+                },
+                "expected": "2500"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.bir_withholding_monthly",
+      "ruleType": "tax_table",
+      "name": "BIR withholding tax on compensation, monthly table (Annex E)",
+      "versions": [
+        {
+          "effectiveFrom": "2023-01-01",
+          "sourceRef": "inputs/bir/Annex-E-RR-11-2018.pdf | Annex E, p.1, MONTHLY | effective 2023-01-01 ;; inputs/bir/RR-11-2018.pdf | Sec. 2.78.1(B)(13) exemption of minimum wage earners, p.22 | effective 2018-01-01",
+          "body": {
+            "description": "Tax withheld on one month's taxable compensation (net of mandatory contributions and exempt benefits). A minimum wage earner is exempt. Brackets are continuous: a centavo amount between two printed whole-peso ranges takes the lower bracket's formula up to the next printed start.",
+            "variables": [
+              {
+                "name": "taxable_income",
+                "type": "number"
+              },
+              {
+                "name": "is_minimum_wage_earner",
+                "type": "boolean"
+              }
+            ],
+            "tables": {
+              "withholding": {
+                "type": "brackets",
+                "columns": [
+                  "base",
+                  "rate",
+                  "over"
+                ],
+                "rows": [
+                  {
+                    "from": "0",
+                    "to": "20833",
+                    "values": {
+                      "base": "0",
+                      "rate": "0",
+                      "over": "0"
+                    }
+                  },
+                  {
+                    "from": "20833",
+                    "to": "33333",
+                    "values": {
+                      "base": "0",
+                      "rate": "0.15",
+                      "over": "20833"
+                    }
+                  },
+                  {
+                    "from": "33333",
+                    "to": "66667",
+                    "values": {
+                      "base": "1875",
+                      "rate": "0.20",
+                      "over": "33333"
+                    }
+                  },
+                  {
+                    "from": "66667",
+                    "to": "166667",
+                    "values": {
+                      "base": "8541.80",
+                      "rate": "0.25",
+                      "over": "66667"
+                    }
+                  },
+                  {
+                    "from": "166667",
+                    "to": "666667",
+                    "values": {
+                      "base": "33541.80",
+                      "rate": "0.30",
+                      "over": "166667"
+                    }
+                  },
+                  {
+                    "from": "666667",
+                    "to": null,
+                    "values": {
+                      "base": "183541.80",
+                      "rate": "0.35",
+                      "over": "666667"
+                    }
+                  }
+                ]
+              },
+              "mwe": {
+                "type": "map",
+                "columns": [
+                  "factor"
+                ],
+                "rows": [
+                  {
+                    "key": "true",
+                    "values": {
+                      "factor": "0"
+                    }
+                  },
+                  {
+                    "key": "false",
+                    "values": {
+                      "factor": "1"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "round(lookup('withholding', taxable_income, 'base') + (taxable_income - lookup('withholding', taxable_income, 'over')) * lookup('withholding', taxable_income, 'rate'), 2) * lookup('mwe', is_minimum_wage_earner, 'factor')",
+            "examples": [
+              {
+                "name": "BIR-M-01",
+                "inputs": {
+                  "taxable_income": "20833",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "0"
+              },
+              {
+                "name": "BIR-M-02",
+                "inputs": {
+                  "taxable_income": "25000",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "625.05"
+              },
+              {
+                "name": "BIR-M-03",
+                "inputs": {
+                  "taxable_income": "33333",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "1875"
+              },
+              {
+                "name": "BIR-M-04",
+                "inputs": {
+                  "taxable_income": "50000",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "5208.40"
+              },
+              {
+                "name": "BIR-M-05",
+                "inputs": {
+                  "taxable_income": "66667",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "8541.80"
+              },
+              {
+                "name": "BIR-M-06",
+                "inputs": {
+                  "taxable_income": "100000",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "16875.05"
+              },
+              {
+                "name": "BIR-M-07",
+                "inputs": {
+                  "taxable_income": "200000",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "43541.70"
+              },
+              {
+                "name": "BIR-M-08",
+                "inputs": {
+                  "taxable_income": "700000",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "195208.35"
+              },
+              {
+                "name": "BIR-M-09",
+                "inputs": {
+                  "taxable_income": "50000",
+                  "is_minimum_wage_earner": true
+                },
+                "expected": "0"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.bir_withholding_semi_monthly",
+      "ruleType": "tax_table",
+      "name": "BIR withholding tax on compensation, semi-monthly table (Annex E)",
+      "versions": [
+        {
+          "effectiveFrom": "2023-01-01",
+          "sourceRef": "inputs/bir/Annex-E-RR-11-2018.pdf | Annex E, p.1, SEMI-MONTHLY | effective 2023-01-01 ;; inputs/bir/RR-11-2018.pdf | Sec. 2.78.1(B)(13) exemption of minimum wage earners, p.22 | effective 2018-01-01",
+          "body": {
+            "description": "Tax withheld on one semi-monthly period's taxable compensation. A minimum wage earner is exempt.",
+            "variables": [
+              {
+                "name": "taxable_income",
+                "type": "number"
+              },
+              {
+                "name": "is_minimum_wage_earner",
+                "type": "boolean"
+              }
+            ],
+            "tables": {
+              "withholding": {
+                "type": "brackets",
+                "columns": [
+                  "base",
+                  "rate",
+                  "over"
+                ],
+                "rows": [
+                  {
+                    "from": "0",
+                    "to": "10417",
+                    "values": {
+                      "base": "0",
+                      "rate": "0",
+                      "over": "0"
+                    }
+                  },
+                  {
+                    "from": "10417",
+                    "to": "16667",
+                    "values": {
+                      "base": "0",
+                      "rate": "0.15",
+                      "over": "10417"
+                    }
+                  },
+                  {
+                    "from": "16667",
+                    "to": "33333",
+                    "values": {
+                      "base": "937.50",
+                      "rate": "0.20",
+                      "over": "16667"
+                    }
+                  },
+                  {
+                    "from": "33333",
+                    "to": "83333",
+                    "values": {
+                      "base": "4270.70",
+                      "rate": "0.25",
+                      "over": "33333"
+                    }
+                  },
+                  {
+                    "from": "83333",
+                    "to": "333333",
+                    "values": {
+                      "base": "16770.70",
+                      "rate": "0.30",
+                      "over": "83333"
+                    }
+                  },
+                  {
+                    "from": "333333",
+                    "to": null,
+                    "values": {
+                      "base": "91770.70",
+                      "rate": "0.35",
+                      "over": "333333"
+                    }
+                  }
+                ]
+              },
+              "mwe": {
+                "type": "map",
+                "columns": [
+                  "factor"
+                ],
+                "rows": [
+                  {
+                    "key": "true",
+                    "values": {
+                      "factor": "0"
+                    }
+                  },
+                  {
+                    "key": "false",
+                    "values": {
+                      "factor": "1"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "round(lookup('withholding', taxable_income, 'base') + (taxable_income - lookup('withholding', taxable_income, 'over')) * lookup('withholding', taxable_income, 'rate'), 2) * lookup('mwe', is_minimum_wage_earner, 'factor')",
+            "examples": [
+              {
+                "name": "BIR-S-01",
+                "inputs": {
+                  "taxable_income": "10417",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "0"
+              },
+              {
+                "name": "BIR-S-02",
+                "inputs": {
+                  "taxable_income": "15000",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "687.45"
+              },
+              {
+                "name": "BIR-S-03",
+                "inputs": {
+                  "taxable_income": "25000",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "2604.10"
+              },
+              {
+                "name": "BIR-S-04",
+                "inputs": {
+                  "taxable_income": "50000",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "8437.45"
+              },
+              {
+                "name": "BIR-S-05",
+                "inputs": {
+                  "taxable_income": "100000",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "21770.80"
+              },
+              {
+                "name": "BIR-S-06",
+                "inputs": {
+                  "taxable_income": "400000",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "115104.15"
+              },
+              {
+                "name": "BIR-S-07",
+                "inputs": {
+                  "taxable_income": "50000",
+                  "is_minimum_wage_earner": true
+                },
+                "expected": "0"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.bir_annual_tax_due",
+      "ruleType": "tax_table",
+      "name": "BIR annual income tax on compensation (2023 onwards)",
+      "versions": [
+        {
+          "effectiveFrom": "2023-01-01",
+          "sourceRef": "inputs/bir/RR-11-2018.pdf | Sec. 2.79(B)(5)(b) annualized method, Step 3(b) table for 2023 onwards, pp.34-35 | effective 2023-01-01",
+          "body": {
+            "description": "Tax due on the year's taxable compensation, from the annualized-method table. Used at year end or at termination.",
+            "variables": [
+              {
+                "name": "annual_taxable_income",
+                "type": "number"
+              }
+            ],
+            "tables": {
+              "annual": {
+                "type": "brackets",
+                "columns": [
+                  "base",
+                  "rate",
+                  "over"
+                ],
+                "rows": [
+                  {
+                    "from": "0",
+                    "to": "250000",
+                    "values": {
+                      "base": "0",
+                      "rate": "0",
+                      "over": "0"
+                    }
+                  },
+                  {
+                    "from": "250000",
+                    "to": "400000",
+                    "values": {
+                      "base": "0",
+                      "rate": "0.15",
+                      "over": "250000"
+                    }
+                  },
+                  {
+                    "from": "400000",
+                    "to": "800000",
+                    "values": {
+                      "base": "22500",
+                      "rate": "0.20",
+                      "over": "400000"
+                    }
+                  },
+                  {
+                    "from": "800000",
+                    "to": "2000000",
+                    "values": {
+                      "base": "102500",
+                      "rate": "0.25",
+                      "over": "800000"
+                    }
+                  },
+                  {
+                    "from": "2000000",
+                    "to": "8000000",
+                    "values": {
+                      "base": "402500",
+                      "rate": "0.30",
+                      "over": "2000000"
+                    }
+                  },
+                  {
+                    "from": "8000000",
+                    "to": null,
+                    "values": {
+                      "base": "2202500",
+                      "rate": "0.35",
+                      "over": "8000000"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "round(lookup('annual', annual_taxable_income, 'base') + (annual_taxable_income - lookup('annual', annual_taxable_income, 'over')) * lookup('annual', annual_taxable_income, 'rate'), 2)",
+            "examples": [
+              {
+                "name": "BIR-A-01",
+                "inputs": {
+                  "annual_taxable_income": "250000"
+                },
+                "expected": "0"
+              },
+              {
+                "name": "BIR-A-02",
+                "inputs": {
+                  "annual_taxable_income": "300000"
+                },
+                "expected": "7500"
+              },
+              {
+                "name": "BIR-A-03",
+                "inputs": {
+                  "annual_taxable_income": "400000"
+                },
+                "expected": "22500"
+              },
+              {
+                "name": "BIR-A-04",
+                "inputs": {
+                  "annual_taxable_income": "600000"
+                },
+                "expected": "62500"
+              },
+              {
+                "name": "BIR-A-05",
+                "inputs": {
+                  "annual_taxable_income": "1000000"
+                },
+                "expected": "152500"
+              },
+              {
+                "name": "BIR-A-06",
+                "inputs": {
+                  "annual_taxable_income": "3000000"
+                },
+                "expected": "702500"
+              },
+              {
+                "name": "BIR-A-07",
+                "inputs": {
+                  "annual_taxable_income": "9000000"
+                },
+                "expected": "2552500"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.bir_year_end_adjustment",
+      "ruleType": "tax_table",
+      "name": "BIR year-end or termination adjustment (annualization)",
+      "versions": [
+        {
+          "effectiveFrom": "2023-01-01",
+          "sourceRef": "inputs/bir/RR-11-2018.pdf | Sec. 2.79(B)(5)(b) annualized method, Step 3(b) table for 2023 onwards, pp.34-35 | effective 2023-01-01 ;; inputs/bir/RR-11-2018.pdf | Sec. 2.78.1(B)(13) exemption of minimum wage earners, p.22 | effective 2018-01-01",
+          "body": {
+            "description": "Annual tax due less the tax already withheld in the year (RR 11-2018 Step 4): positive is a deficiency to withhold, negative an excess to refund. A mid-year hire passes the compensation paid since hire. A minimum wage earner's tax due is 0.",
+            "variables": [
+              {
+                "name": "annual_taxable_income",
+                "type": "number"
+              },
+              {
+                "name": "tax_withheld_ytd",
+                "type": "number"
+              },
+              {
+                "name": "is_minimum_wage_earner",
+                "type": "boolean"
+              }
+            ],
+            "tables": {
+              "annual": {
+                "type": "brackets",
+                "columns": [
+                  "base",
+                  "rate",
+                  "over"
+                ],
+                "rows": [
+                  {
+                    "from": "0",
+                    "to": "250000",
+                    "values": {
+                      "base": "0",
+                      "rate": "0",
+                      "over": "0"
+                    }
+                  },
+                  {
+                    "from": "250000",
+                    "to": "400000",
+                    "values": {
+                      "base": "0",
+                      "rate": "0.15",
+                      "over": "250000"
+                    }
+                  },
+                  {
+                    "from": "400000",
+                    "to": "800000",
+                    "values": {
+                      "base": "22500",
+                      "rate": "0.20",
+                      "over": "400000"
+                    }
+                  },
+                  {
+                    "from": "800000",
+                    "to": "2000000",
+                    "values": {
+                      "base": "102500",
+                      "rate": "0.25",
+                      "over": "800000"
+                    }
+                  },
+                  {
+                    "from": "2000000",
+                    "to": "8000000",
+                    "values": {
+                      "base": "402500",
+                      "rate": "0.30",
+                      "over": "2000000"
+                    }
+                  },
+                  {
+                    "from": "8000000",
+                    "to": null,
+                    "values": {
+                      "base": "2202500",
+                      "rate": "0.35",
+                      "over": "8000000"
+                    }
+                  }
+                ]
+              },
+              "mwe": {
+                "type": "map",
+                "columns": [
+                  "factor"
+                ],
+                "rows": [
+                  {
+                    "key": "true",
+                    "values": {
+                      "factor": "0"
+                    }
+                  },
+                  {
+                    "key": "false",
+                    "values": {
+                      "factor": "1"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "round(lookup('annual', annual_taxable_income, 'base') + (annual_taxable_income - lookup('annual', annual_taxable_income, 'over')) * lookup('annual', annual_taxable_income, 'rate'), 2) * lookup('mwe', is_minimum_wage_earner, 'factor') - tax_withheld_ytd",
+            "examples": [
+              {
+                "name": "BIR-Y-01",
+                "inputs": {
+                  "annual_taxable_income": "600000",
+                  "tax_withheld_ytd": "60000",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "2500"
+              },
+              {
+                "name": "BIR-Y-02",
+                "inputs": {
+                  "annual_taxable_income": "600000",
+                  "tax_withheld_ytd": "70000",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "-7500"
+              },
+              {
+                "name": "BIR-Y-03",
+                "inputs": {
+                  "annual_taxable_income": "420000",
+                  "tax_withheld_ytd": "50458.80",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "-23958.80"
+              },
+              {
+                "name": "BIR-Y-04",
+                "inputs": {
+                  "annual_taxable_income": "210000",
+                  "tax_withheld_ytd": "0",
+                  "is_minimum_wage_earner": false
+                },
+                "expected": "0"
+              },
+              {
+                "name": "BIR-Y-05",
+                "inputs": {
+                  "annual_taxable_income": "150000",
+                  "tax_withheld_ytd": "0",
+                  "is_minimum_wage_earner": true
+                },
+                "expected": "0"
+              },
+              {
+                "name": "BIR-Y-06",
+                "inputs": {
+                  "annual_taxable_income": "150000",
+                  "tax_withheld_ytd": "500",
+                  "is_minimum_wage_earner": true
+                },
+                "expected": "-500"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.thirteenth_month_pay",
+      "ruleType": "other",
+      "name": "13th month pay (PD 851): one-twelfth of basic salary earned in the year",
+      "versions": [
+        {
+          "effectiveFrom": "2023-07-25",
+          "sourceRef": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf | Thirteenth-month pay (PD 851), Amount, p.41; edition dated 2023-07-25 | effective 2023-07-25",
+          "body": {
+            "description": "One-twelfth of the total basic salary earned in the calendar year. Partial service is covered by what was earned. Basic salary excludes overtime, premiums, night differential and holiday pay unless the employer treats them as basic.",
+            "variables": [
+              {
+                "name": "basic_salary_earned_in_year",
+                "type": "number"
+              }
+            ],
+            "parameters": {
+              "divisor": "12"
+            },
+            "rounding": "half_up",
+            "expression": "round(basic_salary_earned_in_year / param.divisor, 2)",
+            "examples": [
+              {
+                "name": "13M-01",
+                "inputs": {
+                  "basic_salary_earned_in_year": "360000"
+                },
+                "expected": "30000"
+              },
+              {
+                "name": "13M-02",
+                "inputs": {
+                  "basic_salary_earned_in_year": "140000"
+                },
+                "expected": "11666.67"
+              },
+              {
+                "name": "13M-03",
+                "inputs": {
+                  "basic_salary_earned_in_year": "0"
+                },
+                "expected": "0"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.thirteenth_month_taxable_excess",
+      "ruleType": "other",
+      "name": "Taxable excess of 13th month pay and other benefits over the exempt ceiling",
+      "versions": [
+        {
+          "effectiveFrom": "2018-01-01",
+          "sourceRef": "inputs/bir/RR-11-2018.pdf | Sec. 2.78.1(B)(11), 13th month and other benefits not over 90,000, p.22 | effective 2018-01-01",
+          "body": {
+            "description": "The part of 13th month pay and other benefits for the year over the exemption ceiling. The ceiling is a parameter.",
+            "variables": [
+              {
+                "name": "benefits_total",
+                "type": "number"
+              }
+            ],
+            "parameters": {
+              "exempt_ceiling": "90000"
+            },
+            "rounding": "half_up",
+            "expression": "max(benefits_total - param.exempt_ceiling, 0)",
+            "examples": [
+              {
+                "name": "13M-04",
+                "inputs": {
+                  "benefits_total": "85000"
+                },
+                "expected": "0"
+              },
+              {
+                "name": "13M-05",
+                "inputs": {
+                  "benefits_total": "90000"
+                },
+                "expected": "0"
+              },
+              {
+                "name": "13M-06",
+                "inputs": {
+                  "benefits_total": "120000"
+                },
+                "expected": "30000"
+              },
+              {
+                "name": "13M-07",
+                "inputs": {
+                  "benefits_total": "90000.01"
+                },
+                "expected": "0.01"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.regular_holiday_pay_unworked",
+      "ruleType": "holiday_pay",
+      "name": "Regular holiday pay for an unworked regular holiday",
+      "versions": [
+        {
+          "effectiveFrom": "2023-07-25",
+          "sourceRef": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf | Holiday pay, p.16; edition dated 2023-07-25 | effective 2023-07-25",
+          "body": {
+            "description": "An unworked regular holiday is paid at 100% of the daily wage for covered employees. Applies to employees whose base pay does not already include the holiday (daily-paid, or monthly with a factor that excludes holidays).",
+            "variables": [
+              {
+                "name": "daily_rate",
+                "type": "number"
+              },
+              {
+                "name": "unworked_regular_holidays",
+                "type": "number"
+              }
+            ],
+            "parameters": {
+              "rate": "1.00"
+            },
+            "rounding": "half_up",
+            "expression": "round(daily_rate * unworked_regular_holidays * param.rate, 2)",
+            "examples": [
+              {
+                "name": "HOL-05",
+                "inputs": {
+                  "daily_rate": "800",
+                  "unworked_regular_holidays": "2"
+                },
+                "expected": "1600"
+              },
+              {
+                "name": "HOL-06",
+                "inputs": {
+                  "daily_rate": "800",
+                  "unworked_regular_holidays": "0"
+                },
+                "expected": "0"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.holiday_work_premium",
+      "ruleType": "holiday_pay",
+      "name": "Premium for work on a rest day, a regular holiday or a special non-working day (over the base rate)",
+      "versions": [
+        {
+          "effectiveFrom": "2023-07-25",
+          "sourceRef": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf | Holiday pay p.16, Premium pay 1, pp.20-21; edition dated 2023-07-25 | effective 2023-07-25",
+          "body": {
+            "description": "Pay ABOVE the base hourly rate for minutes worked within the regular day: rest day 130%, special non-working day 130%, regular holiday 200% (so the extra is rate minus 1). The base 100% is paid by basic pay.",
+            "variables": [
+              {
+                "name": "hourly_rate",
+                "type": "number"
+              },
+              {
+                "name": "worked_minutes_rest_day",
+                "type": "number"
+              },
+              {
+                "name": "worked_minutes_regular_holiday",
+                "type": "number"
+              },
+              {
+                "name": "worked_minutes_special_nonworking",
+                "type": "number"
+              }
+            ],
+            "parameters": {
+              "rest_day_rate": "1.30",
+              "regular_holiday_rate": "2.00",
+              "special_nonworking_rate": "1.30",
+              "minutes_per_hour": "60"
+            },
+            "rounding": "half_up",
+            "expression": "round(hourly_rate * (worked_minutes_rest_day * (param.rest_day_rate - 1) + worked_minutes_regular_holiday * (param.regular_holiday_rate - 1) + worked_minutes_special_nonworking * (param.special_nonworking_rate - 1)) / param.minutes_per_hour, 2)",
+            "examples": [
+              {
+                "name": "HOL-01",
+                "inputs": {
+                  "hourly_rate": "100",
+                  "worked_minutes_rest_day": "480",
+                  "worked_minutes_regular_holiday": "0",
+                  "worked_minutes_special_nonworking": "0"
+                },
+                "expected": "240"
+              },
+              {
+                "name": "HOL-02",
+                "inputs": {
+                  "hourly_rate": "100",
+                  "worked_minutes_rest_day": "0",
+                  "worked_minutes_regular_holiday": "480",
+                  "worked_minutes_special_nonworking": "0"
+                },
+                "expected": "800"
+              },
+              {
+                "name": "HOL-03",
+                "inputs": {
+                  "hourly_rate": "100",
+                  "worked_minutes_rest_day": "0",
+                  "worked_minutes_regular_holiday": "0",
+                  "worked_minutes_special_nonworking": "480"
+                },
+                "expected": "240"
+              },
+              {
+                "name": "HOL-04",
+                "inputs": {
+                  "hourly_rate": "100",
+                  "worked_minutes_rest_day": "240",
+                  "worked_minutes_regular_holiday": "120",
+                  "worked_minutes_special_nonworking": "60"
+                },
+                "expected": "350"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.rest_day_holiday_pay",
+      "ruleType": "holiday_pay",
+      "name": "Work and overtime on a regular holiday or special non-working day that is also a rest day",
+      "versions": [
+        {
+          "effectiveFrom": "2023-07-25",
+          "sourceRef": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf | Premium pay 2 and 3, pp.20-21; Overtime pay C.3 and C.5, p.22; edition dated 2023-07-25 | effective 2023-07-25",
+          "body": {
+            "description": "Regular holiday on a rest day 260%, special day on a rest day 150% (premium over base is rate minus 1); overtime on those days is the day rate times 130%, and is paid in full. NOT YET USABLE BY A PAYROLL RUN: the payroll variable catalogue has no minutes for a holiday that is also a rest day.",
+            "variables": [
+              {
+                "name": "hourly_rate",
+                "type": "number"
+              },
+              {
+                "name": "worked_minutes_rh_rest_day",
+                "type": "number"
+              },
+              {
+                "name": "worked_minutes_snw_rest_day",
+                "type": "number"
+              },
+              {
+                "name": "ot_minutes_rh_rest_day",
+                "type": "number"
+              },
+              {
+                "name": "ot_minutes_snw_rest_day",
+                "type": "number"
+              }
+            ],
+            "parameters": {
+              "regular_holiday_rest_day_rate": "2.60",
+              "special_nonworking_rest_day_rate": "1.50",
+              "overtime_premium_day_factor": "1.30",
+              "minutes_per_hour": "60"
+            },
+            "rounding": "half_up",
+            "expression": "round(hourly_rate * (worked_minutes_rh_rest_day * (param.regular_holiday_rest_day_rate - 1) + worked_minutes_snw_rest_day * (param.special_nonworking_rest_day_rate - 1) + (ot_minutes_rh_rest_day * param.regular_holiday_rest_day_rate + ot_minutes_snw_rest_day * param.special_nonworking_rest_day_rate) * param.overtime_premium_day_factor) / param.minutes_per_hour, 2)",
+            "examples": [
+              {
+                "name": "HOL-07",
+                "inputs": {
+                  "hourly_rate": "100",
+                  "worked_minutes_rh_rest_day": "480",
+                  "worked_minutes_snw_rest_day": "480",
+                  "ot_minutes_rh_rest_day": "60",
+                  "ot_minutes_snw_rest_day": "60"
+                },
+                "expected": "2213"
+              },
+              {
+                "name": "HOL-08",
+                "inputs": {
+                  "hourly_rate": "100",
+                  "worked_minutes_rh_rest_day": "480",
+                  "worked_minutes_snw_rest_day": "0",
+                  "ot_minutes_rh_rest_day": "0",
+                  "ot_minutes_snw_rest_day": "0"
+                },
+                "expected": "1280"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.overtime_pay",
+      "ruleType": "overtime",
+      "name": "Overtime pay by kind of day",
+      "versions": [
+        {
+          "effectiveFrom": "2023-07-25",
+          "sourceRef": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf | Overtime pay C.1, C.2 and C.4, pp.21-22; edition dated 2023-07-25 | effective 2023-07-25",
+          "body": {
+            "description": "Whole pay for overtime minutes: ordinary day hourly rate x 125%; rest day or special non-working day hourly rate x 130% x 130%; regular holiday hourly rate x 200% x 130%. A special working day counts as ordinary (BRS 9.1).",
+            "variables": [
+              {
+                "name": "hourly_rate",
+                "type": "number"
+              },
+              {
+                "name": "ot_minutes_ordinary",
+                "type": "number"
+              },
+              {
+                "name": "ot_minutes_rest_day",
+                "type": "number"
+              },
+              {
+                "name": "ot_minutes_regular_holiday",
+                "type": "number"
+              },
+              {
+                "name": "ot_minutes_special_nonworking",
+                "type": "number"
+              }
+            ],
+            "parameters": {
+              "ordinary_rate": "1.25",
+              "rest_day_rate": "1.30",
+              "special_nonworking_rate": "1.30",
+              "regular_holiday_rate": "2.00",
+              "premium_day_overtime_factor": "1.30",
+              "minutes_per_hour": "60"
+            },
+            "rounding": "half_up",
+            "expression": "round(hourly_rate * (ot_minutes_ordinary * param.ordinary_rate + (ot_minutes_rest_day * param.rest_day_rate + ot_minutes_special_nonworking * param.special_nonworking_rate + ot_minutes_regular_holiday * param.regular_holiday_rate) * param.premium_day_overtime_factor) / param.minutes_per_hour, 2)",
+            "examples": [
+              {
+                "name": "OT-01",
+                "inputs": {
+                  "hourly_rate": "100",
+                  "ot_minutes_ordinary": "120",
+                  "ot_minutes_rest_day": "0",
+                  "ot_minutes_regular_holiday": "0",
+                  "ot_minutes_special_nonworking": "0"
+                },
+                "expected": "250"
+              },
+              {
+                "name": "OT-02",
+                "inputs": {
+                  "hourly_rate": "100",
+                  "ot_minutes_ordinary": "0",
+                  "ot_minutes_rest_day": "60",
+                  "ot_minutes_regular_holiday": "0",
+                  "ot_minutes_special_nonworking": "0"
+                },
+                "expected": "169"
+              },
+              {
+                "name": "OT-03",
+                "inputs": {
+                  "hourly_rate": "100",
+                  "ot_minutes_ordinary": "0",
+                  "ot_minutes_rest_day": "0",
+                  "ot_minutes_regular_holiday": "60",
+                  "ot_minutes_special_nonworking": "0"
+                },
+                "expected": "260"
+              },
+              {
+                "name": "OT-04",
+                "inputs": {
+                  "hourly_rate": "100",
+                  "ot_minutes_ordinary": "0",
+                  "ot_minutes_rest_day": "0",
+                  "ot_minutes_regular_holiday": "0",
+                  "ot_minutes_special_nonworking": "60"
+                },
+                "expected": "169"
+              },
+              {
+                "name": "OT-05",
+                "inputs": {
+                  "hourly_rate": "100",
+                  "ot_minutes_ordinary": "90",
+                  "ot_minutes_rest_day": "30",
+                  "ot_minutes_regular_holiday": "45",
+                  "ot_minutes_special_nonworking": "15"
+                },
+                "expected": "509.25"
+              },
+              {
+                "name": "OT-06",
+                "inputs": {
+                  "hourly_rate": "76.25",
+                  "ot_minutes_ordinary": "60",
+                  "ot_minutes_rest_day": "0",
+                  "ot_minutes_regular_holiday": "0",
+                  "ot_minutes_special_nonworking": "0"
+                },
+                "expected": "95.31"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.night_differential",
+      "ruleType": "night_differential",
+      "name": "Night shift differential (10% for each hour between 10 p.m. and 6 a.m.)",
+      "versions": [
+        {
+          "effectiveFrom": "2023-07-25",
+          "sourceRef": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf | Night shift differential, A and C, pp.24-25; edition dated 2023-07-25 | effective 2023-07-25",
+          "body": {
+            "description": "10% of the hourly rate for each night minute (the window 22:00 to 06:00 is a tenant setting in attendance; this is the rate). Computed on the base hourly rate: the handbook's combined rates for night work on rest days and holidays are not modelled (the payroll catalogue carries no day type for night minutes).",
+            "variables": [
+              {
+                "name": "hourly_rate",
+                "type": "number"
+              },
+              {
+                "name": "nd_minutes",
+                "type": "number"
+              }
+            ],
+            "parameters": {
+              "rate": "0.10",
+              "minutes_per_hour": "60"
+            },
+            "rounding": "half_up",
+            "expression": "round(hourly_rate * nd_minutes / param.minutes_per_hour * param.rate, 2)",
+            "examples": [
+              {
+                "name": "ND-01",
+                "inputs": {
+                  "hourly_rate": "100",
+                  "nd_minutes": "120"
+                },
+                "expected": "20"
+              },
+              {
+                "name": "ND-02",
+                "inputs": {
+                  "hourly_rate": "76.25",
+                  "nd_minutes": "480"
+                },
+                "expected": "61"
+              },
+              {
+                "name": "ND-03",
+                "inputs": {
+                  "hourly_rate": "100",
+                  "nd_minutes": "0"
+                },
+                "expected": "0"
+              },
+              {
+                "name": "ND-04",
+                "inputs": {
+                  "hourly_rate": "100",
+                  "nd_minutes": "45"
+                },
+                "expected": "7.50"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.statutory_leave_days",
+      "ruleType": "leave_accrual",
+      "name": "Statutory leave entitlement in days",
+      "versions": [
+        {
+          "effectiveFrom": "2022-06-04",
+          "sourceRef": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf | Service incentive leave, p.27 | effective 2023-07-25 ;; inputs/leave/RA-11210-maternity.html | Sec. 3, 5 | effective 2019-02-20 ;; inputs/leave/RA-8187-paternity.html | Sec. 2 | effective 1996-06-11 ;; inputs/leave/RA-11861-solo-parent.html | Sec. 8 | effective 2022-06-04 ;; inputs/leave/RA-9262-vawc.html | Sec. 43 | effective 2004-03-08 ;; inputs/leave/RA-9710-magna-carta-women.html | Sec. 18 | effective 2009-08-14",
+          "body": {
+            "description": "Days of the statutory leave named by leave_code. The days are the statutory minimum; maternity_unpaid_extension is without pay, women_special is counted in months. Eligibility tests the length of service only: sex, marital status, number of deliveries and the like are leave policy. The requires_document flag is the builder's reading, for the labor-law reviewer to confirm.",
+            "variables": [
+              {
+                "name": "leave_code",
+                "type": "string"
+              }
+            ],
+            "tables": {
+              "entitlement": {
+                "type": "map",
+                "columns": [
+                  "days",
+                  "months",
+                  "min_service_months",
+                  "requires_document"
+                ],
+                "rows": [
+                  {
+                    "key": "sil",
+                    "values": {
+                      "days": "5",
+                      "months": "0",
+                      "min_service_months": "12",
+                      "requires_document": "0"
+                    }
+                  },
+                  {
+                    "key": "maternity",
+                    "values": {
+                      "days": "105",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "maternity_miscarriage",
+                    "values": {
+                      "days": "60",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "maternity_solo_parent_addition",
+                    "values": {
+                      "days": "15",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "maternity_unpaid_extension",
+                    "values": {
+                      "days": "30",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "paternity",
+                    "values": {
+                      "days": "7",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "solo_parent_parental",
+                    "values": {
+                      "days": "7",
+                      "months": "0",
+                      "min_service_months": "6",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "vawc",
+                    "values": {
+                      "days": "10",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "women_special",
+                    "values": {
+                      "days": "0",
+                      "months": "2",
+                      "min_service_months": "6",
+                      "requires_document": "1"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "lookup('entitlement', leave_code, 'days')",
+            "examples": [
+              {
+                "name": "LV-01",
+                "inputs": {
+                  "leave_code": "sil"
+                },
+                "expected": "5"
+              },
+              {
+                "name": "LV-02",
+                "inputs": {
+                  "leave_code": "maternity"
+                },
+                "expected": "105"
+              },
+              {
+                "name": "LV-03",
+                "inputs": {
+                  "leave_code": "maternity_miscarriage"
+                },
+                "expected": "60"
+              },
+              {
+                "name": "LV-04",
+                "inputs": {
+                  "leave_code": "maternity_solo_parent_addition"
+                },
+                "expected": "15"
+              },
+              {
+                "name": "LV-05",
+                "inputs": {
+                  "leave_code": "paternity"
+                },
+                "expected": "7"
+              },
+              {
+                "name": "LV-06",
+                "inputs": {
+                  "leave_code": "solo_parent_parental"
+                },
+                "expected": "7"
+              },
+              {
+                "name": "LV-07",
+                "inputs": {
+                  "leave_code": "vawc"
+                },
+                "expected": "10"
+              },
+              {
+                "name": "LV-08",
+                "inputs": {
+                  "leave_code": "women_special"
+                },
+                "expected": "0"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.statutory_leave_months",
+      "ruleType": "leave_accrual",
+      "name": "Statutory leave entitlement in months (special leave for women)",
+      "versions": [
+        {
+          "effectiveFrom": "2022-06-04",
+          "sourceRef": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf | Service incentive leave, p.27 | effective 2023-07-25 ;; inputs/leave/RA-11210-maternity.html | Sec. 3, 5 | effective 2019-02-20 ;; inputs/leave/RA-8187-paternity.html | Sec. 2 | effective 1996-06-11 ;; inputs/leave/RA-11861-solo-parent.html | Sec. 8 | effective 2022-06-04 ;; inputs/leave/RA-9262-vawc.html | Sec. 43 | effective 2004-03-08 ;; inputs/leave/RA-9710-magna-carta-women.html | Sec. 18 | effective 2009-08-14",
+          "body": {
+            "description": "Months of the statutory leave named by leave_code (0 for the leaves counted in days). The days are the statutory minimum; maternity_unpaid_extension is without pay, women_special is counted in months. Eligibility tests the length of service only: sex, marital status, number of deliveries and the like are leave policy. The requires_document flag is the builder's reading, for the labor-law reviewer to confirm.",
+            "variables": [
+              {
+                "name": "leave_code",
+                "type": "string"
+              }
+            ],
+            "tables": {
+              "entitlement": {
+                "type": "map",
+                "columns": [
+                  "days",
+                  "months",
+                  "min_service_months",
+                  "requires_document"
+                ],
+                "rows": [
+                  {
+                    "key": "sil",
+                    "values": {
+                      "days": "5",
+                      "months": "0",
+                      "min_service_months": "12",
+                      "requires_document": "0"
+                    }
+                  },
+                  {
+                    "key": "maternity",
+                    "values": {
+                      "days": "105",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "maternity_miscarriage",
+                    "values": {
+                      "days": "60",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "maternity_solo_parent_addition",
+                    "values": {
+                      "days": "15",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "maternity_unpaid_extension",
+                    "values": {
+                      "days": "30",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "paternity",
+                    "values": {
+                      "days": "7",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "solo_parent_parental",
+                    "values": {
+                      "days": "7",
+                      "months": "0",
+                      "min_service_months": "6",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "vawc",
+                    "values": {
+                      "days": "10",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "women_special",
+                    "values": {
+                      "days": "0",
+                      "months": "2",
+                      "min_service_months": "6",
+                      "requires_document": "1"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "lookup('entitlement', leave_code, 'months')",
+            "examples": [
+              {
+                "name": "LV-08",
+                "inputs": {
+                  "leave_code": "women_special"
+                },
+                "expected": "2"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.statutory_leave_eligible",
+      "ruleType": "leave_accrual",
+      "name": "Statutory leave: minimum service met",
+      "versions": [
+        {
+          "effectiveFrom": "2022-06-04",
+          "sourceRef": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf | Service incentive leave, p.27 | effective 2023-07-25 ;; inputs/leave/RA-11210-maternity.html | Sec. 3, 5 | effective 2019-02-20 ;; inputs/leave/RA-8187-paternity.html | Sec. 2 | effective 1996-06-11 ;; inputs/leave/RA-11861-solo-parent.html | Sec. 8 | effective 2022-06-04 ;; inputs/leave/RA-9262-vawc.html | Sec. 43 | effective 2004-03-08 ;; inputs/leave/RA-9710-magna-carta-women.html | Sec. 18 | effective 2009-08-14",
+          "body": {
+            "description": "True when the months of service reach the minimum for the leave. The days are the statutory minimum; maternity_unpaid_extension is without pay, women_special is counted in months. Eligibility tests the length of service only: sex, marital status, number of deliveries and the like are leave policy. The requires_document flag is the builder's reading, for the labor-law reviewer to confirm.",
+            "variables": [
+              {
+                "name": "leave_code",
+                "type": "string"
+              },
+              {
+                "name": "service_months",
+                "type": "number"
+              }
+            ],
+            "tables": {
+              "entitlement": {
+                "type": "map",
+                "columns": [
+                  "days",
+                  "months",
+                  "min_service_months",
+                  "requires_document"
+                ],
+                "rows": [
+                  {
+                    "key": "sil",
+                    "values": {
+                      "days": "5",
+                      "months": "0",
+                      "min_service_months": "12",
+                      "requires_document": "0"
+                    }
+                  },
+                  {
+                    "key": "maternity",
+                    "values": {
+                      "days": "105",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "maternity_miscarriage",
+                    "values": {
+                      "days": "60",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "maternity_solo_parent_addition",
+                    "values": {
+                      "days": "15",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "maternity_unpaid_extension",
+                    "values": {
+                      "days": "30",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "paternity",
+                    "values": {
+                      "days": "7",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "solo_parent_parental",
+                    "values": {
+                      "days": "7",
+                      "months": "0",
+                      "min_service_months": "6",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "vawc",
+                    "values": {
+                      "days": "10",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "women_special",
+                    "values": {
+                      "days": "0",
+                      "months": "2",
+                      "min_service_months": "6",
+                      "requires_document": "1"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "service_months >= lookup('entitlement', leave_code, 'min_service_months')",
+            "examples": [
+              {
+                "name": "LV-09",
+                "inputs": {
+                  "leave_code": "sil",
+                  "service_months": "11"
+                },
+                "expected": false
+              },
+              {
+                "name": "LV-10",
+                "inputs": {
+                  "leave_code": "sil",
+                  "service_months": "12"
+                },
+                "expected": true
+              },
+              {
+                "name": "LV-11",
+                "inputs": {
+                  "leave_code": "solo_parent_parental",
+                  "service_months": "5"
+                },
+                "expected": false
+              },
+              {
+                "name": "LV-12",
+                "inputs": {
+                  "leave_code": "solo_parent_parental",
+                  "service_months": "6"
+                },
+                "expected": true
+              },
+              {
+                "name": "LV-13",
+                "inputs": {
+                  "leave_code": "women_special",
+                  "service_months": "6"
+                },
+                "expected": true
+              },
+              {
+                "name": "LV-14",
+                "inputs": {
+                  "leave_code": "maternity",
+                  "service_months": "0"
+                },
+                "expected": true
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.statutory_leave_requires_document",
+      "ruleType": "leave_accrual",
+      "name": "Statutory leave: supporting document required",
+      "versions": [
+        {
+          "effectiveFrom": "2022-06-04",
+          "sourceRef": "inputs/dole/Handbook-Statutory-Monetary-Benefits-2023.pdf | Service incentive leave, p.27 | effective 2023-07-25 ;; inputs/leave/RA-11210-maternity.html | Sec. 3, 5 | effective 2019-02-20 ;; inputs/leave/RA-8187-paternity.html | Sec. 2 | effective 1996-06-11 ;; inputs/leave/RA-11861-solo-parent.html | Sec. 8 | effective 2022-06-04 ;; inputs/leave/RA-9262-vawc.html | Sec. 43 | effective 2004-03-08 ;; inputs/leave/RA-9710-magna-carta-women.html | Sec. 18 | effective 2009-08-14",
+          "body": {
+            "description": "True when the leave needs a supporting document. The days are the statutory minimum; maternity_unpaid_extension is without pay, women_special is counted in months. Eligibility tests the length of service only: sex, marital status, number of deliveries and the like are leave policy. The requires_document flag is the builder's reading, for the labor-law reviewer to confirm.",
+            "variables": [
+              {
+                "name": "leave_code",
+                "type": "string"
+              }
+            ],
+            "tables": {
+              "entitlement": {
+                "type": "map",
+                "columns": [
+                  "days",
+                  "months",
+                  "min_service_months",
+                  "requires_document"
+                ],
+                "rows": [
+                  {
+                    "key": "sil",
+                    "values": {
+                      "days": "5",
+                      "months": "0",
+                      "min_service_months": "12",
+                      "requires_document": "0"
+                    }
+                  },
+                  {
+                    "key": "maternity",
+                    "values": {
+                      "days": "105",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "maternity_miscarriage",
+                    "values": {
+                      "days": "60",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "maternity_solo_parent_addition",
+                    "values": {
+                      "days": "15",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "maternity_unpaid_extension",
+                    "values": {
+                      "days": "30",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "paternity",
+                    "values": {
+                      "days": "7",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "solo_parent_parental",
+                    "values": {
+                      "days": "7",
+                      "months": "0",
+                      "min_service_months": "6",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "vawc",
+                    "values": {
+                      "days": "10",
+                      "months": "0",
+                      "min_service_months": "0",
+                      "requires_document": "1"
+                    }
+                  },
+                  {
+                    "key": "women_special",
+                    "values": {
+                      "days": "0",
+                      "months": "2",
+                      "min_service_months": "6",
+                      "requires_document": "1"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "lookup('entitlement', leave_code, 'requires_document') == 1",
+            "examples": [
+              {
+                "name": "LV-15",
+                "inputs": {
+                  "leave_code": "sil"
+                },
+                "expected": false
+              },
+              {
+                "name": "LV-16",
+                "inputs": {
+                  "leave_code": "maternity"
+                },
+                "expected": true
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.holiday_type",
+      "ruleType": "other",
+      "name": "National holiday calendar (regular, special non-working, special working)",
+      "versions": [
+        {
+          "effectiveFrom": "2026-01-01",
+          "sourceRef": "inputs/holidays/proc-1006-2025.html | Proclamation 1006 s. 2025, Sec. 1 | effective 2026-01-01 ;; inputs/holidays/proc-1189-2026.html | Proclamation 1189, Eid'l Fitr 2026-03-20 | effective 2026-03-12 ;; inputs/holidays/proc-1264-2026.html | Proclamation 1264, Eid'l Adha 2026-05-27 | effective 2026-05-21",
+          "body": {
+            "description": "Type of a day in the national calendar: 1 regular holiday, 2 special non-working day, 3 special working day. A day in no proclamation is an error (not ordinary): the caller treats the miss as an ordinary day. 2026 calendar: Proclamations 1006, 1189 and 1264.",
+            "variables": [
+              {
+                "name": "date",
+                "type": "string"
+              }
+            ],
+            "tables": {
+              "calendar": {
+                "type": "map",
+                "columns": [
+                  "type"
+                ],
+                "rows": [
+                  {
+                    "key": "2026-01-01",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2026-02-17",
+                    "values": {
+                      "type": "2"
+                    }
+                  },
+                  {
+                    "key": "2026-02-25",
+                    "values": {
+                      "type": "3"
+                    }
+                  },
+                  {
+                    "key": "2026-03-20",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2026-04-02",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2026-04-03",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2026-04-04",
+                    "values": {
+                      "type": "2"
+                    }
+                  },
+                  {
+                    "key": "2026-04-09",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2026-05-01",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2026-05-27",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2026-06-12",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2026-08-21",
+                    "values": {
+                      "type": "2"
+                    }
+                  },
+                  {
+                    "key": "2026-08-31",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2026-11-01",
+                    "values": {
+                      "type": "2"
+                    }
+                  },
+                  {
+                    "key": "2026-11-02",
+                    "values": {
+                      "type": "2"
+                    }
+                  },
+                  {
+                    "key": "2026-11-30",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2026-12-08",
+                    "values": {
+                      "type": "2"
+                    }
+                  },
+                  {
+                    "key": "2026-12-24",
+                    "values": {
+                      "type": "2"
+                    }
+                  },
+                  {
+                    "key": "2026-12-25",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2026-12-30",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2026-12-31",
+                    "values": {
+                      "type": "2"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "lookup('calendar', date, 'type')",
+            "examples": [
+              {
+                "name": "CAL-01",
+                "inputs": {
+                  "date": "2026-01-01"
+                },
+                "expected": "1"
+              },
+              {
+                "name": "CAL-02",
+                "inputs": {
+                  "date": "2026-02-17"
+                },
+                "expected": "2"
+              },
+              {
+                "name": "CAL-03",
+                "inputs": {
+                  "date": "2026-02-25"
+                },
+                "expected": "3"
+              },
+              {
+                "name": "CAL-04",
+                "inputs": {
+                  "date": "2026-03-20"
+                },
+                "expected": "1"
+              },
+              {
+                "name": "CAL-05",
+                "inputs": {
+                  "date": "2026-05-27"
+                },
+                "expected": "1"
+              },
+              {
+                "name": "CAL-06",
+                "inputs": {
+                  "date": "2026-12-31"
+                },
+                "expected": "2"
+              }
+            ]
+          }
+        },
+        {
+          "effectiveFrom": "2027-01-01",
+          "sourceRef": "inputs/holidays/proc-1427-2026.html | Proclamation 1427 s. 2026, Sec. 1; Eid'l Fitr and Eid'l Adha 2027 not yet proclaimed | effective 2027-01-01",
+          "body": {
+            "description": "Type of a day in the national calendar: 1 regular holiday, 2 special non-working day, 3 special working day. A day in no proclamation is an error (not ordinary): the caller treats the miss as an ordinary day. 2027 calendar: Proclamation 1427. Eid'l Fitr and Eid'l Adha for 2027 are proclaimed later and are not in this version.",
+            "variables": [
+              {
+                "name": "date",
+                "type": "string"
+              }
+            ],
+            "tables": {
+              "calendar": {
+                "type": "map",
+                "columns": [
+                  "type"
+                ],
+                "rows": [
+                  {
+                    "key": "2027-01-01",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2027-02-06",
+                    "values": {
+                      "type": "2"
+                    }
+                  },
+                  {
+                    "key": "2027-02-25",
+                    "values": {
+                      "type": "3"
+                    }
+                  },
+                  {
+                    "key": "2027-03-25",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2027-03-26",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2027-03-27",
+                    "values": {
+                      "type": "2"
+                    }
+                  },
+                  {
+                    "key": "2027-04-09",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2027-05-01",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2027-06-12",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2027-08-21",
+                    "values": {
+                      "type": "2"
+                    }
+                  },
+                  {
+                    "key": "2027-08-30",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2027-11-01",
+                    "values": {
+                      "type": "2"
+                    }
+                  },
+                  {
+                    "key": "2027-11-02",
+                    "values": {
+                      "type": "2"
+                    }
+                  },
+                  {
+                    "key": "2027-11-30",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2027-12-08",
+                    "values": {
+                      "type": "2"
+                    }
+                  },
+                  {
+                    "key": "2027-12-24",
+                    "values": {
+                      "type": "2"
+                    }
+                  },
+                  {
+                    "key": "2027-12-25",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2027-12-30",
+                    "values": {
+                      "type": "1"
+                    }
+                  },
+                  {
+                    "key": "2027-12-31",
+                    "values": {
+                      "type": "2"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "lookup('calendar', date, 'type')",
+            "examples": [
+              {
+                "name": "CAL-07",
+                "inputs": {
+                  "date": "2027-03-25"
+                },
+                "expected": "1"
+              },
+              {
+                "name": "CAL-08",
+                "inputs": {
+                  "date": "2027-02-06"
+                },
+                "expected": "2"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
