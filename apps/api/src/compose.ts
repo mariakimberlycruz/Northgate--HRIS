@@ -1,0 +1,126 @@
+import { createKms, type EmailAdapter, type KmsProvider, type ScanAdapter, type StorageAdapter } from "@northgate/platform-adapters";
+import { AuditChainVerifier, SensitiveReader } from "@northgate/platform-audit";
+import { Db, systemClock, type Clock } from "@northgate/platform-db";
+import { DocumentService } from "@northgate/platform-documents";
+import { AttendanceService } from "@northgate/platform-attendance";
+import { LeaveService } from "@northgate/platform-leave";
+import { PayrollService } from "@northgate/platform-payroll";
+import { CountryPackService, RuleService } from "@northgate/platform-rules";
+import { EmployeeImportService, EmployeeService, OrgService, PgOrgResolver, pgActiveSeatCounter } from "@northgate/platform-hr";
+import { AccessService, AuthService, ProvisioningService, RoleService, SessionService, TokenService, UserService } from "@northgate/platform-identity";
+import { OutboxService } from "@northgate/platform-jobs";
+import { NotificationService } from "@northgate/platform-notifications";
+import { WorkflowService, type OrgResolver } from "@northgate/platform-workflow";
+import {
+  FieldCipher,
+  PgDataKeyStore,
+  SeatService,
+  TenantService,
+  type ActiveSeatCounter,
+} from "@northgate/platform-tenant";
+import { buildOpenApi } from "./openapi.js";
+
+export { createApp } from "./app.js";
+
+export interface ServicesOptions {
+  appUrl: string;
+  platformUrl?: string;
+  /** Worker-role connection; only the worker process (and tests of it) need it. */
+  workerUrl?: string;
+  jwtSecret: string;
+  kmsMasterKey: Uint8Array;
+  kmsProvider?: KmsProvider;
+  clock?: Clock;
+  seatCounter?: ActiveSeatCounter;
+  /** Reporting lines. Defaults to the real organisation (employment records). */
+  orgResolver?: OrgResolver;
+  /** Object storage and virus scanner for documents. Without storage, uploads and downloads are refused. */
+  storage?: StorageAdapter | null;
+  scanner?: ScanAdapter | null;
+  /** Only the worker sends mail; the api uses the service for the notification centre and settings. */
+  email?: EmailAdapter;
+  accessTtlSeconds?: number;
+}
+
+export interface Services {
+  db: Db;
+  clock: Clock;
+  cipher: FieldCipher;
+  sensitive: SensitiveReader;
+  chain: AuditChainVerifier;
+  outbox: OutboxService;
+  workflow: WorkflowService;
+  notifications: NotificationService;
+  org: OrgService;
+  employees: EmployeeService;
+  imports: EmployeeImportService;
+  documents: DocumentService;
+  rules: RuleService;
+  leave: LeaveService;
+  attendance: AttendanceService;
+  payroll: PayrollService;
+  countryPacks: CountryPackService;
+  tenants: TenantService;
+  seats: SeatService;
+  tokens: TokenService;
+  auth: AuthService;
+  access: AccessService;
+  users: UserService;
+  roles: RoleService;
+  sessions: SessionService;
+  provisioning: ProvisioningService;
+  openApi(app: Parameters<typeof buildOpenApi>[0]): ReturnType<typeof buildOpenApi>;
+  close(): Promise<void>;
+}
+
+/** Composition root: the only place concrete services are wired together. */
+export function buildServices(o: ServicesOptions): Services {
+  const clock = o.clock ?? systemClock;
+  const db = new Db({
+    appUrl: o.appUrl,
+    ...(o.platformUrl ? { platformUrl: o.platformUrl } : {}),
+    ...(o.workerUrl ? { workerUrl: o.workerUrl } : {}),
+  });
+  const kms = createKms(o.kmsProvider ?? "local", { localMasterKey: o.kmsMasterKey });
+  const cipher = new FieldCipher(kms, new PgDataKeyStore(db));
+  const tenants = new TenantService(db);
+  const tokens = new TokenService(o.jwtSecret, clock, o.accessTtlSeconds);
+  const users = new UserService(db, clock);
+  const outbox = new OutboxService(db, clock);
+  const sensitive = new SensitiveReader(db, cipher, clock);
+  const seats = new SeatService(db, o.seatCounter ?? pgActiveSeatCounter, clock);
+  const rules = new RuleService(db, clock);
+  const workflow = new WorkflowService(db, clock, outbox, o.orgResolver ?? new PgOrgResolver(clock));
+  const attendance = new AttendanceService({ db, clock, workflow });
+  const employees = new EmployeeService({ db, clock, cipher, outbox, seats, sensitive });
+  return {
+    db,
+    clock,
+    cipher,
+    sensitive,
+    chain: new AuditChainVerifier(db, clock),
+    outbox,
+    workflow,
+    notifications: new NotificationService(db, clock, outbox, o.email ?? null),
+    org: new OrgService(db, clock),
+    employees,
+    imports: new EmployeeImportService(db, clock, employees),
+    documents: new DocumentService({ db, clock, cipher, outbox, storage: o.storage ?? null, scanner: o.scanner ?? null, secret: o.jwtSecret }),
+    rules,
+    leave: new LeaveService({ db, clock, workflow, rules }),
+    attendance,
+    payroll: new PayrollService({ db, clock, sensitive, rules, attendance }),
+    countryPacks: new CountryPackService(db, clock),
+    tenants,
+    seats,
+    tokens,
+    auth: new AuthService(db, tenants, tokens, cipher, clock),
+    access: new AccessService(db, clock),
+    users,
+    roles: new RoleService(db),
+    sessions: new SessionService(db, clock),
+    provisioning: new ProvisioningService(db, tenants, users, kms, clock),
+    openApi: buildOpenApi,
+    close: () => db.close(),
+  };
+}

@@ -1,0 +1,28 @@
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+build/
+coverage/
+*.log
+.terraform/
+*.tfstate
+*.tfstate.*
+.DS_Store
+Thumbs.db
+
+# Generated keys and secrets (never commit)
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.tfvars
+*.tfvars.json
+.env.local
+secrets/
+# Build info and caches
+*.tsbuildinfo
+.vitest-cache/
+.turbo/

@@ -1,0 +1,53 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    # Integration tests (RLS, auth) need a real Postgres. Fake CI-only credentials.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: northgate
+          POSTGRES_PASSWORD: northgate_dev
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U northgate" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_PG_ADMIN_URL: postgres://northgate:northgate_dev@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build       # also the typecheck for all packages
+      - run: pnpm lint        # includes the no-provider-SDK-outside-adapters rule (BRS 7.1)
+      - run: pnpm test
+      - run: pnpm audit --audit-level=high   # dependency scan on every PR (BRS 7.5)
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config -q
+      - run: docker build -f infra/docker/Dockerfile -t northgate-hris:ci .
+      - name: Each role starts and rejects a bad ROLE
+        run: |
+          ! docker run --rm -e ROLE=nope northgate-hris:ci
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive infra/terraform
+      - run: terraform -chdir=infra/terraform/azure init -backend=false
+      - run: terraform -chdir=infra/terraform/azure validate

@@ -1,0 +1,203 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestContext, type TestContext, type TestTenant, type TestUser } from "./harness";
+import { employeeInput, principalOf, principalOfOwner } from "./hr-helpers";
+import { drain, newNotifier } from "./notification-helpers";
+import { leaveDefinition, newWorkflow, ownerId, publishDefinition, submit } from "./workflow-helpers";
+
+// AC-01: user of tenant A requests tenant B IDs -> 404/403 for 100% of endpoints, generated from the OpenAPI spec.
+let ctx: TestContext;
+let A: TestTenant;
+let B: TestTenant;
+let bUser: TestUser;
+let aToken: string;
+const targets: Record<string, string> = {};
+
+beforeAll(async () => {
+  ctx = await createTestContext();
+  A = await ctx.newTenant("a");
+  B = await ctx.newTenant("b");
+  bUser = await ctx.addUser(B, "employee");
+  aToken = (await ctx.signIn(A, A.owner)).accessToken;
+  const bOwner = (await ctx.signIn(B, B.owner)).accessToken;
+  const bRoles = await ctx.http("GET", "/v1/roles", { token: bOwner });
+  const bSessions = await ctx.http("GET", "/v1/sessions", { token: bOwner });
+  targets["/v1/users/{id}"] = bUser.userId;
+  targets["/v1/users/{id}/roles"] = bUser.userId;
+  targets["/v1/roles/{id}"] = bRoles.body.roles[0].id;
+  targets["/v1/sessions/{id}"] = bSessions.body.sessions[0].id;
+  targets["/v1/platform/tenants/{id}"] = B.tenantId;
+
+  // workflow objects that belong to tenant B
+  const wf = newWorkflow(ctx);
+  const bOwnerId = await ownerId(ctx, B);
+  const draft = await wf.createDefinition(B.tenantId, bOwnerId, leaveDefinition({ key: "b_draft" }));
+  await publishDefinition(ctx, wf, B, leaveDefinition({ key: "b_flow", steps: [{ id: "hr", approver: { type: "role", role: "hr_admin" } }] }));
+  const bHr = await ctx.addUser(B, "hr_admin");
+  const inst = await submit(ctx, wf, B, { definitionKey: "b_flow", requester: bUser.userId, payload: {} });
+  const bNotifier = newNotifier(ctx, B);
+  await drain(bNotifier.outbox);
+  const bNotice = (await bNotifier.svc.list(B.tenantId, bHr.userId, {})).notifications[0]!;
+  targets["/v1/notifications/{id}/read"] = bNotice.id;
+
+  // HR and document objects that belong to tenant B
+  const bOwnerP = await principalOfOwner(ctx, B);
+  const bDept = (await ctx.services.org.create(B.tenantId, bOwnerP, "department", { code: "OPS", name: "Operations" })).id as string;
+  const bPos = (await ctx.services.org.create(B.tenantId, bOwnerP, "position", { code: "DEV", title: "Developer" })).id as string;
+  const bEmp = (await ctx.services.employees.create(B.tenantId, bOwnerP, employeeInput({ departmentId: bDept, positionId: bPos }))).id as string;
+  const bDoc = await ctx.services.documents.upload(B.tenantId, bOwnerP, bEmp, {
+    docType: "contract", title: "Contract", contentType: "application/pdf", filename: "c.pdf", content: Buffer.from("%PDF-1.4 b-tenant"),
+  });
+  for (const p of ["", "/employment", "/events", "/compensation", "/reveal", "/documents"]) targets[`/v1/employees/{id}${p}`] = bEmp;
+  // rules that belong to tenant B
+  const bRuleSet = await ctx.services.rules.createSet(B.tenantId, bOwnerP, { key: "policy.b_rule", ruleType: "other", name: "B rule" });
+  const bRuleVersion = await ctx.services.rules.createVersion(B.tenantId, bOwnerP, bRuleSet.id, { effectiveFrom: "2025-01-01", body: { variables: [], expression: "1 + 1" } });
+  targets["/v1/rules/sets/{id}"] = bRuleSet.id;
+  targets["/v1/rules/sets/{id}/versions"] = bRuleSet.id;
+  for (const p of ["", "/publish", "/retire", "/verify"]) targets[`/v1/rules/versions/{id}${p}`] = bRuleVersion.id;
+  for (const p of ["/country-pack", "/country-pack/publish", "/production-mode"]) targets[`/v1/platform/tenants/{id}${p}`] = B.tenantId;
+  targets["/v1/platform/tenants/{id}/rule-versions/{versionId}/verify"] = B.tenantId;
+  // leave objects that belong to tenant B: a request, a holiday and the employee they belong to
+  const bLeaveEmp = (await ctx.services.employees.create(B.tenantId, bOwnerP, employeeInput({ userId: bUser.userId }))).id as string;
+  await ctx.services.leave.setupWorkflow(B.tenantId, bOwnerP);
+  const bType = await ctx.services.leave.createType(B.tenantId, bOwnerP, { code: "VL", name: "Vacation", dayCount: "working" });
+  await ctx.services.leave.createPolicy(B.tenantId, bOwnerP, { leaveTypeId: bType.id, name: "p", schedule: "front_loaded", daysPerPeriod: "10", accrueFrom: "2030-01-01" });
+  await ctx.services.leave.runDaily(B.tenantId, "2030-01-02");
+  const bHoliday = await ctx.services.leave.addHoliday(B.tenantId, bOwnerP, { date: "2030-12-25", name: "B holiday", dayType: "regular_holiday" });
+  const bUserP = await principalOf(ctx, B, bUser.userId);
+  const bLeave = await ctx.services.leave.request(B.tenantId, bUserP, { leaveTypeId: bType.id, startDate: "2030-03-04", endDate: "2030-03-04" });
+  targets["/v1/leave/holidays/{id}"] = bHoliday.id;
+  for (const p of ["", "/cancel"]) targets[`/v1/leave/requests/{id}${p}`] = bLeave.id;
+  for (const p of ["/balance", "/ledger", "/adjustments"]) targets[`/v1/leave/employees/{id}${p}`] = bLeaveEmp;
+  // attendance objects that belong to tenant B: a shift assignment, an overtime request and a correction
+  await ctx.services.attendance.setupWorkflows(B.tenantId, bOwnerP);
+  const bShift = await ctx.services.attendance.createShift(B.tenantId, bOwnerP, { code: "DAY", name: "Day", kind: "fixed", start: "08:00", end: "17:00", breakMinutes: 60 });
+  await ctx.services.attendance.assignShift(B.tenantId, bOwnerP, bLeaveEmp, { shiftId: bShift.id, effectiveFrom: "2025-01-01" });
+  const bOt = await ctx.services.attendance.requestOvertime(B.tenantId, bUserP, { workDate: "2025-03-03", minutes: 60 });
+  const bCorr = await ctx.services.attendance.requestCorrection(B.tenantId, bUserP, { workDate: "2025-03-03", direction: "in", correctedAt: "2025-03-03T08:00:00+08:00", reason: "B" });
+  for (const p of ["/assignments", "/roster", "/punches", "/days", "/recompute"]) targets[`/v1/attendance/employees/{id}${p}`] = bLeaveEmp;
+  targets["/v1/attendance/overtime/{id}/cancel"] = bOt.id;
+  targets["/v1/attendance/corrections/{id}/cancel"] = bCorr.id;
+  // payroll objects that belong to tenant B: a pay group, a pay component, a run, an adjustment and a loan
+  const bGroup = await ctx.services.payroll.createGroup(B.tenantId, bOwnerP, { code: "BGRP", name: "B group", frequency: "monthly", hoursPerDay: "8" });
+  const bComp = await ctx.services.payroll.createComponent(B.tenantId, bOwnerP, { code: "BALLOW", name: "B allowance", kind: "earning", source: "allowance" });
+  const bPayrollRole = await ctx.addUser(B, "payroll_officer");
+  const bOfficer = await principalOf(ctx, B, bPayrollRole.userId);
+  const bRun = await ctx.services.payroll.createRun(B.tenantId, bOfficer, { payGroupId: bGroup.id, periodStart: "2025-03-01", periodEnd: "2025-03-15", payDate: "2025-03-20" });
+  const bAdj = await ctx.services.payroll.createAdjustment(B.tenantId, bOfficer, { employeeId: bLeaveEmp, description: "B adjustment", amount: "10", reason: "B" });
+  const bLoan = await ctx.services.payroll.createLoan(B.tenantId, bOfficer, { employeeId: bLeaveEmp, description: "B loan", principal: "100", installments: 1, firstDue: "2025-03-01" });
+  for (const p of ["/members"]) targets[`/v1/payroll/groups/{id}${p}`] = bGroup.id;
+  targets["/v1/payroll/components/{id}"] = bComp.id;
+  for (const p of ["", "/compute", "/review", "/approve", "/lock", "/pay", "/post", "/void", "/exclude", "/include", "/employees", "/lines"]) targets[`/v1/payroll/runs/{id}${p}`] = bRun.id;
+  targets["/v1/payroll/adjustments/{id}/cancel"] = bAdj.id;
+  for (const p of ["", "/cancel"]) targets[`/v1/payroll/loans/{id}${p}`] = bLoan.id;
+  targets["/v1/org/positions/{id}"] = bPos;
+  targets["/v1/org/departments/{id}"] = bDept;
+  for (const p of ["", "/versions", "/download-link"]) targets[`/v1/documents/{id}${p}`] = bDoc.id;
+  const delegation = await wf.createDelegation(B.tenantId, { userId: bUser.userId, canManage: false }, {
+    delegateUserId: bOwnerId, startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 86_400_000),
+  });
+  targets["/v1/workflows/definitions/{id}"] = draft.id;
+  targets["/v1/workflows/definitions/{id}/publish"] = draft.id;
+  targets["/v1/workflows/instances/{id}"] = inst.id;
+  targets["/v1/workflows/instances/{id}/approve"] = inst.id;
+  targets["/v1/workflows/instances/{id}/reject"] = inst.id;
+  targets["/v1/workflows/instances/{id}/cancel"] = inst.id;
+  targets["/v1/workflows/delegations/{id}"] = delegation.id;
+});
+afterAll(() => ctx.close());
+
+const bodies: Record<string, unknown> = {
+  PUT: { roleKeys: ["owner"] },
+  PATCH: { status: "suspended" },
+  POST: {},
+};
+
+describe("AC-01 tenant isolation at the API layer", () => {
+  it("covers every OpenAPI path that takes an id, so new endpoints cannot be forgotten", () => {
+    const paths = Object.keys(ctx.openApi().paths).filter((p) => p.includes("{"));
+    expect(paths.length).toBeGreaterThan(0);
+    for (const p of paths) expect(targets[p], `no tenant-B target for ${p}; add one`).toBeDefined();
+  });
+
+  it("returns 403/404 for tenant B ids on every endpoint (generated from the spec)", async () => {
+    const doc = ctx.openApi();
+    let checked = 0;
+    for (const [template, ops] of Object.entries<any>(doc.paths)) {
+      if (!template.includes("{")) continue;
+      const id = targets[template]!;
+      for (const method of Object.keys(ops)) {
+        const m = method.toUpperCase();
+        const res = await ctx.http(m, template.replace("{id}", id), {
+          token: aToken,
+          ...(bodies[m] !== undefined ? { body: bodies[m] } : {}),
+        });
+        expect([403, 404], `${m} ${template} returned ${res.status}`).toContain(res.status);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThanOrEqual(66);
+  });
+
+  it("left tenant B's data untouched by those attempts", async () => {
+    const bOwner = (await ctx.signIn(B, B.owner)).accessToken;
+    const user = await ctx.http("GET", `/v1/users/${bUser.userId}`, { token: bOwner });
+    expect(user.status).toBe(200);
+    expect(user.body.roles).toEqual(["employee"]);
+    expect(user.body.status).toBe("active");
+    const sessions = await ctx.http("GET", "/v1/sessions", { token: bOwner });
+    expect(sessions.body.sessions.length).toBeGreaterThan(0);
+    const tenants = await ctx.http("GET", "/v1/tenant", { token: bOwner });
+    expect(tenants.body.status).toBe("active");
+  });
+
+  it("list endpoints only ever show the caller's tenant", async () => {
+    for (const path of ["/v1/users", "/v1/roles", "/v1/sessions"]) {
+      const res = await ctx.http("GET", path, { token: aToken });
+      expect(res.status).toBe(200);
+      expect(JSON.stringify(res.body)).not.toContain(B.slug);
+      expect(JSON.stringify(res.body)).not.toContain(bUser.userId);
+    }
+  });
+
+  it("ignores a tenantId supplied in the query or body", async () => {
+    const q = await ctx.http("GET", `/v1/users?tenantId=${B.tenantId}`, { token: aToken });
+    expect(JSON.stringify(q.body)).not.toContain(B.slug);
+    const email = `smuggled@${A.slug}.test`;
+    const created = await ctx.http("POST", "/v1/users", {
+      token: aToken,
+      body: { email, displayName: "x", roleKeys: ["employee"], tenantId: B.tenantId },
+    });
+    expect(created.status).toBe(201);
+    const bOwner = (await ctx.signIn(B, B.owner)).accessToken;
+    const bUsers = await ctx.http("GET", "/v1/users", { token: bOwner });
+    expect(JSON.stringify(bUsers.body)).not.toContain(email);
+  });
+
+  it("aborts with 403 when a signed token carries no tenant context", async () => {
+    const token = await ctx.signRawToken({ sub: bUser.userId, sid: bUser.userId, roles: ["owner"], scope: "full", tk: "customer" });
+    const res = await ctx.http("GET", "/v1/users", { token });
+    expect(res.status).toBe(403);
+  });
+
+  it("rejects missing, malformed and wrongly signed tokens with 401", async () => {
+    expect((await ctx.http("GET", "/v1/users")).status).toBe(401);
+    expect((await ctx.http("GET", "/v1/users", { token: "garbage" })).status).toBe(401);
+    expect((await ctx.http("GET", "/v1/users", { token: aToken.slice(0, -3) + "abc" })).status).toBe(401);
+  });
+
+  it("a platform admin cannot read tenant HR data", async () => {
+    const platform = await ctx.platformToken();
+    expect((await ctx.http("GET", "/v1/users", { token: platform })).status).toBe(403);
+    expect((await ctx.http("GET", `/v1/users/${bUser.userId}`, { token: platform })).status).toBe(403);
+    const list = await ctx.http("GET", "/v1/platform/tenants", { token: platform });
+    expect(list.status).toBe(200);
+    expect(JSON.stringify(list.body)).not.toContain(bUser.userId);
+  });
+
+  it("a tenant user cannot use platform endpoints", async () => {
+    expect((await ctx.http("GET", "/v1/platform/tenants", { token: aToken })).status).toBe(403);
+    expect(
+      (await ctx.http("POST", "/v1/platform/tenants", { token: aToken, body: { name: "x", slug: "x", seatLimit: 1, ownerEmail: "a@b.co", ownerName: "x" } })).status,
+    ).toBe(403);
+  });
+});

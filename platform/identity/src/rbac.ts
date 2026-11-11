@@ -1,0 +1,300 @@
+export type Scope = "own" | "team" | "department" | "company" | "tenant" | "platform";
+export interface Grant {
+  permission: string;
+  scope: Scope;
+}
+export interface FieldRule {
+  fieldKey: string;
+  effect: "allow" | "deny";
+}
+export interface Principal {
+  userId: string;
+  tenantId: string;
+  tenantKind: "customer" | "platform";
+  roles: string[];
+  grants: Grant[];
+  fieldRules: FieldRule[];
+}
+export interface Resource {
+  tenantId: string;
+  ownerUserId?: string;
+  /** Id of the thing being accessed (an employee id), for team and department membership. */
+  subjectId?: string;
+  /** Company the thing belongs to, for company scope. */
+  companyId?: string;
+}
+export interface ScopeResolver {
+  isInTeam?(p: Principal, r: Resource): boolean;
+  isInDepartment?(p: Principal, r: Resource): boolean;
+  isInCompany?(p: Principal, r: Resource): boolean;
+}
+export interface Decision {
+  allowed: boolean;
+  reason?: string;
+}
+
+export const PERMISSIONS = [
+  "user.read",
+  "user.manage",
+  "role.read",
+  "tenant.read",
+  "tenant.manage",
+  "platform.tenant.manage",
+  "workflow.manage",
+  "employee.read",
+  "employee.manage",
+  "compensation.manage",
+  "org.read",
+  "org.manage",
+  "rules.read",
+  "rules.manage",
+  "rules.publish",
+  "rules.verify",
+  "leave.read",
+  "leave.request",
+  "leave.manage",
+  "attendance.read",
+  "attendance.punch",
+  "attendance.request",
+  "attendance.manage",
+  "payroll.read",
+  "payroll.prepare",
+  "payroll.approve",
+  "payroll.manage",
+] as const;
+const KNOWN = new Set<string>(PERMISSIONS);
+// rules.verify belongs to the platform: the vendor's payroll specialist verifies statutory rules for every tenant
+const PLATFORM_PERMISSIONS = new Set(["platform.tenant.manage", "rules.verify"]);
+
+/** Fields hidden unless explicitly granted (BRS section 4). */
+export const SENSITIVE_FIELDS = new Set([
+  "salary", "basic_rate", "sss_no", "philhealth_no", "pagibig_no", "tin", "bank_account", "medical",
+]);
+
+export interface RoleDefinition {
+  name: string;
+  grants: Grant[];
+  /** MFA is mandatory (BRS 7.5). */
+  privileged: boolean;
+  /** Sensitive fields this role may see (BRS 4: salary visibility is granted separately). Seeded as allow rules. */
+  fieldRules?: readonly string[];
+  platformOnly?: boolean;
+}
+
+/**
+ * Default role matrix seeded into every tenant (owner review pending, see decisions.md D20).
+ * Company scope equals the whole tenant until the org structure exists (Block 6).
+ */
+export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
+  owner: {
+    name: "Tenant Owner",
+    privileged: true,
+    fieldRules: ["salary", "bank_account", "sss_no", "philhealth_no", "pagibig_no", "tin"],
+    grants: [
+      { permission: "user.read", scope: "tenant" },
+      { permission: "user.manage", scope: "tenant" },
+      { permission: "role.read", scope: "tenant" },
+      { permission: "tenant.read", scope: "tenant" },
+      { permission: "tenant.manage", scope: "tenant" },
+      { permission: "workflow.manage", scope: "tenant" },
+      { permission: "employee.read", scope: "tenant" },
+      { permission: "employee.manage", scope: "tenant" },
+      { permission: "compensation.manage", scope: "tenant" },
+      { permission: "org.read", scope: "tenant" },
+      { permission: "org.manage", scope: "tenant" },
+      { permission: "rules.read", scope: "tenant" },
+      { permission: "rules.manage", scope: "tenant" },
+      { permission: "rules.publish", scope: "tenant" },
+      { permission: "leave.read", scope: "tenant" },
+      { permission: "leave.manage", scope: "tenant" },
+      { permission: "attendance.read", scope: "tenant" },
+      { permission: "attendance.manage", scope: "tenant" },
+      { permission: "payroll.read", scope: "tenant" },
+      { permission: "payroll.manage", scope: "tenant" },
+    ],
+  },
+  hr_admin: {
+    name: "HR Admin",
+    privileged: true,
+    // salary and bank account are granted separately (BRS 4); government IDs are needed for HR records
+    fieldRules: ["sss_no", "philhealth_no", "pagibig_no", "tin"],
+    grants: [
+      { permission: "user.read", scope: "company" },
+      { permission: "user.manage", scope: "company" },
+      { permission: "role.read", scope: "company" },
+      { permission: "tenant.read", scope: "company" },
+      { permission: "workflow.manage", scope: "company" },
+      { permission: "employee.read", scope: "company" },
+      { permission: "employee.manage", scope: "company" },
+      { permission: "org.read", scope: "company" },
+      { permission: "org.manage", scope: "company" },
+      { permission: "rules.read", scope: "company" },
+      { permission: "rules.manage", scope: "company" },
+      { permission: "leave.read", scope: "company" },
+      { permission: "leave.manage", scope: "company" },
+      { permission: "attendance.read", scope: "company" },
+      { permission: "attendance.manage", scope: "company" },
+    ],
+  },
+  payroll_officer: {
+    name: "Payroll Officer",
+    privileged: true,
+    fieldRules: ["salary", "bank_account", "sss_no", "philhealth_no", "pagibig_no", "tin"],
+    grants: [
+      { permission: "user.read", scope: "own" },
+      { permission: "employee.read", scope: "company" },
+      { permission: "compensation.manage", scope: "company" },
+      { permission: "org.read", scope: "company" },
+      { permission: "rules.read", scope: "company" },
+      { permission: "rules.manage", scope: "company" },
+      { permission: "leave.read", scope: "company" },
+      { permission: "attendance.read", scope: "company" },
+      { permission: "payroll.read", scope: "company" },
+      { permission: "payroll.prepare", scope: "company" },
+      { permission: "payroll.manage", scope: "company" },
+    ],
+  },
+  payroll_approver: {
+    name: "Payroll Approver",
+    privileged: true,
+    fieldRules: ["salary"],
+    grants: [
+      { permission: "user.read", scope: "own" },
+      { permission: "employee.read", scope: "company" },
+      { permission: "org.read", scope: "company" },
+      { permission: "rules.read", scope: "company" },
+      { permission: "rules.publish", scope: "company" },
+      { permission: "payroll.read", scope: "company" },
+      { permission: "payroll.approve", scope: "company" },
+    ],
+  },
+  manager: {
+    name: "Manager",
+    privileged: false,
+    grants: [
+      { permission: "user.read", scope: "team" },
+      { permission: "user.read", scope: "own" },
+      { permission: "employee.read", scope: "team" },
+      { permission: "employee.read", scope: "own" },
+      { permission: "org.read", scope: "tenant" },
+      { permission: "leave.read", scope: "team" },
+      { permission: "leave.read", scope: "own" },
+      { permission: "leave.request", scope: "own" },
+      { permission: "attendance.read", scope: "team" },
+      { permission: "attendance.read", scope: "own" },
+      { permission: "attendance.punch", scope: "own" },
+      { permission: "attendance.request", scope: "own" },
+    ],
+  },
+  employee: {
+    name: "Employee",
+    privileged: false,
+    // their own salary and IDs: the record-level scope (own) is what limits this to themselves
+    fieldRules: ["salary", "bank_account", "sss_no", "philhealth_no", "pagibig_no", "tin"],
+    grants: [
+      { permission: "user.read", scope: "own" },
+      { permission: "employee.read", scope: "own" },
+      { permission: "org.read", scope: "tenant" },
+      { permission: "leave.read", scope: "own" },
+      { permission: "leave.request", scope: "own" },
+      { permission: "attendance.read", scope: "own" },
+      { permission: "attendance.punch", scope: "own" },
+      { permission: "attendance.request", scope: "own" },
+    ],
+  },
+  auditor: {
+    name: "Auditor / Read-only",
+    privileged: false,
+    grants: [
+      { permission: "user.read", scope: "tenant" },
+      { permission: "role.read", scope: "tenant" },
+      { permission: "employee.read", scope: "company" },
+      { permission: "org.read", scope: "company" },
+      { permission: "rules.read", scope: "company" },
+      { permission: "leave.read", scope: "company" },
+      { permission: "attendance.read", scope: "company" },
+    ],
+  },
+  integration_client: { name: "Integration Client", privileged: false, grants: [] },
+  payroll_specialist: {
+    name: "Payroll Specialist (verifier)",
+    privileged: true,
+    platformOnly: true,
+    grants: [{ permission: "rules.verify", scope: "platform" }],
+  },
+  platform_super_admin: {
+    name: "Platform Super Admin",
+    privileged: true,
+    platformOnly: true,
+    grants: [{ permission: "platform.tenant.manage", scope: "platform" }],
+  },
+};
+
+export const MFA_REQUIRED_ROLES = new Set(
+  Object.entries(DEFAULT_ROLE_DEFINITIONS).filter(([, d]) => d.privileged).map(([k]) => k),
+);
+/** Roles only an owner may grant, so HR Admin cannot escalate. */
+export const OWNER_ONLY_ROLES = new Set(["owner", "hr_admin", "payroll_officer", "payroll_approver", "payroll_specialist"]);
+
+export function principalFromDefaults(
+  userId: string,
+  tenantId: string,
+  tenantKind: "customer" | "platform",
+  roles: string[],
+): Principal {
+  return {
+    userId,
+    tenantId,
+    tenantKind,
+    roles,
+    grants: roles.flatMap((r) => DEFAULT_ROLE_DEFINITIONS[r]?.grants ?? []),
+    fieldRules: [],
+  };
+}
+
+const defaultResolver: Required<Pick<ScopeResolver, "isInCompany">> & ScopeResolver = {
+  isInCompany: (p, r) => p.tenantId === r.tenantId,
+};
+
+export function authorize(p: Principal, permission: string, resource: Resource, resolver: ScopeResolver = {}): Decision {
+  if (!KNOWN.has(permission)) return { allowed: false, reason: "unknown_permission" };
+  const grants = p.grants.filter((g) => g.permission === permission);
+  if (grants.length === 0) return { allowed: false, reason: "no_grant" };
+
+  if (PLATFORM_PERMISSIONS.has(permission)) {
+    const ok = p.tenantKind === "platform" && grants.some((g) => g.scope === "platform");
+    return ok ? { allowed: true } : { allowed: false, reason: "platform_only" };
+  }
+  if (resource.tenantId !== p.tenantId) return { allowed: false, reason: "cross_tenant" };
+
+  const r = { ...defaultResolver, ...resolver };
+  for (const g of grants) {
+    switch (g.scope) {
+      case "tenant":
+        return { allowed: true };
+      case "company":
+        if (r.isInCompany(p, resource)) return { allowed: true };
+        break;
+      case "department":
+        if (r.isInDepartment?.(p, resource)) return { allowed: true };
+        break;
+      case "team":
+        if (r.isInTeam?.(p, resource)) return { allowed: true };
+        break;
+      case "own":
+        if (resource.ownerUserId !== undefined && resource.ownerUserId === p.userId) return { allowed: true };
+        break;
+      default:
+        break;
+    }
+  }
+  return { allowed: false, reason: "out_of_scope" };
+}
+
+/** Deny wins over allow; sensitive fields default to hidden, everything else to visible. */
+export function fieldVisible(p: Principal, fieldKey: string): boolean {
+  const rules = p.fieldRules.filter((r) => r.fieldKey === fieldKey);
+  if (rules.some((r) => r.effect === "deny")) return false;
+  if (rules.some((r) => r.effect === "allow")) return true;
+  return !SENSITIVE_FIELDS.has(fieldKey);
+}

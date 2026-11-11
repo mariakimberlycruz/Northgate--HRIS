@@ -1,0 +1,332 @@
+import { createHash } from "node:crypto";
+import type { ScanAdapter, StorageAdapter } from "@northgate/platform-adapters";
+import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
+import { accessLevel, businessDate, loadScope, type Level } from "@northgate/platform-hr";
+import type { Principal } from "@northgate/platform-identity";
+import type { OutboxService } from "@northgate/platform-jobs";
+import type { FieldCipher } from "@northgate/platform-tenant";
+import { DomainError, forbidden, notFound } from "@northgate/validation";
+import { DownloadTokenError, DOWNLOAD_TTL_MS, signDownloadToken, verifyDownloadToken } from "./token.js";
+
+type Row = Record<string, any>;
+
+export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+const DOC_TYPES = ["contract", "id_copy", "certificate", "medical", "other"];
+
+interface FileKind {
+  magic: (b: Buffer) => boolean;
+  ext: string;
+}
+/** Allowed types, and what their first bytes must look like. A file whose content does not match its declared type is refused. */
+const KINDS: Record<string, FileKind> = {
+  "application/pdf": { magic: (b) => b.subarray(0, 5).toString("latin1") === "%PDF-", ext: "pdf" },
+  "image/png": { magic: (b) => b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), ext: "png" },
+  "image/jpeg": { magic: (b) => b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff, ext: "jpg" },
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": { magic: (b) => b.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])), ext: "docx" },
+};
+
+const fail = (status: number, code: string, message: string, details?: unknown) => new DomainError(status, code, message, details);
+const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+
+/** Strips paths and control characters; what is left is safe to put in a header. */
+export function safeFilename(raw: string, fallbackExt: string): string {
+  const base = raw.split(/[\\/]/).pop() ?? "";
+  const cleaned = base.replace(/[\u0000-\u001f\u007f]/g, "").replace(/[^A-Za-z0-9._ -]/g, "_").replace(/^\.+/, "").trim().slice(0, 100);
+  return cleaned.length > 0 ? cleaned : `document.${fallbackExt}`;
+}
+
+export interface UploadInput {
+  docType?: unknown;
+  title?: unknown;
+  contentType?: unknown;
+  filename?: unknown;
+  expiresOn?: unknown;
+  /** Raw bytes (programmatic use) or base64 text (the API). */
+  content?: unknown;
+  contentBase64?: unknown;
+}
+
+export interface DocumentDeps {
+  db: Db;
+  clock: Clock;
+  /** null on processes that only run the expiry sweep. */
+  cipher: FieldCipher | null;
+  outbox: OutboxService;
+  /** null on processes that never touch file bytes (the worker): upload and download then refuse. */
+  storage: StorageAdapter | null;
+  scanner: ScanAdapter | null;
+  /** The access-token signing secret; download links use a key derived from it. */
+  secret: string;
+}
+
+export class DocumentService {
+  constructor(private readonly d: DocumentDeps) {}
+
+  private today(): string {
+    return businessDate(this.d.clock.now());
+  }
+
+  private cipher(): FieldCipher {
+    if (!this.d.cipher) throw fail(503, "storage_unavailable", "Document encryption is not available on this service.");
+    return this.d.cipher;
+  }
+
+  private async level(tx: Tx, principal: Principal, employee: Row, permission: string): Promise<Level | null> {
+    const scope = await loadScope(tx, principal, this.today());
+    return accessLevel(principal, permission, { tenantId: employee["tenant_id"], ...(employee["user_id"] ? { ownerUserId: employee["user_id"] } : {}), subjectId: employee["id"], companyId: employee["company_id"] }, scope);
+  }
+
+  private async employee(tx: Tx, id: string): Promise<Row> {
+    if (!isUuid(id)) throw notFound("Employee");
+    const [e] = await tx.query(`SELECT id, tenant_id, user_id, company_id, status FROM employee WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    if (!e) throw notFound("Employee");
+    return e;
+  }
+
+  private async documentWithEmployee(tx: Tx, documentId: string, forUpdate = false): Promise<{ doc: Row; emp: Row }> {
+    if (!isUuid(documentId)) throw notFound("Document");
+    const [doc] = await tx.query(`SELECT *, to_char(expires_on,'YYYY-MM-DD') AS exp_s FROM document WHERE id = $1 AND deleted_at IS NULL ${forUpdate ? "FOR UPDATE" : ""}`, [documentId]);
+    if (!doc) throw notFound("Document");
+    return { doc, emp: await this.employee(tx, doc["employee_id"]) };
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Upload
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /** Checks the file itself. Returns the cleaned values; throws 400, 413 or 415-style errors with stable codes. */
+  private prepare(input: UploadInput, isNew: boolean): { docType?: string; title?: string; expiresOn: string | null; contentType: string; filename: string; bytes: Buffer } {
+    let bytes: Buffer;
+    if (input.content !== undefined) {
+      if (!(input.content instanceof Uint8Array)) throw fail(400, "validation_error", "Invalid request: content must be bytes.");
+      bytes = Buffer.from(input.content);
+    } else {
+      const b64 = input.contentBase64;
+      if (typeof b64 !== "string" || b64.length === 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw fail(400, "validation_error", "Invalid request: contentBase64 must be the file as base64 text.");
+      bytes = Buffer.from(b64, "base64");
+    }
+    if (bytes.length === 0) throw fail(400, "validation_error", "Invalid request: the file is empty.");
+    if (bytes.length > MAX_DOCUMENT_BYTES) throw fail(413, "too_large", `The file is larger than ${MAX_DOCUMENT_BYTES / 1024 / 1024} MB.`);
+
+    const contentType = typeof input.contentType === "string" ? input.contentType.toLowerCase().trim() : "";
+    const kind = KINDS[contentType];
+    if (!kind) throw fail(400, "unsupported_type", "Only PDF, PNG, JPEG and Word (.docx) files can be uploaded.");
+    if (!kind.magic(bytes)) throw fail(400, "content_mismatch", "The file content does not match its declared type.");
+    const filename = safeFilename(typeof input.filename === "string" ? input.filename : "", kind.ext);
+
+    let docType: string | undefined;
+    let title: string | undefined;
+    let expiresOn: string | null = null;
+    if (isNew) {
+      if (typeof input.docType !== "string" || !DOC_TYPES.includes(input.docType)) throw fail(400, "validation_error", `Invalid request: docType must be one of ${DOC_TYPES.join(", ")}.`);
+      docType = input.docType;
+      if (typeof input.title !== "string" || input.title.trim().length < 1 || input.title.trim().length > 200) throw fail(400, "validation_error", "Invalid request: title must be 1 to 200 characters.");
+      title = input.title.trim();
+      if (input.expiresOn !== undefined && input.expiresOn !== null) {
+        if (!isDate(input.expiresOn)) throw fail(400, "validation_error", "Invalid request: expiresOn must be a date like 2027-01-31.");
+        expiresOn = input.expiresOn;
+      }
+    }
+    return { ...(docType ? { docType } : {}), ...(title ? { title } : {}), expiresOn, contentType, filename, bytes };
+  }
+
+  /** Scans outside any transaction. A scan that could not run refuses the upload; malware is audited and refused. */
+  private async scan(tenantId: string, principal: Principal, employeeId: string, bytes: Buffer): Promise<"clean" | "skipped"> {
+    if (!this.d.scanner) return "skipped";
+    let result;
+    try {
+      result = await this.d.scanner.scan(bytes);
+    } catch {
+      throw fail(503, "scan_unavailable", "The file could not be scanned right now, so it was not accepted. Try again shortly.");
+    }
+    if (!result.clean) {
+      await this.d.db.withTenant(tenantId, (tx) =>
+        recordAudit(tx, {
+          tenantId, action: "document.rejected_malware", entity: "employee", entityId: employeeId, actorUserId: principal.userId,
+          after: { signature: result.signature ?? "unknown", employeeId, sizeBytes: bytes.length }, occurredAt: this.d.clock.now(),
+        }),
+      );
+      throw fail(422, "malware_detected", "The file was rejected because it appears to contain malware.");
+    }
+    return result.skipped ? "skipped" : "clean";
+  }
+
+  async upload(tenantId: string, principal: Principal, employeeId: string, input: UploadInput): Promise<{ id: string; version: number; docType: string; title: string; scanStatus: string }> {
+    if (!this.d.storage) throw fail(503, "storage_unavailable", "Document storage is not available on this service.");
+    const emp = await this.d.db.withTenant(tenantId, async (tx) => {
+      const e = await this.employee(tx, employeeId);
+      if ((await this.level(tx, principal, e, "employee.manage")) !== "full") throw forbidden();
+      return e;
+    });
+    const p = this.prepare(input, true);
+    const scanStatus = await this.scan(tenantId, principal, emp["id"], p.bytes);
+
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const docId = newId();
+      await tx.query(
+        `INSERT INTO document (id, tenant_id, employee_id, doc_type, title, expires_on, current_version, created_by) VALUES ($1,$2,$3,$4,$5,$6::date,1,$7)`,
+        [docId, tenantId, emp["id"], p.docType, p.title, p.expiresOn, principal.userId],
+      );
+      await this.storeVersion(tx, tenantId, principal, docId, 1, p, scanStatus);
+      await recordAudit(tx, {
+        tenantId, action: "document.upload", entity: "document", entityId: docId, actorUserId: principal.userId,
+        after: { employeeId: emp["id"], docType: p.docType, version: 1, sizeBytes: p.bytes.length, scanStatus, expires: p.expiresOn !== null }, occurredAt: this.d.clock.now(),
+      });
+      return { id: docId, version: 1, docType: p.docType!, title: p.title!, scanStatus };
+    });
+  }
+
+  async addVersion(tenantId: string, principal: Principal, documentId: string, input: UploadInput): Promise<{ id: string; version: number; scanStatus: string }> {
+    if (!this.d.storage) throw fail(503, "storage_unavailable", "Document storage is not available on this service.");
+    const emp = await this.d.db.withTenant(tenantId, async (tx) => {
+      const { emp: e } = await this.documentWithEmployee(tx, documentId);
+      if ((await this.level(tx, principal, e, "employee.manage")) !== "full") throw forbidden();
+      return e;
+    });
+    const p = this.prepare(input, false);
+    const scanStatus = await this.scan(tenantId, principal, emp["id"], p.bytes);
+
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const { doc } = await this.documentWithEmployee(tx, documentId, true);
+      const version = Number(doc["current_version"]) + 1;
+      await this.storeVersion(tx, tenantId, principal, documentId, version, p, scanStatus);
+      await tx.query(`UPDATE document SET current_version = $2, updated_by = $3 WHERE id = $1`, [documentId, version, principal.userId]);
+      await recordAudit(tx, {
+        tenantId, action: "document.version", entity: "document", entityId: documentId, actorUserId: principal.userId,
+        after: { employeeId: emp["id"], version, sizeBytes: p.bytes.length, scanStatus }, occurredAt: this.d.clock.now(),
+      });
+      return { id: documentId, version, scanStatus };
+    });
+  }
+
+  /** Encrypts with the tenant's key (bound to this document and version), stores the ciphertext, records the version. */
+  private async storeVersion(tx: Tx, tenantId: string, principal: Principal, docId: string, version: number, p: { bytes: Buffer; contentType: string; filename: string }, scanStatus: string): Promise<void> {
+    const sealed = await this.cipher().encrypt(tenantId, p.bytes, `document.${docId}.v${version}`, tx);
+    const key = `tenants/${tenantId}/documents/${docId}/v${version}`;
+    await this.d.storage!.put(key, sealed, "application/octet-stream");
+    await tx.query(
+      `INSERT INTO document_version (id, tenant_id, document_id, version, storage_key, size_bytes, sha256, content_type, original_name, scan_status, uploaded_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [newId(), tenantId, docId, version, key, p.bytes.length, createHash("sha256").update(p.bytes).digest("hex"), p.contentType, p.filename, scanStatus, principal.userId],
+    );
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Read
+  // ---------------------------------------------------------------------------------------------------------------
+
+  async list(tenantId: string, principal: Principal, employeeId: string): Promise<Array<Record<string, unknown>>> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const e = await this.employee(tx, employeeId);
+      if ((await this.level(tx, principal, e, "employee.read")) !== "full") throw forbidden();
+      const rows = await tx.query(
+        `SELECT id, doc_type, title, current_version, status, to_char(expires_on,'YYYY-MM-DD') AS exp_s, created_at FROM document WHERE employee_id = $1 AND deleted_at IS NULL ORDER BY created_at, id`,
+        [employeeId],
+      );
+      return rows.map((r) => ({ id: r["id"], docType: r["doc_type"], title: r["title"], currentVersion: r["current_version"], status: r["status"], expiresOn: r["exp_s"], createdAt: r["created_at"].toISOString() }));
+    });
+  }
+
+  async get(tenantId: string, principal: Principal, documentId: string): Promise<Record<string, unknown>> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const { doc, emp } = await this.documentWithEmployee(tx, documentId);
+      if ((await this.level(tx, principal, emp, "employee.read")) !== "full") throw forbidden();
+      const versions = await tx.query(`SELECT version, size_bytes, content_type, original_name, scan_status, created_at FROM document_version WHERE document_id = $1 ORDER BY version`, [documentId]);
+      return {
+        id: doc["id"], employeeId: doc["employee_id"], docType: doc["doc_type"], title: doc["title"], currentVersion: doc["current_version"], status: doc["status"], expiresOn: doc["exp_s"],
+        versions: versions.map((v) => ({ version: v["version"], sizeBytes: v["size_bytes"], contentType: v["content_type"], originalName: v["original_name"], scanStatus: v["scan_status"], createdAt: v["created_at"].toISOString() })),
+      };
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Download: a short-lived signed link, every use of which is logged
+  // ---------------------------------------------------------------------------------------------------------------
+
+  async createDownloadLink(tenantId: string, principal: Principal, documentId: string, o: { reason?: unknown; version?: unknown }): Promise<{ url: string; expiresAt: string }> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const { doc, emp } = await this.documentWithEmployee(tx, documentId);
+      if ((await this.level(tx, principal, emp, "employee.read")) !== "full") throw forbidden();
+      const reason = typeof o.reason === "string" ? o.reason.trim() : "";
+      if (reason.length === 0 || reason.length > 500) throw fail(400, "reason_required", "A reason (up to 500 characters) is required to download a document.");
+      const version = o.version === undefined ? Number(doc["current_version"]) : o.version;
+      if (typeof version !== "number" || !Number.isInteger(version) || version < 1) throw fail(400, "validation_error", "Invalid request: version must be a whole number.");
+      if ((await tx.query(`SELECT 1 FROM document_version WHERE document_id = $1 AND version = $2`, [documentId, version])).length === 0) throw notFound("Document version");
+      const now = this.d.clock.now();
+      const token = signDownloadToken(this.d.secret, { tenantId, documentId, version, userId: principal.userId, roles: principal.roles.join(","), reason }, now);
+      return { url: `/v1/documents/download?token=${token}`, expiresAt: new Date(now.getTime() + DOWNLOAD_TTL_MS).toISOString() };
+    });
+  }
+
+  /** Opens a link. Checks the signature and expiry, that the person is still active, decrypts, and logs the read. */
+  async openDownload(token: string): Promise<{ bytes: Buffer; contentType: string; filename: string }> {
+    if (!this.d.storage) throw fail(503, "storage_unavailable", "Document storage is not available on this service.");
+    let claims;
+    try {
+      claims = verifyDownloadToken(this.d.secret, token, this.d.clock.now());
+    } catch (e) {
+      if (e instanceof DownloadTokenError) throw fail(401, e.code === "expired" ? "link_expired" : "invalid_link", e.message);
+      throw e;
+    }
+    return this.d.db.withTenant(claims.tenantId, async (tx) => {
+      const [u] = await tx.query(`SELECT status FROM app_user WHERE id = $1 AND deleted_at IS NULL`, [claims.userId]);
+      if (!u || u["status"] !== "active") throw fail(401, "invalid_link", "The link is not valid.");
+      const [v] = await tx.query(
+        `SELECT v.*, d.employee_id FROM document_version v JOIN document d ON d.id = v.document_id AND d.deleted_at IS NULL WHERE v.document_id = $1 AND v.version = $2`,
+        [claims.documentId, claims.version],
+      );
+      if (!v) throw notFound("Document");
+      const sealed = await this.d.storage!.get(v["storage_key"]);
+      const bytes = Buffer.from(await this.cipher().decrypt(claims.tenantId, sealed, `document.${claims.documentId}.v${claims.version}`, tx));
+      if (createHash("sha256").update(bytes).digest("hex") !== v["sha256"]) throw fail(500, "integrity_failure", "The stored file failed its integrity check.");
+      await tx.query(
+        `INSERT INTO access_log (id, tenant_id, actor_user_id, actor_role, entity, entity_id, fields, reason, request_id, occurred_at) VALUES ($1,$2,$3,$4,'document',$5,$6,$7,NULL,$8)`,
+        [newId(), claims.tenantId, claims.userId, claims.roles, claims.documentId, ["document"], claims.reason ?? "document download", this.d.clock.now()],
+      );
+      return { bytes, contentType: v["content_type"], filename: v["original_name"] };
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Expiry alerts: 30 days, 7 days, and the day itself; once each
+  // ---------------------------------------------------------------------------------------------------------------
+
+  async sweepExpiry(tenantId: string): Promise<number> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const today = this.today();
+      const docs = await tx.query(
+        `SELECT id, employee_id, doc_type, to_char(expires_on,'YYYY-MM-DD') AS exp_s, (expires_on - $1::date) AS days_left FROM document
+          WHERE deleted_at IS NULL AND status = 'active' AND expires_on IS NOT NULL AND (expires_on - $1::date) <= 30 ORDER BY expires_on, id`,
+        [today],
+      );
+      let raised = 0;
+      for (const d of docs) {
+        const daysLeft = Number(d["days_left"]);
+        const threshold = daysLeft <= 0 ? 0 : daysLeft <= 7 ? 7 : 30; // the smallest threshold reached
+        const dedupeKey = `expiring:${d["id"]}:${d["exp_s"]}:${threshold}`;
+        if ((await tx.query(`SELECT 1 FROM outbox WHERE dedupe_key = $1`, [dedupeKey])).length > 0) continue;
+        await this.d.outbox.enqueue(tx, {
+          tenantId, topic: "document.expiring", dedupeKey,
+          payload: { documentId: d["id"], employeeId: d["employee_id"], docType: d["doc_type"], expiresOn: d["exp_s"], daysLeft, threshold },
+        });
+        raised++;
+      }
+      return raised;
+    });
+  }
+
+  async sweepAll(): Promise<{ tenants: number; raised: number }> {
+    const tenants = await this.d.db.withWorker((tx) => tx.query(`SELECT id FROM tenant WHERE status = 'active' AND kind = 'customer' AND deleted_at IS NULL ORDER BY id`));
+    let raised = 0;
+    const failures: string[] = [];
+    for (const t of tenants) {
+      try {
+        raised += await this.sweepExpiry(t["id"]);
+      } catch (e) {
+        failures.push(`${t["id"]}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    if (failures.length > 0) throw new Error(`document expiry sweep failed for ${failures.length} tenant(s): ${failures.join("; ")}`);
+    return { tenants: tenants.length, raised };
+  }
+}

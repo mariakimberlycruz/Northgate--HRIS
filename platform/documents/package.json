@@ -1,0 +1,24 @@
+{
+  "name": "@northgate/platform-documents",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@northgate/platform-adapters": "workspace:*",
+    "@northgate/platform-db": "workspace:*",
+    "@northgate/platform-hr": "workspace:*",
+    "@northgate/platform-identity": "workspace:*",
+    "@northgate/platform-jobs": "workspace:*",
+    "@northgate/platform-tenant": "workspace:*",
+    "@northgate/validation": "workspace:*"
+  }
+}

@@ -1,0 +1,91 @@
+import { DomainError, notFound } from "@northgate/validation";
+import { newId, type Db } from "@northgate/platform-db";
+
+export type TenantStatus = "provisioning" | "active" | "suspended";
+export type TenantKind = "customer" | "platform";
+
+export interface TenantView {
+  id: string;
+  name: string;
+  slug: string;
+  kind: TenantKind;
+  status: TenantStatus;
+  planCode: string;
+  seatLimit: number;
+  region: string;
+  passwordMinLength: number;
+}
+
+const toView = (r: Record<string, any>): TenantView => ({
+  id: r["id"],
+  name: r["name"],
+  slug: r["slug"],
+  kind: r["kind"],
+  status: r["status"],
+  planCode: r["plan_code"],
+  seatLimit: r["seat_limit"],
+  region: r["region"],
+  passwordMinLength: r["password_min_length"],
+});
+
+const COLUMNS = `id, name, slug, kind, status, plan_code, seat_limit, region, password_min_length`;
+
+export class TenantService {
+  constructor(private readonly db: Db) {}
+
+  /** Pre-authentication lookup through the SECURITY DEFINER function (returns id, status, kind only). */
+  async resolveBySlug(slug: string): Promise<{ id: string; status: TenantStatus; kind: TenantKind } | null> {
+    const rows = await this.db.anonymous((tx) => tx.query(`SELECT id, status, kind FROM resolve_tenant_by_slug($1)`, [slug]));
+    return rows[0] ? { id: rows[0]["id"], status: rows[0]["status"], kind: rows[0]["kind"] } : null;
+  }
+
+  async getOwn(tenantId: string): Promise<TenantView> {
+    const rows = await this.db.withTenant(tenantId, (tx) => tx.query(`SELECT ${COLUMNS} FROM tenant WHERE id = $1`, [tenantId]));
+    if (!rows[0]) throw notFound("Tenant");
+    return toView(rows[0]);
+  }
+
+  /** Platform operations (platform database role). */
+  async create(input: { name: string; slug: string; seatLimit: number; kind: TenantKind }): Promise<string> {
+    const id = newId();
+    try {
+      await this.db.withPlatform((tx) =>
+        tx.query(`INSERT INTO tenant (id, tenant_id, name, slug, kind, seat_limit) VALUES ($1,$1,$2,$3,$4,$5)`, [
+          id,
+          input.name,
+          input.slug,
+          input.kind,
+          input.seatLimit,
+        ]),
+      );
+    } catch (err) {
+      if ((err as { code?: string }).code === "23505") throw new DomainError(409, "slug_taken", "That tenant slug is already in use.");
+      throw err;
+    }
+    return id;
+  }
+
+  async setStatus(tenantId: string, status: TenantStatus): Promise<TenantView> {
+    const rows = await this.db.withPlatform((tx) =>
+      tx.query(`UPDATE tenant SET status = $2 WHERE id = $1 AND deleted_at IS NULL RETURNING ${COLUMNS}`, [tenantId, status]),
+    );
+    if (!rows[0]) throw notFound("Tenant");
+    return toView(rows[0]);
+  }
+
+  /** Frees the slug if provisioning fails half way. */
+  async abandon(tenantId: string): Promise<void> {
+    await this.db.withPlatform((tx) => tx.query(`UPDATE tenant SET deleted_at = now(), status = 'suspended' WHERE id = $1`, [tenantId]));
+  }
+
+  async list(): Promise<TenantView[]> {
+    const rows = await this.db.withPlatform((tx) => tx.query(`SELECT ${COLUMNS} FROM tenant WHERE deleted_at IS NULL ORDER BY created_at`));
+    return rows.map(toView);
+  }
+
+  async get(tenantId: string): Promise<TenantView> {
+    const rows = await this.db.withPlatform((tx) => tx.query(`SELECT ${COLUMNS} FROM tenant WHERE id = $1 AND deleted_at IS NULL`, [tenantId]));
+    if (!rows[0]) throw notFound("Tenant");
+    return toView(rows[0]);
+  }
+}

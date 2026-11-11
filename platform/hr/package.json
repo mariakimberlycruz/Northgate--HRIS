@@ -1,0 +1,25 @@
+{
+  "name": "@northgate/platform-hr",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@northgate/platform-audit": "workspace:*",
+    "@northgate/platform-db": "workspace:*",
+    "@northgate/platform-identity": "workspace:*",
+    "@northgate/platform-jobs": "workspace:*",
+    "@northgate/platform-tenant": "workspace:*",
+    "@northgate/platform-workflow": "workspace:*",
+    "@northgate/validation": "workspace:*",
+    "zod": "^4.0.0"
+  }
+}

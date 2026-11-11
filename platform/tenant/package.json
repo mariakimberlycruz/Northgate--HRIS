@@ -1,0 +1,21 @@
+{
+  "name": "@northgate/platform-tenant",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "migrations"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@northgate/platform-adapters": "workspace:*",
+    "@northgate/platform-db": "workspace:*",
+    "@northgate/validation": "workspace:*"
+  }
+}

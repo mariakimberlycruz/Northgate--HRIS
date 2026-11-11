@@ -1,0 +1,199 @@
+import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import type { Services } from "../compose.js";
+import { authOf, SERVICES, type HttpRequest } from "../http.js";
+
+type Obj = Record<string, unknown> | undefined;
+
+/**
+ * Payroll. Preparing (create, compute, review, adjust, loans) and approving (approve, lock, pay, post) are separate permissions,
+ * and the person who prepared a run cannot approve it. Objects are looked up before bodies are judged.
+ */
+@Controller("v1/payroll")
+export class PayrollController {
+  constructor(@Inject(SERVICES) private readonly s: Services) {}
+
+  @Get("groups")
+  async groups(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.listGroups(principal.tenantId, principal);
+  }
+
+  @Post("groups")
+  @HttpCode(201)
+  async createGroup(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.createGroup(principal.tenantId, principal, body);
+  }
+
+  @Get("groups/:id/members")
+  async members(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.listMembers(principal.tenantId, principal, id);
+  }
+
+  @Post("groups/:id/members")
+  @HttpCode(201)
+  async addMember(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.addMember(principal.tenantId, principal, id, body);
+  }
+
+  @Get("components")
+  async components(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.listComponents(principal.tenantId, principal);
+  }
+
+  @Post("components")
+  @HttpCode(201)
+  async createComponent(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.createComponent(principal.tenantId, principal, body);
+  }
+
+  @Patch("components/:id")
+  async setActive(@Param("id") id: string, @Body() body: Obj, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.setComponentActive(principal.tenantId, principal, id, body?.["active"]);
+  }
+
+  @Get("runs")
+  async runs(@Query("status") status: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.listRuns(principal.tenantId, principal, { status });
+  }
+
+  @Post("runs")
+  @HttpCode(201)
+  async createRun(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.createRun(principal.tenantId, principal, body);
+  }
+
+  @Get("runs/:id")
+  async run(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.getRun(principal.tenantId, principal, id);
+  }
+
+  @Post("runs/:id/compute")
+  @HttpCode(200)
+  async compute(@Param("id") id: string, @Body() body: Obj, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.compute(principal.tenantId, principal, id, { ...(typeof body?.["batchSize"] === "number" ? { batchSize: body["batchSize"] } : {}) });
+  }
+
+  @Post("runs/:id/review")
+  @HttpCode(200)
+  async review(@Param("id") id: string, @Body() body: Obj, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.review(principal.tenantId, principal, id, { comment: body?.["comment"] });
+  }
+
+  @Post("runs/:id/approve")
+  @HttpCode(200)
+  async approve(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.approve(principal.tenantId, principal, id);
+  }
+
+  @Post("runs/:id/lock")
+  @HttpCode(200)
+  async lock(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.lock(principal.tenantId, principal, id);
+  }
+
+  @Post("runs/:id/pay")
+  @HttpCode(200)
+  async pay(@Param("id") id: string, @Body() body: Obj, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.markPaid(principal.tenantId, principal, id, { paymentReference: body?.["paymentReference"] });
+  }
+
+  @Post("runs/:id/post")
+  @HttpCode(200)
+  async post(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.post(principal.tenantId, principal, id);
+  }
+
+  @Post("runs/:id/void")
+  @HttpCode(200)
+  async voidRun(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.voidRun(principal.tenantId, principal, id, body);
+  }
+
+  @Post("runs/:id/exclude")
+  @HttpCode(200)
+  async exclude(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.excludeEmployee(principal.tenantId, principal, id, body);
+  }
+
+  @Post("runs/:id/include")
+  @HttpCode(200)
+  async include(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.includeEmployee(principal.tenantId, principal, id, body);
+  }
+
+  @Get("runs/:id/employees")
+  async runEmployees(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.listRunEmployees(principal.tenantId, principal, id);
+  }
+
+  @Get("runs/:id/lines")
+  async lines(@Param("id") id: string, @Query("employeeId") employeeId: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.listLines(principal.tenantId, principal, id, { employeeId });
+  }
+
+  @Get("adjustments")
+  async adjustments(@Query("employeeId") employeeId: string | undefined, @Query("status") status: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.listAdjustments(principal.tenantId, principal, { employeeId, status });
+  }
+
+  @Post("adjustments")
+  @HttpCode(201)
+  async createAdjustment(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.createAdjustment(principal.tenantId, principal, body);
+  }
+
+  @Post("adjustments/:id/cancel")
+  @HttpCode(200)
+  async cancelAdjustment(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.cancelAdjustment(principal.tenantId, principal, id);
+  }
+
+  @Get("loans")
+  async loans(@Query("employeeId") employeeId: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.listLoans(principal.tenantId, principal, { employeeId });
+  }
+
+  @Post("loans")
+  @HttpCode(201)
+  async createLoan(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.createLoan(principal.tenantId, principal, body);
+  }
+
+  @Get("loans/:id")
+  async loan(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.getLoan(principal.tenantId, principal, id);
+  }
+
+  @Post("loans/:id/cancel")
+  @HttpCode(200)
+  async cancelLoan(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.cancelLoan(principal.tenantId, principal, id);
+  }
+}

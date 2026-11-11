@@ -1,0 +1,135 @@
+# Local development stack (BRS 16.2). All credentials here are fake, local-only values.
+# Least privilege: only the api gets the platform DB role and the signing/KMS secrets; only the worker gets the worker
+# DB role (cross-tenant queue and audit verification, no HR data); only migrate gets the owner role.
+x-app-env: &app-env
+  DATABASE_URL: postgres://northgate_app:northgate_app_dev@postgres:5432/northgate
+  REDIS_URL: redis://redis:6379
+  STORAGE_PROVIDER: s3
+  SECRETS_PROVIDER: env
+  KMS_PROVIDER: local
+  EMAIL_PROVIDER: smtp
+  SMS_PROVIDER: none
+  # Local mail goes to Mailpit (web UI on http://localhost:8025). Fake sender, nothing leaves the machine.
+  SMTP_URL: smtp://mailpit:1025
+  # Documents: SeaweedFS (S3 API) for storage, ClamAV for virus scanning. Fake dev credentials, see below.
+  STORAGE_ENDPOINT: http://seaweedfs:8333
+  STORAGE_BUCKET: northgate-documents
+  STORAGE_REGION: us-east-1
+  STORAGE_ACCESS_KEY_ID: northgate_dev
+  STORAGE_SECRET_ACCESS_KEY: northgate_dev_secret
+  SCAN_PROVIDER: clamav
+  CLAMAV_HOST: clamav
+  CLAMAV_PORT: "3310"
+  EMAIL_FROM: no-reply@northgate.test
+  APP_BASE_URL: http://localhost:3000
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: infra/docker/Dockerfile
+  environment: *app-env
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
+    # documents fail closed while the scanner is not ready, so the app does not wait for it
+    seaweedfs: { condition: service_healthy }
+    clamav: { condition: service_started }
+  restart: unless-stopped
+
+services:
+  # One-shot: applies migrations as the owner role and sets the application roles' passwords.
+  migrate:
+    <<: *app
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+    environment:
+      <<: *app-env
+      ROLE: migrate
+      DATABASE_ADMIN_URL: postgres://northgate:northgate_dev@postgres:5432/northgate
+      DATABASE_PLATFORM_URL: postgres://northgate_platform:northgate_platform_dev@postgres:5432/northgate
+      DATABASE_WORKER_URL: postgres://northgate_worker:northgate_worker_dev@postgres:5432/northgate
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      ROLE: api
+      PORT: "3000"
+      DATABASE_PLATFORM_URL: postgres://northgate_platform:northgate_platform_dev@postgres:5432/northgate
+      # Fake dev-only values. Real environments load these through SecretsAdapter from Key Vault / Secrets Manager.
+      JWT_SIGNING_SECRET: dev-only-fake-jwt-signing-secret-do-not-use-0123456789
+      KMS_LOCAL_MASTER_KEY: ZGV2LW9ubHktZmFrZS1rbXMtbWFzdGVyLWtleS0zMmI=
+    ports: ["3000:3000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  worker:
+    <<: *app
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      mailpit: { condition: service_started }
+    environment:
+      <<: *app-env
+      ROLE: worker
+      DATABASE_WORKER_URL: postgres://northgate_worker:northgate_worker_dev@postgres:5432/northgate
+  scheduler:
+    <<: *app
+    environment: { <<: *app-env, ROLE: scheduler }
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: northgate
+      POSTGRES_PASSWORD: northgate_dev
+      POSTGRES_DB: northgate
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U northgate -d northgate"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  # Local S3-compatible storage (D18). Fake dev credentials live in infra/docker/seaweedfs-s3.json.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.53
+    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    ports: ["8333:8333"]
+    volumes:
+      - seaweeddata:/data
+      - ./infra/docker/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8333/status"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+  # Virus scanner for uploaded documents. The first start downloads signatures and takes a couple of minutes.
+  clamav:
+    image: clamav/clamav:stable
+    volumes: ["clamdata:/var/lib/clamav"]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
+  mailpit:
+    image: axllent/mailpit
+    ports: ["1025:1025", "8025:8025"]
+
+volumes:
+  pgdata:
+  seaweeddata:
+  clamdata:

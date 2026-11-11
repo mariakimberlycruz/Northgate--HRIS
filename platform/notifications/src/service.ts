@@ -1,0 +1,502 @@
+import type { EmailAdapter } from "@northgate/platform-adapters";
+import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
+import type { OutboxMessage, OutboxService } from "@northgate/platform-jobs";
+import { DomainError, notFound } from "@northgate/validation";
+import { buildEmailHtml, renderTemplate, stripLineBreaks, TEMPLATES, validateOverride, type Brand } from "./templates.js";
+import { isValidHm, isValidTimeZone, nextAllowed, nextLocalTime, type QuietHours } from "./time.js";
+
+type Row = Record<string, any>;
+
+const DIGEST_HOUR = "08:00";
+const CATEGORIES = ["workflow", "hr"] as const;
+const DEFAULT_COLOR = "#1F4E79";
+
+export interface NotificationView {
+  id: string;
+  category: string;
+  templateKey: string;
+  title: string;
+  body: string;
+  urgent: boolean;
+  data: Record<string, any>;
+  readAt: string | null;
+  createdAt: string;
+}
+export interface SettingsView {
+  quietStart: string | null;
+  quietEnd: string | null;
+  timezone: string;
+  digest: "off" | "daily";
+  preferences: Array<{ category: string; channel: string; enabled: boolean }>;
+}
+export interface SettingsInput {
+  quietStart?: string | null | undefined;
+  quietEnd?: string | null | undefined;
+  timezone?: string | undefined;
+  digest?: string | undefined;
+}
+export interface BrandingView {
+  displayName: string;
+  primaryColor: string;
+  footerText: string | null;
+}
+export interface TemplateView {
+  key: string;
+  category: string;
+  urgent: boolean;
+  subject: string;
+  body: string;
+  overridden: boolean;
+  variables: readonly string[];
+}
+
+const iso = (d: unknown): string | null => (d instanceof Date ? d.toISOString() : d == null ? null : String(d));
+const humanize = (v: unknown): string => String(v ?? "request").replace(/_/g, " ");
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+interface EventSpec {
+  recipients(p: Row, tx: Tx): string[] | Promise<string[]>;
+  /** Extra template variables derived from the event (and the database). */
+  vars?(p: Row, tx: Tx): Promise<Record<string, string>>;
+}
+const toRequester = (p: Row): string[] => strings([p["requesterUserId"]]);
+
+/** Users who hold a role in this tenant (active ones only are notified later). */
+async function holdersOf(tx: Tx, roleKey: string): Promise<string[]> {
+  const rows = await tx.query(
+    `SELECT DISTINCT ur.user_id FROM user_role ur JOIN role r ON r.id = ur.role_id AND r.tenant_id = ur.tenant_id
+      WHERE r.key = $1 AND ur.deleted_at IS NULL AND r.deleted_at IS NULL`,
+    [roleKey],
+  );
+  return rows.map((r) => r["user_id"] as string);
+}
+/** Workflow events (D33) and who each one is for. The template key equals the topic. */
+const EVENTS: Record<string, EventSpec> = {
+  "workflow.task_assigned": { recipients: (p) => strings(p["assignees"]) },
+  "workflow.reminder": { recipients: (p) => strings(p["assignees"]) },
+  "workflow.escalated": { recipients: (p) => strings(p["to"]) },
+  "workflow.approved": { recipients: toRequester },
+  "workflow.rejected": { recipients: toRequester },
+  "workflow.cancelled": { recipients: toRequester },
+  "workflow.expired": { recipients: toRequester },
+  // HR Admins are told when an employee's document is about to expire (or has)
+  "document.expiring": {
+    recipients: (_p, tx) => holdersOf(tx, "hr_admin"),
+    vars: async (p, tx) => {
+      const [e] = isUuid(p["employeeId"]) ? await tx.query(`SELECT first_name, last_name FROM employee WHERE id = $1`, [p["employeeId"]]) : [];
+      const days = Number(p["daysLeft"]);
+      return {
+        employeeName: stripLineBreaks(e ? `${e["first_name"]} ${e["last_name"]}` : "an employee"),
+        docType: String(p["docType"] ?? "document").replace(/_/g, " "),
+        expiresOn: String(p["expiresOn"] ?? ""),
+        whenLine: days > 0 ? `expires on ${p["expiresOn"]} (in ${days} day${days === 1 ? "" : "s"})` : days === 0 ? `expires today (${p["expiresOn"]})` : `expired on ${p["expiresOn"]}`,
+      };
+    },
+  },
+};
+export const NOTIFICATION_TOPICS = Object.keys(EVENTS);
+
+export interface NotificationOptions {
+  /** Attempts after which a delivery is marked failed. Must match the outbox's maxAttempts. */
+  maxAttempts?: number;
+}
+
+/**
+ * Notification service (BRS C5). Domain events arrive through the outbox; routing them creates the in-app notice at
+ * once (never delayed, never lost to a provider outage) and queues an email delivery that honours the person's
+ * preferences, quiet hours and digest setting. Email goes out through the EmailAdapter with the outbox's retry,
+ * backoff and dead-lettering. Everything is idempotent: the outbox is at-least-once.
+ */
+export class NotificationService {
+  private readonly maxAttempts: number;
+
+  constructor(
+    private readonly db: Db,
+    private readonly clock: Clock,
+    private readonly outbox: OutboxService,
+    /** null = no email provider: in-app notices only. */
+    private readonly email: EmailAdapter | null,
+    opts: NotificationOptions = {},
+  ) {
+    this.maxAttempts = opts.maxAttempts ?? 8;
+  }
+
+  /** Subscribes this service to the events it understands. */
+  register(target: OutboxService = this.outbox): void {
+    for (const topic of NOTIFICATION_TOPICS) target.register(topic, (m) => this.routeEvent(m));
+    target.register("notification.deliver", (m) => this.deliver(m));
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Routing: event -> in-app notice (+ email delivery)
+  // ---------------------------------------------------------------------------------------------------------------
+
+  async routeEvent(m: OutboxMessage): Promise<void> {
+    const spec = EVENTS[m.topic];
+    const template = TEMPLATES[m.topic];
+    if (!spec || !template) throw new Error(`No notification mapping for topic "${m.topic}"`);
+    const p = m.payload as Row;
+    const now = this.clock.now();
+
+    await this.db.withTenant(m.tenantId, async (tx) => {
+      const recipients = [...new Set(await spec.recipients(p, tx))].filter(isUuid);
+      if (recipients.length === 0) return;
+      const users = await tx.query(`SELECT id FROM app_user WHERE id = ANY($1::uuid[]) AND status = 'active' AND deleted_at IS NULL`, [recipients]);
+      if (users.length === 0) return;
+      const requester = isUuid(p["requesterUserId"])
+        ? (await tx.query(`SELECT display_name FROM app_user WHERE id = $1`, [p["requesterUserId"]]))[0]?.["display_name"]
+        : undefined;
+      const text = await this.effectiveTemplate(tx, m.topic);
+      const vars: Record<string, string> = spec.vars
+        ? await spec.vars(p, tx)
+        : {
+            requesterName: stripLineBreaks(String(requester ?? "Someone")),
+            entityType: humanize(p["entityType"]),
+            stepKey: String(p["stepKey"] ?? ""),
+            reasonLine: typeof p["reason"] === "string" && p["reason"] ? `Reason: ${p["reason"]}` : "",
+          };
+      const title = stripLineBreaks(renderTemplate(text.subject, vars));
+      const body = renderTemplate(text.body, vars).trim();
+      const data = {
+        instanceId: p["instanceId"] ?? null, entityType: p["entityType"] ?? null, entityId: p["entityId"] ?? null, stepKey: p["stepKey"] ?? null,
+        documentId: p["documentId"] ?? null, employeeId: p["employeeId"] ?? null,
+      };
+
+      for (const u of users) {
+        const id = newId();
+        const inserted = await tx.query(
+          `INSERT INTO notification (id, tenant_id, user_id, category, template_key, title, body, data, urgent, source_message_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+           ON CONFLICT (tenant_id, source_message_id, user_id) WHERE source_message_id IS NOT NULL DO NOTHING
+           RETURNING id`,
+          [id, m.tenantId, u["id"], template.category, template.key, title, body, JSON.stringify(data), template.urgent, m.id],
+        );
+        if (inserted.length === 0) continue; // this event was already routed
+        await this.queueEmail(tx, m.tenantId, u["id"], id, template.category, template.urgent, now);
+      }
+    });
+  }
+
+  /** Decides if, when and how a person gets an email for a notice. */
+  private async queueEmail(tx: Tx, tenantId: string, userId: string, notificationId: string, category: string, urgent: boolean, now: Date): Promise<void> {
+    if (!this.email) return;
+    const [pref] = await tx.query(`SELECT enabled FROM notification_preference WHERE user_id = $1 AND category = $2 AND channel = 'email' AND deleted_at IS NULL`, [userId, category]);
+    if (pref && pref["enabled"] === false) return;
+    const s = await this.settingsRow(tx, userId);
+    const quiet = quietOf(s);
+
+    let status: "pending" | "digest_pending" = "pending";
+    let deliverAfter = now;
+    if (!urgent) {
+      if (s.digest === "daily") {
+        status = "digest_pending";
+        deliverAfter = nextAllowed(nextLocalTime(now, DIGEST_HOUR, s.timezone), quiet, s.timezone);
+      } else {
+        deliverAfter = nextAllowed(now, quiet, s.timezone);
+      }
+    }
+    const id = newId();
+    await tx.query(
+      `INSERT INTO notification_delivery (id, tenant_id, user_id, notification_id, kind, channel, status, deliver_after) VALUES ($1,$2,$3,$4,'single','email',$5,$6)`,
+      [id, tenantId, userId, notificationId, status, deliverAfter],
+    );
+    if (status === "pending") {
+      await this.outbox.enqueue(tx, { tenantId, topic: "notification.deliver", payload: { deliveryId: id }, dedupeKey: `deliver:${id}`, availableAt: deliverAfter });
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Delivery: one email (or one digest), sent outside any database transaction
+  // ---------------------------------------------------------------------------------------------------------------
+
+  async deliver(m: OutboxMessage): Promise<void> {
+    const deliveryId = (m.payload as Row)["deliveryId"];
+    if (!isUuid(deliveryId)) throw new Error("notification.deliver needs a deliveryId");
+
+    const loaded = await this.db.withTenant(m.tenantId, async (tx) => {
+      const [d] = await tx.query(`SELECT * FROM notification_delivery WHERE id = $1`, [deliveryId]);
+      if (!d || (d["status"] !== "pending" && d["status"] !== "failed")) return null; // already sent, skipped or never existed
+      const [u] = await tx.query(`SELECT email, status, deleted_at FROM app_user WHERE id = $1`, [d["user_id"]]);
+      const items =
+        d["kind"] === "digest"
+          ? await tx.query(
+              `SELECT n.title, n.body FROM notification_delivery x JOIN notification n ON n.id = x.notification_id WHERE x.digest_id = $1 ORDER BY n.id`,
+              [deliveryId],
+            )
+          : await tx.query(`SELECT title, body FROM notification WHERE id = $1`, [d["notification_id"]]);
+      return { d, u, items, brand: await this.brandIn(tx) };
+    });
+    if (!loaded) return;
+    const { d, u, items, brand } = loaded;
+
+    if (!u || u["status"] !== "active" || u["deleted_at"]) {
+      await this.db.withTenant(m.tenantId, (tx) =>
+        tx.query(`UPDATE notification_delivery SET status = 'skipped', last_error = 'user_inactive' WHERE id = $1`, [deliveryId]),
+      );
+      return;
+    }
+
+    let subject: string;
+    let text: string;
+    let htmlBody: string;
+    if (d["kind"] === "digest") {
+      subject = `Your daily digest: ${items.length} notification${items.length === 1 ? "" : "s"}`;
+      text = items.map((i) => `- ${i["title"]}\n  ${String(i["body"]).replace(/\n+/g, " ")}`).join("\n\n");
+      htmlBody = items.map((i) => `${i["title"]}\n${i["body"]}`).join("\n\n");
+    } else {
+      subject = items[0]!["title"];
+      text = items[0]!["body"];
+      htmlBody = items[0]!["body"];
+    }
+    const footer = brand.footerText ? `\n\n${brand.footerText}` : `\n\n${brand.displayName}`;
+
+    try {
+      if (!this.email) throw new Error("Email is not configured.");
+      await this.email.send({
+        to: u["email"],
+        subject,
+        text: text + footer,
+        html: buildEmailHtml({ brand, title: subject, body: htmlBody }),
+        fromName: brand.displayName,
+      });
+    } catch (err) {
+      const message = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+      const exhausted = m.attempts >= this.maxAttempts;
+      await this.db.withTenant(m.tenantId, (tx) =>
+        tx.query(
+          `UPDATE notification_delivery SET attempts = attempts + 1, last_error = $2, status = CASE WHEN $3::boolean THEN 'failed' ELSE status END WHERE id = $1`,
+          [deliveryId, message, exhausted],
+        ),
+      );
+      throw err; // the outbox retries with backoff, then dead-letters
+    }
+    await this.db.withTenant(m.tenantId, (tx) =>
+      tx.query(`UPDATE notification_delivery SET status = 'sent', sent_at = $2, attempts = attempts + 1, last_error = NULL WHERE id = $1`, [deliveryId, this.clock.now()]),
+    );
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Digests
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /** Folds each person's due digest items into one email delivery. Returns how many digests were queued. */
+  async sweepDigests(tenantId: string): Promise<number> {
+    const now = this.clock.now();
+    return this.db.withTenant(tenantId, async (tx) => {
+      const due = await tx.query(
+        `SELECT user_id FROM notification_delivery WHERE status = 'digest_pending' GROUP BY user_id HAVING min(deliver_after) <= $1 ORDER BY user_id`,
+        [now],
+      );
+      let queued = 0;
+      for (const u of due) {
+        const items = await tx.query(
+          `SELECT id FROM notification_delivery WHERE user_id = $1 AND status = 'digest_pending' AND deliver_after <= $2 ORDER BY id FOR UPDATE`,
+          [u["user_id"], now],
+        );
+        if (items.length === 0) continue;
+        const digestId = newId();
+        await tx.query(
+          `INSERT INTO notification_delivery (id, tenant_id, user_id, notification_id, kind, channel, status, deliver_after) VALUES ($1,$2,$3,NULL,'digest','email','pending',$4)`,
+          [digestId, tenantId, u["user_id"], now],
+        );
+        await tx.query(`UPDATE notification_delivery SET status = 'digested', digest_id = $2 WHERE id = ANY($1::uuid[])`, [items.map((i) => i["id"]), digestId]);
+        await this.outbox.enqueue(tx, { tenantId, topic: "notification.deliver", payload: { deliveryId: digestId }, dedupeKey: `deliver:${digestId}`, availableAt: now });
+        queued++;
+      }
+      return queued;
+    });
+  }
+
+  async sweepDigestsAll(): Promise<{ tenants: number; digests: number }> {
+    const tenants = await this.db.withWorker((tx) => tx.query(`SELECT id FROM tenant WHERE status = 'active' AND kind = 'customer' AND deleted_at IS NULL ORDER BY id`));
+    let digests = 0;
+    const failures: string[] = [];
+    for (const t of tenants) {
+      try {
+        digests += await this.sweepDigests(t["id"]);
+      } catch (e) {
+        failures.push(`${t["id"]}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    if (failures.length > 0) throw new Error(`digest sweep failed for ${failures.length} tenant(s): ${failures.join("; ")}`);
+    return { tenants: tenants.length, digests };
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // The notification centre
+  // ---------------------------------------------------------------------------------------------------------------
+
+  async list(tenantId: string, userId: string, o: { unreadOnly?: boolean | undefined; limit?: number | undefined }): Promise<{ notifications: NotificationView[]; unread: number }> {
+    const limit = o.limit ?? 50;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new DomainError(400, "validation_error", "limit must be between 1 and 200.");
+    return this.db.withTenant(tenantId, async (tx) => {
+      const rows = await tx.query(
+        `SELECT * FROM notification WHERE user_id = $1 AND deleted_at IS NULL ${o.unreadOnly ? "AND read_at IS NULL" : ""} ORDER BY id DESC LIMIT $2`,
+        [userId, limit],
+      );
+      const [c] = await tx.query(`SELECT count(*)::int AS n FROM notification WHERE user_id = $1 AND read_at IS NULL AND deleted_at IS NULL`, [userId]);
+      return {
+        unread: c!["n"],
+        notifications: rows.map((r) => ({
+          id: r["id"], category: r["category"], templateKey: r["template_key"], title: r["title"], body: r["body"], urgent: r["urgent"],
+          data: r["data"], readAt: iso(r["read_at"]), createdAt: iso(r["created_at"])!,
+        })),
+      };
+    });
+  }
+
+  async markRead(tenantId: string, userId: string, id: string): Promise<{ id: string; readAt: string }> {
+    if (!isUuid(id)) throw notFound("Notification");
+    const now = this.clock.now();
+    const [r] = await this.db.withTenant(tenantId, (tx) =>
+      tx.query(`UPDATE notification SET read_at = COALESCE(read_at, $3) WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL RETURNING id, read_at`, [id, userId, now]),
+    );
+    if (!r) throw notFound("Notification");
+    return { id: r["id"], readAt: iso(r["read_at"])! };
+  }
+
+  async markAllRead(tenantId: string, userId: string): Promise<{ updated: number }> {
+    const rows = await this.db.withTenant(tenantId, (tx) =>
+      tx.query(`UPDATE notification SET read_at = $2 WHERE user_id = $1 AND read_at IS NULL AND deleted_at IS NULL RETURNING id`, [userId, this.clock.now()]),
+    );
+    return { updated: rows.length };
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Settings, preferences
+  // ---------------------------------------------------------------------------------------------------------------
+
+  private async settingsRow(tx: Tx, userId: string): Promise<{ quiet_start: string | null; quiet_end: string | null; timezone: string; digest: "off" | "daily" }> {
+    const [s] = await tx.query(`SELECT quiet_start, quiet_end, timezone, digest FROM notification_settings WHERE user_id = $1 AND deleted_at IS NULL`, [userId]);
+    return s ? (s as never) : { quiet_start: null, quiet_end: null, timezone: "Asia/Manila", digest: "off" };
+  }
+
+  async getSettings(tenantId: string, userId: string): Promise<SettingsView> {
+    return this.db.withTenant(tenantId, async (tx) => this.settingsIn(tx, userId));
+  }
+
+  private async settingsIn(tx: Tx, userId: string): Promise<SettingsView> {
+    const s = await this.settingsRow(tx, userId);
+    const prefs = await tx.query(`SELECT category, channel, enabled FROM notification_preference WHERE user_id = $1 AND deleted_at IS NULL ORDER BY category, channel`, [userId]);
+    return {
+      quietStart: s.quiet_start, quietEnd: s.quiet_end, timezone: s.timezone, digest: s.digest,
+      preferences: prefs.map((p) => ({ category: p["category"], channel: p["channel"], enabled: p["enabled"] })),
+    };
+  }
+
+  async updateSettings(tenantId: string, userId: string, input: SettingsInput): Promise<SettingsView> {
+    return this.db.withTenant(tenantId, async (tx) => {
+      const cur = await this.settingsRow(tx, userId);
+      const start = input.quietStart !== undefined ? input.quietStart : cur.quiet_start;
+      const end = input.quietEnd !== undefined ? input.quietEnd : cur.quiet_end;
+      const timezone = input.timezone !== undefined ? input.timezone : cur.timezone;
+      const digest = input.digest !== undefined ? input.digest : cur.digest;
+      const bad = (m: string) => new DomainError(400, "validation_error", m);
+      if ((start === null) !== (end === null)) throw bad("Quiet hours need both a start and an end, or neither.");
+      if (start !== null && end !== null) {
+        if (!isValidHm(start) || !isValidHm(end)) throw bad("Quiet hours must be times like 22:00.");
+        if (start === end) throw bad("Quiet hours cannot start and end at the same time.");
+      }
+      if (!isValidTimeZone(timezone)) throw bad("Unknown time zone.");
+      if (digest !== "off" && digest !== "daily") throw bad('digest must be "off" or "daily".');
+      await tx.query(
+        `INSERT INTO notification_settings (id, tenant_id, user_id, quiet_start, quiet_end, timezone, digest, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$3)
+         ON CONFLICT (tenant_id, user_id) DO UPDATE SET quiet_start = EXCLUDED.quiet_start, quiet_end = EXCLUDED.quiet_end, timezone = EXCLUDED.timezone, digest = EXCLUDED.digest, updated_by = $3`,
+        [newId(), tenantId, userId, start, end, timezone, digest],
+      );
+      return this.settingsIn(tx, userId);
+    });
+  }
+
+  async setPreference(tenantId: string, userId: string, p: { category: string; channel: string; enabled: boolean }): Promise<void> {
+    if (p.channel === "sms" || p.channel === "push") {
+      throw new DomainError(400, "channel_unavailable", `The ${p.channel} channel is not available yet. Only email and in-app notices exist.`);
+    }
+    if (p.channel !== "email") throw new DomainError(400, "validation_error", "Unknown channel.");
+    if (!(CATEGORIES as readonly string[]).includes(p.category)) throw new DomainError(400, "validation_error", "Unknown notification category.");
+    await this.db.withTenant(tenantId, (tx) =>
+      tx.query(
+        `INSERT INTO notification_preference (id, tenant_id, user_id, category, channel, enabled, created_by) VALUES ($1,$2,$3,$4,$5,$6,$3)
+         ON CONFLICT (tenant_id, user_id, category, channel) DO UPDATE SET enabled = EXCLUDED.enabled, deleted_at = NULL, updated_by = $3`,
+        [newId(), tenantId, userId, p.category, p.channel, p.enabled],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Branding and templates
+  // ---------------------------------------------------------------------------------------------------------------
+
+  async getBranding(tenantId: string): Promise<BrandingView> {
+    return this.db.withTenant(tenantId, (tx) => this.brandIn(tx));
+  }
+
+  private async brandIn(tx: Tx): Promise<Brand> {
+    const [b] = await tx.query(`SELECT display_name, primary_color, footer_text FROM tenant_branding WHERE deleted_at IS NULL`);
+    if (b) return { displayName: b["display_name"], primaryColor: b["primary_color"], footerText: b["footer_text"] };
+    const [t] = await tx.query(`SELECT name FROM tenant WHERE id = app_tenant_id()`);
+    return { displayName: t?.["name"] ?? "Northgate", primaryColor: DEFAULT_COLOR, footerText: null };
+  }
+
+  async setBranding(tenantId: string, actorUserId: string, input: { displayName?: string | undefined; primaryColor?: string | undefined; footerText?: string | null | undefined }): Promise<BrandingView> {
+    return this.db.withTenant(tenantId, async (tx) => {
+      const cur = await this.brandIn(tx);
+      const displayName = (input.displayName ?? cur.displayName).trim();
+      const primaryColor = input.primaryColor ?? cur.primaryColor;
+      const footerText = input.footerText !== undefined ? (input.footerText === null ? null : input.footerText.trim() || null) : cur.footerText;
+      const bad = (m: string) => new DomainError(400, "validation_error", m);
+      if (displayName.length < 1 || displayName.length > 100) throw bad("displayName must be 1 to 100 characters.");
+      if (!/^#[0-9A-Fa-f]{6}$/.test(primaryColor)) throw bad("primaryColor must look like #1F4E79.");
+      if (footerText !== null && footerText.length > 500) throw bad("footerText must be at most 500 characters.");
+      await tx.query(
+        `INSERT INTO tenant_branding (id, tenant_id, display_name, primary_color, footer_text, created_by) VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (tenant_id) DO UPDATE SET display_name = EXCLUDED.display_name, primary_color = EXCLUDED.primary_color, footer_text = EXCLUDED.footer_text, deleted_at = NULL, updated_by = $6`,
+        [newId(), tenantId, displayName, primaryColor, footerText, actorUserId],
+      );
+      await recordAudit(tx, { tenantId, action: "notification_branding.update", entity: "tenant_branding", entityId: tenantId, actorUserId, after: { displayName, primaryColor }, occurredAt: this.clock.now() });
+      return { displayName, primaryColor, footerText };
+    });
+  }
+
+  private async effectiveTemplate(tx: Tx, key: string): Promise<{ subject: string; body: string }> {
+    const [o] = await tx.query(`SELECT subject, body FROM notification_template WHERE key = $1 AND deleted_at IS NULL`, [key]);
+    const d = TEMPLATES[key]!;
+    return o ? { subject: o["subject"], body: o["body"] } : { subject: d.subject, body: d.body };
+  }
+
+  async listTemplates(tenantId: string): Promise<TemplateView[]> {
+    const overrides = await this.db.withTenant(tenantId, (tx) => tx.query(`SELECT key, subject, body FROM notification_template WHERE deleted_at IS NULL`));
+    const by = new Map(overrides.map((o) => [o["key"] as string, o]));
+    return Object.values(TEMPLATES).map((t) => {
+      const o = by.get(t.key);
+      return { key: t.key, category: t.category, urgent: t.urgent, subject: o?.["subject"] ?? t.subject, body: o?.["body"] ?? t.body, overridden: Boolean(o), variables: t.variables };
+    });
+  }
+
+  async setTemplate(tenantId: string, actorUserId: string, key: string, input: { subject: string; body: string }): Promise<TemplateView> {
+    const v = validateOverride(key, input);
+    await this.db.withTenant(tenantId, async (tx) => {
+      await tx.query(
+        `INSERT INTO notification_template (id, tenant_id, key, subject, body, created_by) VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (tenant_id, key) DO UPDATE SET subject = EXCLUDED.subject, body = EXCLUDED.body, deleted_at = NULL, updated_by = $6`,
+        [newId(), tenantId, key, v.subject, v.body, actorUserId],
+      );
+      await recordAudit(tx, { tenantId, action: "notification_template.update", entity: "notification_template", actorUserId, after: { key }, occurredAt: this.clock.now() });
+    });
+    const t = TEMPLATES[key]!;
+    return { key, category: t.category, urgent: t.urgent, subject: v.subject, body: v.body, overridden: true, variables: t.variables };
+  }
+
+  async resetTemplate(tenantId: string, actorUserId: string, key: string): Promise<void> {
+    if (!TEMPLATES[key]) throw notFound("Template");
+    await this.db.withTenant(tenantId, async (tx) => {
+      await tx.query(`UPDATE notification_template SET deleted_at = $2, updated_by = $3 WHERE key = $1 AND deleted_at IS NULL`, [key, this.clock.now(), actorUserId]);
+      await recordAudit(tx, { tenantId, action: "notification_template.reset", entity: "notification_template", actorUserId, after: { key }, occurredAt: this.clock.now() });
+    });
+  }
+}
+
+function quietOf(s: { quiet_start: string | null; quiet_end: string | null }): QuietHours | null {
+  return s.quiet_start && s.quiet_end ? { start: s.quiet_start, end: s.quiet_end } : null;
+}
+

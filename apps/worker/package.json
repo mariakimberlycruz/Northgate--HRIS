@@ -1,0 +1,29 @@
+{
+  "name": "@northgate/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@northgate/platform-adapters": "workspace:*",
+    "@northgate/platform-audit": "workspace:*",
+    "@northgate/platform-documents": "workspace:*",
+    "@northgate/platform-hr": "workspace:*",
+    "@northgate/platform-identity": "workspace:*",
+    "@northgate/platform-tenant": "workspace:*",
+    "@northgate/platform-db": "workspace:*",
+    "@northgate/platform-jobs": "workspace:*",
+    "@northgate/platform-notifications": "workspace:*",
+    "@northgate/platform-leave": "workspace:*",
+    "@northgate/platform-attendance": "workspace:*",
+    "@northgate/platform-payroll": "workspace:*",
+    "@northgate/platform-rules": "workspace:*",
+    "@northgate/platform-workflow": "workspace:*",
+    "@northgate/validation": "workspace:*",
+    "bullmq": "^6.7.2",
+    "ioredis": "^6.0.0"
+  }
+}

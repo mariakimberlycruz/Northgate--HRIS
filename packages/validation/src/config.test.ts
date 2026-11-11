@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { loadConfig } from "./config.js";
+
+const valid = {
+  DATABASE_URL: "postgres://u:p@localhost:5432/db",
+  REDIS_URL: "redis://localhost:6379",
+  STORAGE_PROVIDER: "s3",
+  SECRETS_PROVIDER: "env",
+  KMS_PROVIDER: "local",
+  EMAIL_PROVIDER: "smtp",
+  SMTP_URL: "smtp://localhost:1025",
+  EMAIL_FROM: "no-reply@northgate.test",
+  SMS_PROVIDER: "none",
+  STORAGE_BUCKET: "northgate-documents",
+  SCAN_PROVIDER: "clamav",
+  CLAMAV_HOST: "localhost",
+  CLAMAV_PORT: "3310",
+  APP_BASE_URL: "http://localhost:3000",
+};
+
+describe("loadConfig", () => {
+  it("parses a valid environment", () => {
+    const cfg = loadConfig(valid);
+    expect(cfg.storageProvider).toBe("s3");
+    expect(cfg.redisUrl).toBe("redis://localhost:6379");
+  });
+
+  it("lists every missing variable in one error", () => {
+    expect(() => loadConfig({})).toThrow(/DATABASE_URL.*REDIS_URL|REDIS_URL.*DATABASE_URL/s);
+  });
+
+  it("needs a server and a sender when email goes through SMTP, and neither otherwise", () => {
+    const bare: Record<string, string> = { ...valid };
+    delete bare["SMTP_URL"];
+    delete bare["EMAIL_FROM"];
+    expect(() => loadConfig(bare)).toThrow(/SMTP_URL.*EMAIL_FROM/s);
+    expect(() => loadConfig({ ...bare, SMTP_URL: "smtp://localhost:1025" })).toThrow(/EMAIL_FROM/);
+    expect(() => loadConfig({ ...bare, EMAIL_PROVIDER: "none" })).not.toThrow();
+    const cfg = loadConfig(valid);
+    expect(cfg.smtpUrl).toBe("smtp://localhost:1025");
+    expect(cfg.emailFrom).toBe("no-reply@northgate.test");
+  });
+
+  it("needs a bucket for s3 storage, and a host and port for the clamav scanner", () => {
+    const bare: Record<string, string> = { ...valid };
+    delete bare["STORAGE_BUCKET"];
+    expect(() => loadConfig(bare)).toThrow(/STORAGE_BUCKET/);
+    const noHost: Record<string, string> = { ...valid };
+    delete noHost["CLAMAV_HOST"];
+    expect(() => loadConfig(noHost)).toThrow(/CLAMAV_HOST/);
+    expect(() => loadConfig({ ...valid, CLAMAV_PORT: "abc" })).toThrow(/CLAMAV_PORT/);
+    expect(() => loadConfig({ ...noHost, SCAN_PROVIDER: "none" })).not.toThrow();
+    expect(loadConfig(valid)).toMatchObject({ storageBucket: "northgate-documents", storageRegion: "us-east-1", scanProvider: "clamav", clamavPort: 3310 });
+  });
+
+  it("rejects an unknown storage provider", () => {
+    expect(() => loadConfig({ ...valid, STORAGE_PROVIDER: "ftp" })).toThrow(/STORAGE_PROVIDER/);
+  });
+});

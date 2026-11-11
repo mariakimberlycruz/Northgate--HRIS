@@ -1,0 +1,63 @@
+import { Module, type DynamicModule, type INestApplication } from "@nestjs/common";
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import { APP_GUARD, NestFactory } from "@nestjs/core";
+import type { Services } from "./compose.js";
+import { AuthController } from "./controllers/auth.controller.js";
+import { PlatformTenantsController } from "./controllers/platform.controller.js";
+import { RolesController } from "./controllers/roles.controller.js";
+import { SessionsController } from "./controllers/sessions.controller.js";
+import { TenantController } from "./controllers/tenant.controller.js";
+import { UsersController } from "./controllers/users.controller.js";
+import { WorkflowController } from "./controllers/workflow.controller.js";
+import { DocumentsController } from "./controllers/documents.controller.js";
+import { AttendanceController } from "./controllers/attendance.controller.js";
+import { LeaveController } from "./controllers/leave.controller.js";
+import { PayrollController } from "./controllers/payroll.controller.js";
+import { PlatformRulesController, RulesController } from "./controllers/rules.controller.js";
+import { EmployeesController } from "./controllers/employees.controller.js";
+import { NotificationsController } from "./controllers/notifications.controller.js";
+import { OrgController } from "./controllers/org.controller.js";
+import { HealthController } from "./health.controller.js";
+import { AuthGuard, ErrorFilter, SERVICES } from "./http.js";
+
+@Module({})
+export class AppModule {
+  static register(services: Services): DynamicModule {
+    return {
+      module: AppModule,
+      controllers: [
+        HealthController,
+        AuthController,
+        UsersController,
+        RolesController,
+        SessionsController,
+        TenantController,
+        PlatformTenantsController,
+        WorkflowController,
+        NotificationsController,
+        EmployeesController,
+        OrgController,
+        DocumentsController,
+        RulesController,
+        LeaveController,
+        AttendanceController,
+        PayrollController,
+        PlatformRulesController,
+      ],
+      providers: [
+        { provide: SERVICES, useValue: services },
+        { provide: APP_GUARD, useClass: AuthGuard },
+      ],
+    };
+  }
+}
+
+export async function createApp(services: Services): Promise<INestApplication> {
+  // JSON bodies carry CSV imports and base64 documents (10 MB of file is about 14 MB of text)
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.register(services), { logger: ["error", "warn"], bodyParser: false });
+  app.useBodyParser("json", { limit: "16mb" });
+  app.useGlobalFilters(new ErrorFilter());
+  app.enableShutdownHooks();
+  await app.init();
+  return app;
+}

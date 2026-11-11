@@ -1,0 +1,29 @@
+import { createHash } from "node:crypto";
+import type { ScanAdapter, ScanResult, StorageAdapter } from "@northgate/platform-adapters";
+
+/** In-memory object store with the same rules as the real adapter: keys are never overwritten. */
+export class FakeStorage implements StorageAdapter {
+  readonly objects = new Map<string, Uint8Array>();
+  async ensureReady(): Promise<void> {}
+  async put(key: string, body: Uint8Array): Promise<{ versionId: string; sha256: string }> {
+    if (this.objects.has(key)) throw new Error(`Object already exists: ${key}`);
+    this.objects.set(key, Uint8Array.from(body));
+    return { versionId: "1", sha256: createHash("sha256").update(body).digest("hex") };
+  }
+  async get(key: string): Promise<Uint8Array> {
+    const o = this.objects.get(key);
+    if (!o) throw new Error(`Object not found: ${key}`);
+    return o;
+  }
+}
+
+/** Flags anything containing "EICAR-TEST" as malware; can be switched off like an unreachable scanner. */
+export class FakeScanner implements ScanAdapter {
+  calls = 0;
+  down = false;
+  async scan(body: Uint8Array): Promise<ScanResult> {
+    this.calls++;
+    if (this.down) throw new Error("scanner unavailable");
+    return Buffer.from(body).includes("EICAR-TEST") ? { clean: false, signature: "Fake.Malware" } : { clean: true };
+  }
+}

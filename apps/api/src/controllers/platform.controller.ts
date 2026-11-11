@@ -1,0 +1,53 @@
+import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post, Req } from "@nestjs/common";
+import { DomainError, parse, schemas } from "@northgate/validation";
+import { isUuid } from "@northgate/platform-db";
+import type { Services } from "../compose.js";
+import { authOf, requirePermission, SERVICES, type HttpRequest } from "../http.js";
+
+/**
+ * Vendor operations. They run on the platform database role, which can see tenant rows and nothing else,
+ * so a Super Admin cannot read tenant HR data even through a bug here.
+ */
+@Controller("v1/platform/tenants")
+export class PlatformTenantsController {
+  constructor(@Inject(SERVICES) private readonly s: Services) {}
+
+  private guard(req: HttpRequest) {
+    const { principal } = authOf(req);
+    requirePermission(principal, "platform.tenant.manage", { tenantId: principal.tenantId });
+    return principal;
+  }
+
+  @Post()
+  @HttpCode(201)
+  async create(@Body() body: unknown, @Req() req: HttpRequest) {
+    const principal = this.guard(req);
+    const input = parse(schemas.createTenant, body);
+    const { tenantId, inviteToken } = await this.s.provisioning.provisionTenant(input, principal.userId);
+    // Interim: handed to the Super Admin, who passes it to the customer. Block 5 emails it.
+    return { tenantId, slug: input.slug, ownerInviteToken: inviteToken };
+  }
+
+  @Get()
+  async list(@Req() req: HttpRequest) {
+    this.guard(req);
+    return { tenants: await this.s.tenants.list() };
+  }
+
+  @Get(":id")
+  async get(@Param("id") id: string, @Req() req: HttpRequest) {
+    this.guard(req);
+    return this.s.tenants.get(this.uuid(id));
+  }
+
+  @Patch(":id")
+  async patch(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    this.guard(req);
+    return this.s.tenants.setStatus(this.uuid(id), parse(schemas.patchTenant, body).status);
+  }
+
+  private uuid(id: string): string {
+    if (!isUuid(id)) throw new DomainError(404, "not_found", "Tenant not found.");
+    return id;
+  }
+}

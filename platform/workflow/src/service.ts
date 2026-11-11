@@ -1,0 +1,874 @@
+import { newId, isUuid, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
+import type { OutboxService } from "@northgate/platform-jobs";
+import { evaluateCondition, ExpressionError } from "@northgate/platform-rules";
+import { DomainError, forbidden, notFound } from "@northgate/validation";
+import { validateDefinition, type ApproverRule, type WorkflowDefinition } from "./definition.js";
+import { noOrgResolver, type OrgResolver } from "./org.js";
+
+type Row = Record<string, any>;
+
+export type InstanceStatus = "pending" | "in_progress" | "approved" | "rejected" | "cancelled" | "expired";
+type Stage = "primary" | "manager" | "hr" | "owner";
+type ActionName =
+  | "submit" | "activate" | "approve" | "reject" | "cancel" | "skip" | "escalate"
+  | "reassign" | "remind" | "expire" | "condition_error" | "auto_approve";
+
+export interface DefinitionSummary {
+  id: string;
+  key: string;
+  version: number;
+  status: "draft" | "published" | "retired";
+}
+export interface StepView {
+  key: string;
+  position: number;
+  status: string;
+  skipReason: string | null;
+  parallelGroup: string | null;
+  escalationLevel: number;
+  dueAt: string | null;
+}
+export interface TaskView {
+  id: string;
+  stepKey: string;
+  assigneeUserId: string;
+  source: string;
+  status: string;
+  delegatedFromUserId: string | null;
+}
+export interface ActionView {
+  action: string;
+  stepKey: string | null;
+  actorUserId: string | null;
+  onBehalfOfUserId: string | null;
+  reason: string | null;
+  details: Record<string, unknown>;
+  instanceStatus: string;
+  occurredAt: string;
+}
+export interface InstanceView {
+  id: string;
+  status: InstanceStatus;
+  definitionKey: string;
+  definitionVersion: number;
+  entityType: string;
+  entityId: string;
+  requesterUserId: string;
+  completedAt: string | null;
+  steps: StepView[];
+  tasks: TaskView[];
+  actions: ActionView[];
+}
+export interface TaskSummary {
+  taskId: string;
+  instanceId: string;
+  definitionKey: string;
+  stepKey: string;
+  entityType: string;
+  entityId: string;
+  requesterUserId: string;
+  dueAt: string | null;
+  source: string;
+  delegatedFromUserId: string | null;
+}
+export interface SubmitInput {
+  tenantId: string;
+  definitionKey: string;
+  entityType: string;
+  entityId: string;
+  requesterUserId: string;
+  /** The data conditions are evaluated against (request.days ...). Ids and non-sensitive values only. */
+  payload: Record<string, unknown>;
+}
+export interface Actor {
+  userId: string;
+  /** Holds workflow.manage for this tenant. */
+  canManage: boolean;
+}
+export interface DelegationInput {
+  delegatorUserId?: string | undefined;
+  delegateUserId: string;
+  startsAt: Date | string;
+  endsAt: Date | string;
+  workflowKey?: string | null | undefined;
+}
+export interface DelegationView {
+  id: string;
+  delegatorUserId: string;
+  delegateUserId: string;
+  workflowKey: string | null;
+  startsAt: string;
+  endsAt: string;
+}
+export interface SweepResult {
+  reminded: number;
+  escalated: number;
+  expired: number;
+  reassigned: number;
+}
+
+interface Ctx {
+  tx: Tx;
+  tenantId: string;
+  now: Date;
+}
+interface Inst {
+  id: string;
+  definitionId: string;
+  definitionKey: string;
+  definitionVersion: number;
+  entityType: string;
+  entityId: string;
+  requesterUserId: string;
+  status: InstanceStatus;
+}
+interface Next {
+  users: string[];
+  stage: Stage;
+  anchor: string | null;
+}
+
+const TERMINAL = new Set<string>(["approved", "rejected", "cancelled", "expired"]);
+const iso = (d: unknown): string | null => (d instanceof Date ? d.toISOString() : d == null ? null : String(d));
+const HOUR = 3_600_000;
+
+export class WorkflowService {
+  constructor(
+    private readonly db: Db,
+    private readonly clock: Clock,
+    private readonly outbox: OutboxService,
+    private readonly org: OrgResolver = noOrgResolver,
+  ) {}
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Definitions
+  // ---------------------------------------------------------------------------------------------------------------
+
+  async createDefinition(tenantId: string, actorUserId: string, input: unknown): Promise<DefinitionSummary> {
+    const def = validateDefinition(input);
+    return this.db.withTenant(tenantId, async (tx) => {
+      await this.checkRefs(tx, def);
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 11))`, [`${tenantId}:${def.key}`]);
+      const [v] = await tx.query(`SELECT COALESCE(max(version), 0) + 1 AS v FROM workflow_definition WHERE key = $1`, [def.key]);
+      const id = newId();
+      const version = Number(v!["v"]);
+      await tx.query(
+        `INSERT INTO workflow_definition (id, tenant_id, key, version, status, definition, created_by) VALUES ($1,$2,$3,$4,'draft',$5,$6)`,
+        [id, tenantId, def.key, version, JSON.stringify(def), actorUserId],
+      );
+      await recordAudit(tx, {
+        tenantId, action: "workflow_definition.create", entity: "workflow_definition", entityId: id, actorUserId,
+        after: { key: def.key, version }, occurredAt: this.clock.now(),
+      });
+      return { id, key: def.key, version, status: "draft" as const };
+    });
+  }
+
+  async updateDraft(tenantId: string, actorUserId: string, id: string, input: unknown): Promise<DefinitionSummary> {
+    if (!isUuid(id)) throw notFound("Workflow definition");
+    return this.db.withTenant(tenantId, async (tx) => {
+      const [row] = await tx.query(`SELECT id, key, version, status FROM workflow_definition WHERE id = $1 FOR UPDATE`, [id]);
+      if (!row) throw notFound("Workflow definition");
+      if (row["status"] !== "draft") throw new DomainError(409, "definition_not_draft", "Only a draft can be edited. Create a new version instead.");
+      const def = validateDefinition(input);
+      if (def.key !== row["key"]) throw new DomainError(400, "invalid_definition", "The key of a definition cannot be changed.");
+      await this.checkRefs(tx, def);
+      await tx.query(`UPDATE workflow_definition SET definition = $2, updated_by = $3 WHERE id = $1`, [id, JSON.stringify(def), actorUserId]);
+      await recordAudit(tx, {
+        tenantId, action: "workflow_definition.update", entity: "workflow_definition", entityId: id, actorUserId,
+        after: { key: def.key, version: row["version"] }, occurredAt: this.clock.now(),
+      });
+      return { id, key: def.key, version: row["version"], status: "draft" as const };
+    });
+  }
+
+  async publish(tenantId: string, actorUserId: string, id: string): Promise<DefinitionSummary> {
+    if (!isUuid(id)) throw notFound("Workflow definition");
+    const now = this.clock.now();
+    return this.db.withTenant(tenantId, async (tx) => {
+      const [row] = await tx.query(`SELECT id, key, version, status FROM workflow_definition WHERE id = $1 FOR UPDATE`, [id]);
+      if (!row) throw notFound("Workflow definition");
+      if (row["status"] !== "draft") throw new DomainError(409, "definition_not_draft", "Only a draft can be published.");
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 11))`, [`${tenantId}:${row["key"]}`]);
+      await tx.query(`UPDATE workflow_definition SET status = 'retired' WHERE key = $1 AND status = 'published'`, [row["key"]]);
+      await tx.query(`UPDATE workflow_definition SET status = 'published', published_at = $2, published_by = $3 WHERE id = $1`, [id, now, actorUserId]);
+      await recordAudit(tx, {
+        tenantId, action: "workflow_definition.publish", entity: "workflow_definition", entityId: id, actorUserId,
+        after: { key: row["key"], version: row["version"] }, occurredAt: now,
+      });
+      return { id, key: row["key"], version: row["version"], status: "published" as const };
+    });
+  }
+
+  async listDefinitions(tenantId: string, key?: string): Promise<DefinitionSummary[]> {
+    const rows = await this.db.withTenant(tenantId, (tx) =>
+      tx.query(
+        `SELECT id, key, version, status FROM workflow_definition WHERE deleted_at IS NULL ${key ? "AND key = $1" : ""} ORDER BY key, version DESC`,
+        key ? [key] : [],
+      ),
+    );
+    return rows.map((r) => ({ id: r["id"], key: r["key"], version: r["version"], status: r["status"] }));
+  }
+
+  async getDefinition(tenantId: string, id: string): Promise<DefinitionSummary & { definition: WorkflowDefinition }> {
+    if (!isUuid(id)) throw notFound("Workflow definition");
+    const [r] = await this.db.withTenant(tenantId, (tx) =>
+      tx.query(`SELECT id, key, version, status, definition FROM workflow_definition WHERE id = $1 AND deleted_at IS NULL`, [id]),
+    );
+    if (!r) throw notFound("Workflow definition");
+    return { id: r["id"], key: r["key"], version: r["version"], status: r["status"], definition: r["definition"] };
+  }
+
+  private async checkRefs(tx: Tx, def: WorkflowDefinition): Promise<void> {
+    for (const s of def.steps) {
+      if (s.approver.type === "role") {
+        const r = await tx.query(`SELECT 1 FROM role WHERE key = $1 AND deleted_at IS NULL`, [s.approver.role]);
+        if (r.length === 0) throw new DomainError(400, "invalid_definition", `Invalid workflow definition: step "${s.id}" uses an unknown role "${s.approver.role}"`);
+      } else if (s.approver.type === "user") {
+        const r = await tx.query(`SELECT 1 FROM app_user WHERE id = $1 AND deleted_at IS NULL`, [s.approver.user_id]);
+        if (r.length === 0) throw new DomainError(400, "invalid_definition", `Invalid workflow definition: step "${s.id}" names a user that does not exist`);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Starting a request. Runs in the CALLER's transaction: the request, its history, its audit rows and its outbox
+  // events commit together with the business change that asked for approval, or not at all.
+  // ---------------------------------------------------------------------------------------------------------------
+
+  async submit(tx: Tx, input: SubmitInput): Promise<InstanceView> {
+    const c: Ctx = { tx, tenantId: input.tenantId, now: this.clock.now() };
+    if (!isUuid(input.entityId) || !isUuid(input.requesterUserId)) throw new DomainError(400, "validation_error", "entityId and requesterUserId must be UUIDs.");
+    if (input.entityType.trim().length === 0 || input.entityType.length > 64) throw new DomainError(400, "validation_error", "entityType is required (at most 64 characters).");
+    if (JSON.stringify(input.payload).length > 20_000) throw new DomainError(400, "validation_error", "The request payload is too large.");
+
+    const [defRow] = await tx.query(`SELECT id, version, definition FROM workflow_definition WHERE key = $1 AND status = 'published'`, [input.definitionKey]);
+    if (!defRow) throw notFound("Published workflow definition");
+    const def = defRow["definition"] as WorkflowDefinition;
+
+    const [req] = await tx.query(`SELECT status FROM app_user WHERE id = $1 AND deleted_at IS NULL`, [input.requesterUserId]);
+    if (!req || req["status"] !== "active") throw new DomainError(400, "validation_error", "The requester is not an active user of this tenant.");
+
+    const open = await tx.query(
+      `SELECT 1 FROM workflow_instance WHERE entity_type = $1 AND entity_id = $2 AND status IN ('pending','in_progress')`,
+      [input.entityType, input.entityId],
+    );
+    if (open.length > 0) throw new DomainError(409, "already_in_flight", "This request already has an approval in progress.");
+
+    const inst: Inst = {
+      id: newId(), definitionId: defRow["id"], definitionKey: input.definitionKey, definitionVersion: defRow["version"],
+      entityType: input.entityType, entityId: input.entityId, requesterUserId: input.requesterUserId, status: "pending",
+    };
+    await tx.query("SAVEPOINT wf_instance");
+    try {
+      await tx.query(
+        `INSERT INTO workflow_instance (id, tenant_id, definition_id, definition_key, definition_version, entity_type, entity_id, requester_user_id, payload, status, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',$8)`,
+        [inst.id, c.tenantId, inst.definitionId, inst.definitionKey, inst.definitionVersion, inst.entityType, inst.entityId, inst.requesterUserId, JSON.stringify(input.payload)],
+      );
+      await tx.query("RELEASE SAVEPOINT wf_instance");
+    } catch (err) {
+      await tx.query("ROLLBACK TO SAVEPOINT wf_instance");
+      if ((err as { code?: string }).code === "23505") throw new DomainError(409, "already_in_flight", "This request already has an approval in progress.");
+      throw err;
+    }
+
+    await this.act(c, inst, { action: "submit", actor: input.requesterUserId, details: { definitionVersion: inst.definitionVersion } });
+
+    // Conditions are evaluated once, here, against the request as submitted, so routing is reproducible.
+    const vars = { request: input.payload };
+    let position = 0;
+    for (const s of def.steps) {
+      let required = true;
+      let conditionError: string | null = null;
+      if (s.condition !== undefined) {
+        try {
+          required = evaluateCondition(s.condition, vars);
+        } catch (e) {
+          // Fail closed: a condition we cannot evaluate must never remove an approval step.
+          if (!(e instanceof ExpressionError)) throw e;
+          required = true;
+          conditionError = e.message;
+        }
+      }
+      await tx.query(
+        `INSERT INTO workflow_step (id, tenant_id, instance_id, step_key, position, parallel_group, approver, sla_hours, on_timeout, status, skip_reason)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [newId(), c.tenantId, inst.id, s.id, position++, s.parallel_group ?? null, JSON.stringify(s.approver), s.sla_hours ?? null, s.on_timeout,
+         required ? "waiting" : "skipped", required ? null : "condition_false"],
+      );
+      if (conditionError) await this.act(c, inst, { action: "condition_error", stepKey: s.id, reason: conditionError, details: { condition: s.condition } });
+      if (!required) await this.act(c, inst, { action: "skip", stepKey: s.id, reason: "condition_false", details: { condition: s.condition } });
+    }
+
+    await this.advance(c, inst, true);
+    return this.viewIn(c, inst.id);
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Decisions
+  // ---------------------------------------------------------------------------------------------------------------
+
+  async approve(tenantId: string, actorUserId: string, instanceId: string, comment?: string): Promise<{ id: string; status: InstanceStatus }> {
+    return this.decide(tenantId, actorUserId, instanceId, "approve", comment);
+  }
+
+  async reject(tenantId: string, actorUserId: string, instanceId: string, reason?: string): Promise<{ id: string; status: InstanceStatus }> {
+    return this.decide(tenantId, actorUserId, instanceId, "reject", reason);
+  }
+
+  private async decide(tenantId: string, actorUserId: string, instanceId: string, kind: "approve" | "reject", text?: string) {
+    if (!isUuid(instanceId)) throw notFound("Request");
+    const now = this.clock.now();
+    return this.db.withTenant(tenantId, async (tx) => {
+      const c: Ctx = { tx, tenantId, now };
+      const inst = await this.lockInstance(c, instanceId);
+      const note = text?.trim() ?? "";
+      if (kind === "reject" && note.length === 0) throw new DomainError(400, "reason_required", "A reason is required to reject a request.");
+      if (TERMINAL.has(inst.status)) throw new DomainError(409, "not_open", `This request is already ${inst.status}.`);
+      if (actorUserId === inst.requesterUserId) throw new DomainError(403, "self_approval_forbidden", "You cannot decide your own request.");
+
+      const [task] = await tx.query(
+        `SELECT t.id, t.source, t.delegated_from_user_id, s.id AS step_id, s.step_key
+           FROM workflow_task t JOIN workflow_step s ON s.id = t.step_id
+          WHERE t.instance_id = $1 AND t.assignee_user_id = $2 AND t.status = 'pending' AND s.status = 'active'
+          ORDER BY t.id LIMIT 1`,
+        [instanceId, actorUserId],
+      );
+      if (!task) throw forbidden("This request is not waiting for your decision.");
+
+      const onBehalfOf = task["source"] === "delegate" ? (task["delegated_from_user_id"] as string) : null;
+      await tx.query(
+        `UPDATE workflow_step SET status = $2, decided_by = $3, decided_at = $4, decision_comment = $5 WHERE id = $1`,
+        [task["step_id"], kind === "approve" ? "approved" : "rejected", actorUserId, now, note || null],
+      );
+      await tx.query(`UPDATE workflow_task SET status = 'done' WHERE id = $1`, [task["id"]]);
+      await tx.query(`UPDATE workflow_task SET status = 'superseded' WHERE step_id = $1 AND status = 'pending'`, [task["step_id"]]);
+
+      if (kind === "reject") {
+        await this.complete(c, inst, "rejected", note, actorUserId);
+        await this.act(c, inst, { action: "reject", stepKey: task["step_key"], actor: actorUserId, onBehalfOf, reason: note });
+      } else {
+        await this.act(c, inst, { action: "approve", stepKey: task["step_key"], actor: actorUserId, onBehalfOf, reason: note || null });
+        await this.advance(c, inst, false);
+      }
+      return { id: inst.id, status: inst.status };
+    });
+  }
+
+  async cancel(tenantId: string, actor: Actor, instanceId: string, reason?: string): Promise<{ id: string; status: InstanceStatus }> {
+    if (!isUuid(instanceId)) throw notFound("Request");
+    const now = this.clock.now();
+    return this.db.withTenant(tenantId, async (tx) => {
+      const c: Ctx = { tx, tenantId, now };
+      const inst = await this.lockInstance(c, instanceId);
+      if (actor.userId !== inst.requesterUserId && !actor.canManage) throw forbidden("Only the requester or a workflow manager can cancel a request.");
+      if (TERMINAL.has(inst.status)) throw new DomainError(409, "not_open", `This request is already ${inst.status}.`);
+      await this.complete(c, inst, "cancelled", reason?.trim() || null, actor.userId);
+      await this.act(c, inst, { action: "cancel", actor: actor.userId, reason: reason?.trim() || null });
+      return { id: inst.id, status: inst.status };
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Reading
+  // ---------------------------------------------------------------------------------------------------------------
+
+  async view(tenantId: string, instanceId: string): Promise<InstanceView> {
+    if (!isUuid(instanceId)) throw notFound("Request");
+    return this.db.withTenant(tenantId, (tx) => this.viewIn({ tx, tenantId, now: this.clock.now() }, instanceId));
+  }
+
+  private async viewIn(c: Ctx, instanceId: string): Promise<InstanceView> {
+    const [i] = await c.tx.query(`SELECT * FROM workflow_instance WHERE id = $1`, [instanceId]);
+    if (!i) throw notFound("Request");
+    const steps = await c.tx.query(`SELECT * FROM workflow_step WHERE instance_id = $1 ORDER BY position, step_key`, [instanceId]);
+    const tasks = await c.tx.query(
+      `SELECT t.*, s.step_key FROM workflow_task t JOIN workflow_step s ON s.id = t.step_id WHERE t.instance_id = $1 ORDER BY t.id`,
+      [instanceId],
+    );
+    const actions = await c.tx.query(`SELECT * FROM workflow_action WHERE instance_id = $1 ORDER BY id`, [instanceId]);
+    return {
+      id: i["id"], status: i["status"], definitionKey: i["definition_key"], definitionVersion: i["definition_version"],
+      entityType: i["entity_type"], entityId: i["entity_id"], requesterUserId: i["requester_user_id"], completedAt: iso(i["completed_at"]),
+      steps: steps.map((s) => ({
+        key: s["step_key"], position: s["position"], status: s["status"], skipReason: s["skip_reason"], parallelGroup: s["parallel_group"],
+        escalationLevel: s["escalation_level"], dueAt: iso(s["due_at"]),
+      })),
+      tasks: tasks.map((t) => ({
+        id: t["id"], stepKey: t["step_key"], assigneeUserId: t["assignee_user_id"], source: t["source"], status: t["status"],
+        delegatedFromUserId: t["delegated_from_user_id"],
+      })),
+      actions: actions.map((a) => ({
+        action: a["action"], stepKey: a["step_key"], actorUserId: a["actor_user_id"], onBehalfOfUserId: a["on_behalf_of_user_id"],
+        reason: a["reason"], details: a["details"], instanceStatus: a["instance_status"], occurredAt: iso(a["occurred_at"])!,
+      })),
+    };
+  }
+
+  /** Open tasks waiting for this user (own tasks and delegated ones). */
+  async myTasks(tenantId: string, userId: string): Promise<TaskSummary[]> {
+    const rows = await this.db.withTenant(tenantId, (tx) =>
+      tx.query(
+        `SELECT t.id AS task_id, t.instance_id, t.source, t.delegated_from_user_id, s.step_key, s.due_at,
+                i.definition_key, i.entity_type, i.entity_id, i.requester_user_id
+           FROM workflow_task t
+           JOIN workflow_step s ON s.id = t.step_id
+           JOIN workflow_instance i ON i.id = t.instance_id
+          WHERE t.assignee_user_id = $1 AND t.status = 'pending' AND s.status = 'active' AND i.status IN ('pending','in_progress')
+          ORDER BY s.due_at NULLS LAST, t.id`,
+        [userId],
+      ),
+    );
+    return rows.map((r) => ({
+      taskId: r["task_id"], instanceId: r["instance_id"], definitionKey: r["definition_key"], stepKey: r["step_key"],
+      entityType: r["entity_type"], entityId: r["entity_id"], requesterUserId: r["requester_user_id"], dueAt: iso(r["due_at"]),
+      source: r["source"], delegatedFromUserId: r["delegated_from_user_id"],
+    }));
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Delegations
+  // ---------------------------------------------------------------------------------------------------------------
+
+  async createDelegation(tenantId: string, actor: Actor, input: DelegationInput): Promise<DelegationView> {
+    const delegator = input.delegatorUserId ?? actor.userId;
+    if (delegator !== actor.userId && !actor.canManage) throw forbidden("You can only delegate your own approvals.");
+    const startsAt = new Date(input.startsAt);
+    const endsAt = new Date(input.endsAt);
+    if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()) || endsAt <= startsAt) {
+      throw new DomainError(400, "validation_error", "endsAt must be after startsAt.");
+    }
+    if (delegator === input.delegateUserId) throw new DomainError(400, "validation_error", "You cannot delegate to yourself.");
+    if (!isUuid(delegator) || !isUuid(input.delegateUserId)) throw new DomainError(400, "validation_error", "Delegator and delegate must be user ids.");
+    return this.db.withTenant(tenantId, async (tx) => {
+      const found = await tx.query(`SELECT id FROM app_user WHERE id = ANY($1::uuid[]) AND status = 'active' AND deleted_at IS NULL`, [[delegator, input.delegateUserId]]);
+      if (found.length !== 2) throw new DomainError(400, "validation_error", "Both users must be active users of this tenant.");
+      const id = newId();
+      await tx.query(
+        `INSERT INTO workflow_delegation (id, tenant_id, delegator_user_id, delegate_user_id, workflow_key, starts_at, ends_at, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [id, tenantId, delegator, input.delegateUserId, input.workflowKey ?? null, startsAt, endsAt, actor.userId],
+      );
+      await recordAudit(tx, {
+        tenantId, action: "workflow_delegation.create", entity: "workflow_delegation", entityId: id, actorUserId: actor.userId,
+        after: { delegator, delegate: input.delegateUserId, workflowKey: input.workflowKey ?? null, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() },
+        occurredAt: this.clock.now(),
+      });
+      return { id, delegatorUserId: delegator, delegateUserId: input.delegateUserId, workflowKey: input.workflowKey ?? null, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() };
+    });
+  }
+
+  async listDelegations(tenantId: string, actor: Actor): Promise<DelegationView[]> {
+    const rows = await this.db.withTenant(tenantId, (tx) =>
+      tx.query(
+        `SELECT id, delegator_user_id, delegate_user_id, workflow_key, starts_at, ends_at FROM workflow_delegation
+          WHERE revoked_at IS NULL AND deleted_at IS NULL ${actor.canManage ? "" : "AND (delegator_user_id = $1 OR delegate_user_id = $1)"}
+          ORDER BY starts_at DESC, id`,
+        actor.canManage ? [] : [actor.userId],
+      ),
+    );
+    return rows.map((r) => ({
+      id: r["id"], delegatorUserId: r["delegator_user_id"], delegateUserId: r["delegate_user_id"], workflowKey: r["workflow_key"],
+      startsAt: iso(r["starts_at"])!, endsAt: iso(r["ends_at"])!,
+    }));
+  }
+
+  async revokeDelegation(tenantId: string, actor: Actor, id: string): Promise<void> {
+    if (!isUuid(id)) throw notFound("Delegation");
+    await this.db.withTenant(tenantId, async (tx) => {
+      const [d] = await tx.query(`SELECT id, delegator_user_id, revoked_at FROM workflow_delegation WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+      if (!d) throw notFound("Delegation");
+      if (d["delegator_user_id"] !== actor.userId && !actor.canManage) throw forbidden();
+      if (d["revoked_at"]) return;
+      await tx.query(`UPDATE workflow_delegation SET revoked_at = $2, updated_by = $3 WHERE id = $1`, [id, this.clock.now(), actor.userId]);
+      await recordAudit(tx, {
+        tenantId, action: "workflow_delegation.revoke", entity: "workflow_delegation", entityId: id, actorUserId: actor.userId, occurredAt: this.clock.now(),
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // SLA: reminders, escalation, expiry, reassignment of departed approvers. Idempotent; run by the scheduler.
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /** Sweeps every active customer tenant. Per-tenant failures are collected and thrown at the end so the job is seen to fail. */
+  async sweepAll(): Promise<SweepResult & { tenants: number }> {
+    const tenants = await this.db.withWorker((tx) => tx.query(`SELECT id FROM tenant WHERE status = 'active' AND kind = 'customer' AND deleted_at IS NULL ORDER BY id`));
+    const total = { reminded: 0, escalated: 0, expired: 0, reassigned: 0, tenants: tenants.length };
+    const failures: string[] = [];
+    for (const t of tenants) {
+      try {
+        const r = await this.sweep(t["id"]);
+        total.reminded += r.reminded;
+        total.escalated += r.escalated;
+        total.expired += r.expired;
+        total.reassigned += r.reassigned;
+      } catch (e) {
+        failures.push(`${t["id"]}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    if (failures.length > 0) throw new Error(`workflow SLA sweep failed for ${failures.length} tenant(s): ${failures.join("; ")}`);
+    return total;
+  }
+
+  async sweep(tenantId: string): Promise<SweepResult> {
+    const now = this.clock.now();
+    return this.db.withTenant(tenantId, async (tx) => {
+      const c: Ctx = { tx, tenantId, now };
+      const result: SweepResult = { reminded: 0, escalated: 0, expired: 0, reassigned: 0 };
+
+      // 1. approvers who left or were disabled: move the task to their manager
+      const gone = await tx.query(
+        `SELECT t.id AS task_id, t.assignee_user_id, s.id AS step_id, i.id AS instance_id
+           FROM workflow_task t
+           JOIN workflow_step s ON s.id = t.step_id
+           JOIN workflow_instance i ON i.id = t.instance_id
+           JOIN app_user u ON u.id = t.assignee_user_id
+          WHERE t.status = 'pending' AND s.status = 'active' AND i.status IN ('pending','in_progress')
+            AND (u.status <> 'active' OR u.deleted_at IS NOT NULL)
+          ORDER BY s.id, t.id
+            FOR UPDATE OF i SKIP LOCKED`,
+      );
+      const byStep = new Map<string, Row[]>();
+      for (const g of gone) byStep.set(g["step_id"], [...(byStep.get(g["step_id"]) ?? []), g]);
+      for (const [stepId, tasks] of byStep) {
+        const [step] = await tx.query(`SELECT * FROM workflow_step WHERE id = $1`, [stepId]);
+        const stillCovered = await tx.query(
+          `SELECT 1 FROM workflow_task t JOIN app_user u ON u.id = t.assignee_user_id
+            WHERE t.step_id = $1 AND t.status = 'pending' AND u.status = 'active' AND u.deleted_at IS NULL`,
+          [stepId],
+        );
+        if (stillCovered.length > 0 || !step) {
+          await tx.query(`UPDATE workflow_task SET status = 'superseded' WHERE id = ANY($1::uuid[])`, [tasks.map((t) => t["task_id"])]);
+          continue;
+        }
+        const inst = await this.loadInst(c, tasks[0]!["instance_id"]);
+        const from = tasks.map((t) => t["assignee_user_id"] as string);
+        const next = await this.nextAssignees(c, inst, step, from[0]!, step["escalation_stage"]);
+        if (!next) continue; // nobody to move it to: the SLA timer handles it
+        await tx.query(`UPDATE workflow_task SET status = 'superseded' WHERE id = ANY($1::uuid[])`, [tasks.map((t) => t["task_id"])]);
+        await tx.query(`UPDATE workflow_step SET escalation_stage = $2, escalation_anchor_user = $3 WHERE id = $1`, [stepId, next.stage, next.anchor]);
+        await this.assign(c, inst, stepId, next.users, "escalation");
+        await this.act(c, inst, { action: "reassign", stepKey: step["step_key"], reason: "approver_inactive", details: { from, to: next.users } });
+        await this.event(c, inst, "workflow.task_assigned", { stepKey: step["step_key"], assignees: next.users });
+        result.reassigned++;
+      }
+
+      // 2. SLA exceeded: escalate or expire
+      const due = await tx.query(
+        `SELECT s.id, s.instance_id, s.on_timeout FROM workflow_step s JOIN workflow_instance i ON i.id = s.instance_id
+          WHERE s.status = 'active' AND s.due_at IS NOT NULL AND s.due_at <= $1 AND i.status IN ('pending','in_progress')
+          ORDER BY s.due_at, s.id
+            FOR UPDATE OF i SKIP LOCKED`,
+        [now],
+      );
+      for (const d of due) {
+        const [step] = await tx.query(`SELECT * FROM workflow_step WHERE id = $1`, [d["id"]]);
+        if (!step || step["status"] !== "active") continue;
+        const inst = await this.loadInst(c, d["instance_id"]);
+        if (d["on_timeout"] === "expire") {
+          await this.expire(c, inst, step, "sla_exceeded");
+          result.expired++;
+        } else if (d["on_timeout"] === "escalate") {
+          if ((await this.escalate(c, inst, step)) === "escalated") result.escalated++;
+          else result.expired++;
+        }
+      }
+
+      // 3. half the SLA has passed: remind the current approvers once per window
+      const remind = await tx.query(
+        `SELECT s.id, s.instance_id FROM workflow_step s JOIN workflow_instance i ON i.id = s.instance_id
+          WHERE s.status = 'active' AND s.sla_hours IS NOT NULL AND s.reminded_at IS NULL AND s.due_at IS NOT NULL
+            AND s.due_at > $1 AND s.due_at - (s.sla_hours * interval '30 minutes') <= $1 AND i.status IN ('pending','in_progress')
+          ORDER BY s.due_at, s.id
+            FOR UPDATE OF i SKIP LOCKED`,
+        [now],
+      );
+      for (const r of remind) {
+        const [step] = await tx.query(`SELECT * FROM workflow_step WHERE id = $1`, [r["id"]]);
+        const inst = await this.loadInst(c, r["instance_id"]);
+        const assignees = (await tx.query(`SELECT assignee_user_id FROM workflow_task WHERE step_id = $1 AND status = 'pending' ORDER BY id`, [r["id"]])).map((t) => t["assignee_user_id"] as string);
+        await tx.query(`UPDATE workflow_step SET reminded_at = $2 WHERE id = $1`, [r["id"], now]);
+        await this.act(c, inst, { action: "remind", stepKey: step!["step_key"], details: { assignees } });
+        await this.event(c, inst, "workflow.reminder", { stepKey: step!["step_key"], assignees, dueAt: iso(step!["due_at"]) }, `remind:${r["id"]}:${step!["escalation_level"]}`);
+        result.reminded++;
+      }
+      return result;
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Engine internals
+  // ---------------------------------------------------------------------------------------------------------------
+
+  private async loadInst(c: Ctx, id: string): Promise<Inst> {
+    const [i] = await c.tx.query(`SELECT * FROM workflow_instance WHERE id = $1`, [id]);
+    if (!i) throw notFound("Request");
+    return {
+      id: i["id"], definitionId: i["definition_id"], definitionKey: i["definition_key"], definitionVersion: i["definition_version"],
+      entityType: i["entity_type"], entityId: i["entity_id"], requesterUserId: i["requester_user_id"], status: i["status"],
+    };
+  }
+
+  private async lockInstance(c: Ctx, id: string): Promise<Inst> {
+    const [i] = await c.tx.query(`SELECT * FROM workflow_instance WHERE id = $1 FOR UPDATE`, [id]);
+    if (!i) throw notFound("Request");
+    return {
+      id: i["id"], definitionId: i["definition_id"], definitionKey: i["definition_key"], definitionVersion: i["definition_version"],
+      entityType: i["entity_type"], entityId: i["entity_id"], requesterUserId: i["requester_user_id"], status: i["status"],
+    };
+  }
+
+  private async setStatus(c: Ctx, inst: Inst, status: InstanceStatus): Promise<void> {
+    await c.tx.query(`UPDATE workflow_instance SET status = $2 WHERE id = $1`, [inst.id, status]);
+    inst.status = status;
+  }
+
+  /** History row (append-only) plus the hash-chained audit entry, in the same transaction. */
+  private async act(
+    c: Ctx,
+    inst: Inst,
+    a: { action: ActionName; stepKey?: string; actor?: string | null; onBehalfOf?: string | null; reason?: string | null; details?: Record<string, unknown> },
+  ): Promise<void> {
+    await c.tx.query(
+      `INSERT INTO workflow_action (id, tenant_id, instance_id, step_key, actor_user_id, on_behalf_of_user_id, action, instance_status, reason, details, occurred_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [newId(), c.tenantId, inst.id, a.stepKey ?? null, a.actor ?? null, a.onBehalfOf ?? null, a.action, inst.status, a.reason ?? null, JSON.stringify(a.details ?? {}), c.now],
+    );
+    await recordAudit(c.tx, {
+      tenantId: c.tenantId,
+      action: `workflow.${a.action}`,
+      entity: "workflow_instance",
+      entityId: inst.id,
+      actorUserId: a.actor ?? null,
+      after: {
+        status: inst.status,
+        ...(a.stepKey ? { step: a.stepKey } : {}),
+        ...(a.onBehalfOf ? { onBehalfOf: a.onBehalfOf } : {}),
+        ...(a.details ?? {}),
+      },
+      reason: a.reason ?? null,
+      occurredAt: c.now,
+    });
+  }
+
+  private async event(c: Ctx, inst: Inst, topic: string, extra: Record<string, unknown>, dedupeKey?: string): Promise<void> {
+    await this.outbox.enqueue(c.tx, {
+      tenantId: c.tenantId,
+      topic,
+      payload: {
+        instanceId: inst.id, definitionKey: inst.definitionKey, definitionVersion: inst.definitionVersion,
+        entityType: inst.entityType, entityId: inst.entityId, requesterUserId: inst.requesterUserId, ...extra,
+      },
+      ...(dedupeKey ? { dedupeKey } : {}),
+    });
+  }
+
+  private async activeUsers(tx: Tx, ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await tx.query(`SELECT id FROM app_user WHERE id = ANY($1::uuid[]) AND status = 'active' AND deleted_at IS NULL`, [ids]);
+    return new Set(rows.map((r) => r["id"] as string));
+  }
+
+  private async roleHolders(tx: Tx, roleKey: string): Promise<string[]> {
+    const rows = await tx.query(
+      `SELECT DISTINCT u.id FROM app_user u
+         JOIN user_role ur ON ur.user_id = u.id AND ur.tenant_id = u.tenant_id AND ur.deleted_at IS NULL
+         JOIN role r ON r.id = ur.role_id AND r.tenant_id = ur.tenant_id AND r.deleted_at IS NULL
+        WHERE r.key = $1 AND u.status = 'active' AND u.deleted_at IS NULL ORDER BY u.id`,
+      [roleKey],
+    );
+    return rows.map((r) => r["id"] as string);
+  }
+
+  /** Who the rule points at, before the requester is removed. `anchor` is the person whose manager is "next" on escalation. */
+  private async resolve(c: Ctx, rule: ApproverRule, requester: string): Promise<{ candidates: string[]; anchor: string | null }> {
+    switch (rule.type) {
+      case "role":
+        return { candidates: await this.roleHolders(c.tx, rule.role), anchor: null };
+      case "user":
+        return { candidates: [...(await this.activeUsers(c.tx, [rule.user_id]))], anchor: null };
+      case "direct_manager":
+      case "n_level_manager":
+      case "department_head": {
+        const m =
+          rule.type === "department_head"
+            ? await this.org.departmentHeadOf(c.tx, requester)
+            : await this.org.managerOf(c.tx, requester, rule.type === "n_level_manager" ? rule.level : 1);
+        if (!m) return { candidates: [], anchor: null };
+        return { candidates: [...(await this.activeUsers(c.tx, [m]))], anchor: m };
+      }
+    }
+  }
+
+  /** Inserts tasks for the users plus any in-range delegates. Returns everybody who can now act. */
+  private async assign(c: Ctx, inst: Inst, stepId: string, users: string[], source: "primary" | "escalation"): Promise<string[]> {
+    const all = [...users];
+    for (const u of users) {
+      await c.tx.query(`INSERT INTO workflow_task (id, tenant_id, instance_id, step_id, assignee_user_id, source) VALUES ($1,$2,$3,$4,$5,$6)`, [
+        newId(), c.tenantId, inst.id, stepId, u, source,
+      ]);
+    }
+    const del = await c.tx.query(
+      `SELECT delegator_user_id, delegate_user_id FROM workflow_delegation
+        WHERE delegator_user_id = ANY($1::uuid[]) AND revoked_at IS NULL AND deleted_at IS NULL
+          AND starts_at <= $2 AND ends_at > $2 AND (workflow_key IS NULL OR workflow_key = $3)
+        ORDER BY id`,
+      [users, c.now, inst.definitionKey],
+    );
+    const active = await this.activeUsers(c.tx, del.map((d) => d["delegate_user_id"] as string));
+    for (const d of del) {
+      const delegate = d["delegate_user_id"] as string;
+      if (!active.has(delegate) || delegate === inst.requesterUserId || all.includes(delegate)) continue;
+      await c.tx.query(
+        `INSERT INTO workflow_task (id, tenant_id, instance_id, step_id, assignee_user_id, source, delegated_from_user_id) VALUES ($1,$2,$3,$4,$5,'delegate',$6)`,
+        [newId(), c.tenantId, inst.id, stepId, delegate, d["delegator_user_id"]],
+      );
+      all.push(delegate);
+    }
+    return all;
+  }
+
+  /**
+   * Who takes a step next when its approver is unreachable: the manager above the current approver (skipping people
+   * who already had it, and the requester), then HR Admin, then the tenant owner. `null` means nobody is left.
+   */
+  private async nextAssignees(c: Ctx, inst: Inst, step: Row, anchor: string | null, stage: Stage): Promise<Next | null> {
+    const had = await c.tx.query(`SELECT DISTINCT assignee_user_id FROM workflow_task WHERE step_id = $1`, [step["id"]]);
+    const visited = new Set<string>([inst.requesterUserId, ...had.map((r) => r["assignee_user_id"] as string)]);
+
+    if ((stage === "primary" || stage === "manager") && anchor) {
+      let cur = anchor;
+      for (let hop = 0; hop < 10; hop++) {
+        const m = await this.org.managerOf(c.tx, cur, 1);
+        if (!m) break;
+        cur = m;
+        if (!visited.has(m) && (await this.activeUsers(c.tx, [m])).has(m)) return { users: [m], stage: "manager", anchor: m };
+      }
+    }
+    if (stage === "primary" || stage === "manager") {
+      const hr = (await this.roleHolders(c.tx, "hr_admin")).filter((u) => !visited.has(u));
+      if (hr.length > 0) return { users: hr, stage: "hr", anchor: null };
+    }
+    if (stage !== "owner") {
+      const owners = (await this.roleHolders(c.tx, "owner")).filter((u) => !visited.has(u));
+      if (owners.length > 0) return { users: owners, stage: "owner", anchor: null };
+    }
+    return null;
+  }
+
+  /** Activates the next step, or the next parallel group, or finishes the request. */
+  private async advance(c: Ctx, inst: Inst, initial: boolean): Promise<void> {
+    for (;;) {
+      const steps = await c.tx.query(`SELECT * FROM workflow_step WHERE instance_id = $1 ORDER BY position, step_key`, [inst.id]);
+      if (steps.some((s) => s["status"] === "active")) return; // still waiting on someone
+
+      const next = steps.find((s) => s["status"] === "waiting");
+      if (!next) {
+        const approved = steps.filter((s) => s["status"] === "approved").length;
+        const selfSkipped = steps.filter((s) => s["skip_reason"] === "requester_is_approver").length;
+        if (approved === 0 && selfSkipped > 0) {
+          // Nobody other than the requester could approve. Never let that turn into an approval nobody gave.
+          throw new DomainError(409, "no_eligible_approver", "Nobody other than the requester can approve this request.");
+        }
+        const auto = approved === 0;
+        await this.complete(c, inst, "approved", null, null);
+        if (auto) await this.act(c, inst, { action: "auto_approve", reason: "no_approval_required" });
+        return;
+      }
+
+      const group = next["parallel_group"] ? steps.filter((s) => s["status"] === "waiting" && s["parallel_group"] === next["parallel_group"]) : [next];
+      for (const s of group) {
+        const outcome = await this.activateStep(c, inst, s);
+        if (outcome === "none") {
+          if (initial) throw new DomainError(409, "no_eligible_approver", "Nobody is available to approve this request.");
+          await this.expire(c, inst, s, "no_eligible_approver");
+          return;
+        }
+      }
+    }
+  }
+
+  private async activateStep(c: Ctx, inst: Inst, step: Row): Promise<"active" | "skipped" | "none"> {
+    const rule = step["approver"] as ApproverRule;
+    const { candidates, anchor } = await this.resolve(c, rule, inst.requesterUserId);
+    const eligible = candidates.filter((u) => u !== inst.requesterUserId);
+    const isManager = rule.type === "direct_manager" || rule.type === "n_level_manager" || rule.type === "department_head";
+
+    if (eligible.length > 0) {
+      await this.makeActive(c, inst, step, eligible, "primary", "primary", anchor, null);
+      return "active";
+    }
+    if (!isManager && candidates.length > 0) {
+      // the requester is the only person who could approve this step: skip it (AC-12)
+      await c.tx.query(`UPDATE workflow_step SET status = 'skipped', skip_reason = 'requester_is_approver' WHERE id = $1`, [step["id"]]);
+      await this.act(c, inst, { action: "skip", stepKey: step["step_key"], reason: "requester_is_approver" });
+      return "skipped";
+    }
+    // unresolved, departed, or the requester is their own manager: route up the chain instead of guessing
+    const next = await this.nextAssignees(c, inst, step, anchor, "primary");
+    if (!next) return "none";
+    await this.makeActive(c, inst, step, next.users, "escalation", next.stage, next.anchor, "approver_unresolved");
+    return "active";
+  }
+
+  private async makeActive(
+    c: Ctx, inst: Inst, step: Row, users: string[], source: "primary" | "escalation", stage: Stage, anchor: string | null, escalateReason: string | null,
+  ): Promise<void> {
+    const due = step["sla_hours"] ? new Date(c.now.getTime() + Number(step["sla_hours"]) * HOUR) : null;
+    await c.tx.query(
+      `UPDATE workflow_step SET status = 'active', activated_at = $2, due_at = $3, escalation_stage = $4, escalation_anchor_user = $5 WHERE id = $1`,
+      [step["id"], c.now, due, stage, anchor],
+    );
+    if (inst.status === "pending") await this.setStatus(c, inst, "in_progress");
+    const everyone = await this.assign(c, inst, step["id"], users, source);
+    if (escalateReason) {
+      await this.act(c, inst, { action: "escalate", stepKey: step["step_key"], reason: escalateReason, details: { from: [], to: users } });
+      await this.event(c, inst, "workflow.escalated", { stepKey: step["step_key"], from: [], to: users, reason: escalateReason }, `escalate:${step["id"]}:0`);
+    } else {
+      await this.act(c, inst, { action: "activate", stepKey: step["step_key"], details: { assignees: everyone } });
+    }
+    await this.event(c, inst, "workflow.task_assigned", { stepKey: step["step_key"], assignees: everyone, dueAt: iso(due) });
+  }
+
+  private async escalate(c: Ctx, inst: Inst, step: Row): Promise<"escalated" | "expired"> {
+    const pending = (await c.tx.query(`SELECT assignee_user_id FROM workflow_task WHERE step_id = $1 AND status = 'pending' ORDER BY id`, [step["id"]])).map((t) => t["assignee_user_id"] as string);
+    const next = await this.nextAssignees(c, inst, step, step["escalation_anchor_user"], step["escalation_stage"]);
+    if (!next) {
+      await this.expire(c, inst, step, "sla_exceeded");
+      return "expired";
+    }
+    const level = Number(step["escalation_level"]) + 1;
+    await c.tx.query(`UPDATE workflow_task SET status = 'superseded' WHERE step_id = $1 AND status = 'pending'`, [step["id"]]);
+    await c.tx.query(
+      `UPDATE workflow_step SET escalation_level = $2, escalation_stage = $3, escalation_anchor_user = $4, due_at = $5, reminded_at = NULL WHERE id = $1`,
+      [step["id"], level, next.stage, next.anchor, new Date(c.now.getTime() + Number(step["sla_hours"]) * HOUR)],
+    );
+    const everyone = await this.assign(c, inst, step["id"], next.users, "escalation");
+    await this.act(c, inst, { action: "escalate", stepKey: step["step_key"], reason: "sla_exceeded", details: { from: pending, to: next.users, level } });
+    await this.event(c, inst, "workflow.escalated", { stepKey: step["step_key"], from: pending, to: next.users, reason: "sla_exceeded", level }, `escalate:${step["id"]}:${level}`);
+    await this.event(c, inst, "workflow.task_assigned", { stepKey: step["step_key"], assignees: everyone });
+    return "escalated";
+  }
+
+  private async expire(c: Ctx, inst: Inst, step: Row, reason: string): Promise<void> {
+    await c.tx.query(`UPDATE workflow_step SET status = 'expired' WHERE id = $1`, [step["id"]]);
+    await this.complete(c, inst, "expired", reason, null);
+    await this.act(c, inst, { action: "expire", stepKey: step["step_key"], reason });
+  }
+
+  /** Closes the request: remaining steps are cancelled, open tasks superseded, and the outcome event is queued. */
+  private async complete(c: Ctx, inst: Inst, status: Exclude<InstanceStatus, "pending" | "in_progress">, reason: string | null, decidedBy: string | null): Promise<void> {
+    await c.tx.query(`UPDATE workflow_step SET status = 'cancelled' WHERE instance_id = $1 AND status IN ('waiting','active')`, [inst.id]);
+    await c.tx.query(`UPDATE workflow_task SET status = 'superseded' WHERE instance_id = $1 AND status = 'pending'`, [inst.id]);
+    await c.tx.query(`UPDATE workflow_instance SET status = $2, completed_at = $3, outcome_reason = $4 WHERE id = $1`, [inst.id, status, c.now, reason]);
+    inst.status = status;
+    const [d] = await c.tx.query(`SELECT definition FROM workflow_definition WHERE id = $1`, [inst.definitionId]);
+    const def = d?.["definition"] as WorkflowDefinition | undefined;
+    const extra: Record<string, unknown> = { ...(reason ? { reason } : {}), ...(decidedBy ? { decidedBy } : {}) };
+    if (status === "approved" && def?.on_approve) extra["onApprove"] = def.on_approve;
+    if (status === "rejected" && def?.on_reject) extra["onReject"] = def.on_reject;
+    await this.event(c, inst, `workflow.${status}`, extra, `${status}:${inst.id}`);
+  }
+}

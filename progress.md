@@ -1,0 +1,303 @@
+# Northgate HRIS — Progress Log
+
+## 2026-11-10
+- BRS v1.0 drafted (Fast mode). Assumptions A1 to A9 awaiting owner red-lines.
+- Build has not started. Next step: confirm assumptions, then "Start Block 0".
+
+## 2026-11-10 — Block 0 (confirmation block) — DONE, owner signed off
+- Read CLAUDE.md, BRS v1.0, decisions.md, progress.md, SETUP.md.
+- Directory: not a git repo (no branch). Contains CLAUDE.md, SETUP.md, brs/, decisions.md, progress.md,
+  .gitignore, and empty placeholders (inputs/, outputs/, tests/golden/ph/). inputs/ is empty.
+- Machine: Node v24.16.0, npm 11.13.0, Git 2.54.0, Docker 29.6.1 + Compose v5.1.4 (daemon not responding at
+  check time), corepack 0.35.0. NOT installed: pnpm, Terraform, psql, Azure CLI, AWS CLI, GitHub CLI.
+  git user.name/user.email not configured.
+- Assumptions A1-A9 presented to owner for confirm/change (owner's answer recorded below).
+- No application code written, no infrastructure created, no dependencies installed.
+- Open items: see Block 0 report (missing inputs, conflicts surfaced).
+- Owner confirmed A1 to A9 as defaults (no changes). Logged as D15; pnpm via corepack logged as D16.
+- Still open, not blocking Block 1 start: Terraform install, Docker daemon running, git identity, repo location
+  (OneDrive vs elsewhere), GitHub repo name, Azure subscription, product owner / tech lead names,
+  Azure cost quote (A5), SME timing reading for Block 7 (framework only, fake data).
+- Next: wait for "Start Block 1".
+
+## 2026-11-10 — Block 1 (monorepo, CI, Compose, Terraform skeleton) — DONE, awaiting owner review
+- Built: pnpm monorepo (apps/api NestJS, apps/worker with worker + scheduler entry points, apps/web Vite+React,
+  packages/validation env config, platform/adapters interfaces and factories), ESLint provider-SDK boundary rule
+  with tests, one Dockerfile with ROLE switch, docker-compose.yml, GitHub Actions ci.yml, Terraform azure skeleton, docs/.
+- Tests written first: 25 passing (lint boundary x15, config x3, adapters x4, health x1, plus parametrised cases).
+  `pnpm build`, `pnpm lint`, `pnpm test` all green locally.
+- Done-check: `docker compose up --build` ran api (healthy, /health ok), worker, scheduler, postgres, redis, mailpit.
+  Bad ROLE exits 64. Terraform fmt and validate passed (run via the hashicorp/terraform Docker image, since
+  Terraform is not installed locally).
+- NOT verified: the GitHub Actions workflow has never run (no GitHub repo yet), so "CI passes" is unproven.
+- Deviations: see D17 (TS ~6.0, ESM, scheduler in apps/worker, CI under .github) and D18 (MinIO removed).
+- `pnpm audit`: 1 moderate finding, below the CI threshold (high). Not investigated.
+- Nothing committed. Git repo initialised on branch main, no identity configured.
+- Docker Desktop was started by me for the check.
+
+## 2026-11-10 — D18 resolved: SeaweedFS as local S3 store (not a new block)
+- Pulled chrislusf/seaweedfs (latest = 4.53) successfully, pinned to 4.53. Added to docker-compose.yml with the S3 API
+  on :8333 and fake dev credentials in infra/docker/seaweedfs-s3.json. Container reports healthy.
+- Verified with signed curl requests: create bucket, put, get, list, delete all succeed (200/204); an unsigned
+  request is rejected (403). Test bucket and object were deleted afterwards.
+- Renamed STORAGE_PROVIDER minio -> s3 in compose, .env.example, config validation, tests, adapter type.
+- BRS 16.2 wording updated and D18 rewritten, at owner request.
+- Healthcheck uses 127.0.0.1, because "localhost" resolved to an address the server was not listening on inside the container.
+- Block 2 not started.
+
+## 2026-11-10 — Block 2 (tenant, identity, RBAC, MFA, sessions, RLS, seat metering) — DONE, awaiting owner review
+- Built: platform/db (pool with transaction-local tenant context, migration runner, migration 0001), platform/tenant
+  (tenant service, field cipher with per-tenant keys, seat service), platform/identity (Argon2id, TOTP, JWT tokens,
+  rotating refresh tokens, RBAC engine, users, sessions, auth, provisioning), apps/api (guard, controllers, OpenAPI),
+  local KMS adapter, migrate and bootstrap-platform jobs, compose migrate service, CI Postgres service.
+- Tests written first. Full suite: 105 passed, 1 todo (AC-04), 0 failed. lint and build green.
+  Results: AC-01 (spec-generated, every id endpoint), AC-02 (RLS on every table, role checks), AC-03, AC-05, AC-06,
+  AC-07, AC-08, AC-09 pass; AC-04 deferred. See D20 for what is partial until Block 6.
+- Stack check: docker compose up runs migrate (applies 0001, exits 0), api healthy, worker, scheduler. Unknown-tenant
+  login returns a generic 401; the bootstrap-platform job created a platform tenant through the platform role + KMS.
+  The dev compose database now contains one fake platform tenant (slug northgate-platform, root@northgate.test).
+- NOT verified: GitHub Actions has never run. `pnpm audit` not re-run this block. No load or concurrency testing.
+  No browser/UI work (none in scope).
+- Known gaps, not built: IP or global rate limiting, password-reset flow, invitation resend, email delivery of
+  invite tokens (they are returned in the API response until Block 5), permission-denial audit events, Redis fallback
+  for sessions (sessions are DB-backed already). OpenAPI file not written to docs/openapi (generated in tests).
+- Decisions: D19 to D23. D22 (role matrix) accepted as-is by the owner on 2026-11-10.
+- pnpm prints "Access is denied" writing node_modules workspace state inside OneDrive. Harmless so far, but it is the
+  OneDrive sync issue flagged in Block 0.
+
+## 2026-11-10 — Block 3 (audit log, access log, job scheduler, outbox) — DONE, awaiting owner review
+- Owner accepted the Block 2 role matrix (D22) as-is before this block started.
+- Built: migration 0002 (audit_log with a database-computed hash chain, audit_chain_check, access_log, outbox, role
+  northgate_worker); platform/db `recordAudit` (replaces the interim security_event, whose callers now write the chain);
+  platform/audit (SensitiveReader, AuditChainVerifier); platform/jobs (OutboxService, job definitions, schedule
+  registration); apps/worker runs the jobs and its scheduler entry registers them in BullMQ; compose, .env.example,
+  config and the migrate job know the worker role.
+- Tests written first. Full suite green: 19 files (AC-04 and AC-28 are new; the AC-04 todo is gone), lint and build green.
+  AC-28: an edited row, a deleted middle row, a deleted tail and a wiped month are all flagged; append-only for the app
+  role and the owner; concurrent writers keep one valid chain; one chain per tenant per month; audit and change commit
+  or fail together. AC-04 (mechanism, D28): one access-log row per read with actor, role, fields, reason, ip, request id;
+  refusals audited; values never logged. Outbox: transactional, retry with backoff, dead-letter after 8, lease recovery,
+  no double delivery.
+- Live stack check (docker compose): migrate applied 0002 on the existing dev database; the scheduler registered the
+  jobs; the worker ran them against real Redis and Postgres. An outbox message with no handler was claimed, its error
+  recorded and a retry scheduled. audit.verify: a clean chain passed; after I edited one row as superuser the job failed
+  naming tenant, month and row; after I restored the row it passed again. Test rows were cleaned up. The dev database
+  now also holds a second fake platform tenant (slug smoke-b3, smoke-b3@northgate.test).
+- NOT verified: GitHub Actions has never run (workflow unchanged; tests get the worker role from the migration).
+  `pnpm audit` not re-run. No load test of the per-chain lock. AC-04 is not yet proven on real salary and ID columns
+  (Block 6). Run only through docker compose, not on any cloud deployment.
+- Decisions: D24 to D28. One DEVIATION from the BRS: audit_log is not partitioned by month (D25), accepted by the owner as-is on 2026-11-10.
+- Known gaps, not built: alert channel (alerts are error logs and failed jobs until Block 5), real outbox handlers
+  (Block 5), delivered-message purge (BRS 8.5), external anchor for the chain head, a lint rule forcing sensitive
+  decrypts through SensitiveReader, a guard against sensitive plaintext in audit payloads, permission-denial audit
+  events outside sensitive reads.
+- A transient EBUSY from OneDrive locking node_modules failed one test run; the immediate re-run was green. Same
+  OneDrive concern as Block 0.
+
+## 2026-11-10 — Block 4 (workflow engine) — DONE, awaiting owner review
+- Owner accepted the audit-log partitioning deviation (D25) before this block started.
+- Built: migration 0003 (six workflow tables, append-only history, immutable published definitions); platform/rules (sandboxed
+  decimal expression subset); platform/workflow (definition validation, WorkflowService: submit in the caller's transaction,
+  approve, reject, cancel, delegations, SLA sweep with reminder, escalation, expiry and reassignment, OrgResolver port);
+  api endpoints under /v1/workflows (definitions, tasks, instances, delegations); a new `workflow.sla_sweep` scheduler job
+  every minute; new permission `workflow.manage`.
+- Tests written first. Full suite green: 25 files, 228 tests, lint and build clean. AC-10 (routing, conditional HR step,
+  immutable history, pinned versions, parallel steps), AC-11 (reminder once, escalation up the chain to HR then owner then
+  expiry, delegation by date range, departed approver), AC-12 (requester skipped, never self-approves, refused when nobody
+  else can approve, no accidental auto-approval) and the existing AC-01 spec-driven isolation test now covers every new
+  endpoint that takes an id.
+- Live stack check (docker compose): migrate applied 0003, the scheduler registered four jobs, a request created through
+  the built api code with a 1-hour SLA was forced overdue, and the real worker's minute sweep escalated it from HR Admin to
+  the owner, with history, tasks and outbox events recorded. The dev database now also holds a fake tenant (slug starting
+  smoke-b4-).
+- CONFLICTS with the BRS ordering, surfaced and logged, not silently reconciled: conditions need the Block 7 rules language
+  (D29), manager lookups need the Block 6 org structure (D30). Open policy choices for the owner are in D31.
+- NOT verified: GitHub Actions has never run. `pnpm audit` not re-run. No load test of the SLA sweep (it scans every active
+  tenant each minute). The worker has no real org resolver, so its escalations do not climb a manager chain until Block 6.
+- Known gaps, not built: business-hours SLAs, delegation applied to tasks already assigned, a way to un-publish or roll back a
+  definition (publish a new version instead), a role-matrix sync for tenants created before `workflow.manage` existed,
+  notifications for any of the events (Block 5), consumers of `workflow.approved` and `.rejected` (Block 8).
+- Decisions: D29 to D35. D31 (engine policy defaults) accepted as-is by the owner on 2026-11-10.
+
+
+## 2026-11-10 — Block 5 (notification service and adapters) — DONE, awaiting owner review
+- Owner accepted the workflow engine policy defaults (D31) before this block started.
+- Built: migration 0004 (six notification tables); SMTP `EmailAdapter` (nodemailer, header-injection safe) behind the adapter
+  interface; platform/notifications (event routing, templates with variables, per-tenant branding and wording overrides, in-app
+  centre, preferences, quiet hours in the person's own time zone, daily digest, idempotent delivery); `OutboxService.replayDead`;
+  API under /v1/notifications (centre, read, settings, preferences, branding, templates); worker registers the handlers and a
+  `notification.digest` job every 15 minutes; compose points email at Mailpit.
+- Tests written first. Full suite green: 31 files, 283 tests, lint and build clean. AC-13 (provider down 10 minutes: approval
+  unaffected, in-app notice immediate, email delivered after recovery, not sent twice; stays down: dead-letters after 8 attempts,
+  delivery marked failed, replay works) and AC-14 (quiet hours defer non-urgent email to the end of the window in the person's
+  time zone, urgent bypasses, preferences, daily digest) pass. AC-01 now also covers /v1/notifications/{id}/read.
+- Live stack check (docker compose): migrate applied 0004; a request created through the built api code produced a real email
+  through the real worker and SMTP into Mailpit ("Approval needed"), and after approval a second one. After setting branding the
+  sender name, colour and footer appeared in the real message, and the markup in the display name arrived escaped. The dev
+  database holds another fake tenant (slug starting smoke-b4-).
+- SCOPE REDUCTION to confirm: SMS and web push are not built (D36). Invitation emails are not built, and the invite token is still
+  returned by the API (D41, needs an owner decision).
+- Dependency incident, resolved: `pnpm audit` on my first nodemailer choice (7.x) showed 4 HIGH advisories, which would have
+  failed the CI audit gate. Upgrading to 10.5.0 cleared them, but pnpm had to add that release (published the same day) to its
+  `minimumReleaseAgeExclude` list to install it, so I reverted that exemption and pinned nodemailer to 10.3.1 (12 days old, above
+  the patched version). The lockfile had to be regenerated for that, which moved a few packages by patch versions inside their
+  ranges (NestJS 12.4.1 to 12.4.2, vite 8.3.6 to 8.3.7, rolldown 1.2.16 to 1.2.18). Audit now: 1 moderate, 0 high (the Block 1
+  baseline), exit 0 at the CI threshold. Full suite and the live stack re-run on the new lockfile.
+- NOT verified: GitHub Actions has never run. No real SMTP relay was
+  tried, only Mailpit. Deliverability (SPF, DKIM) is an infrastructure matter and untested. No load test of the digest sweep.
+- Known gaps, not built: retention purge of delivered notifications (BRS 8.5, 90 days), an operator command or endpoint for DLQ
+  replay, a configurable digest hour, deep links in emails (no web UI exists yet), SMTP credentials via the SecretsAdapter.
+- MISTAKE to report: while working I wrote a 12-byte placeholder file outside this project by accident, to `C:\RONGAS~2\x.txt`
+  (this created a folder `C:\RONGAS~2`). A built-in safety check blocked me from deleting it. It contains only the word
+  "placeholder". Please delete the file and the empty folder yourself.
+- Decisions: D36 to D41. D36 (no SMS or push for now) accepted as-is by the owner on 2026-11-11. D41 (invite emails) still awaits an owner decision.
+
+
+## 2026-11-11 — Block 6 (org structure, Core HR, documents, import) — DONE, awaiting owner review
+- Owner accepted dropping SMS and push for now (D36) before this block started.
+- Built: migration 0005 (org tables, employee, employment and compensation as append-only effective-dated history with an overlap guard,
+  documents); platform/hr (org, employees, effective dating, CSV import with dry run, real team, department and company scopes, the real org
+  resolver, the real seat counter, separation and pre-hire sweeps); platform/documents (scan, encrypt, version, signed 5-minute links,
+  expiry alerts); ClamAV scanner and S3 storage adapters; API under /v1/employees, /v1/org and /v1/documents; three more scheduled jobs;
+  role-matrix sync; compose adds ClamAV.
+- Tests written first. Full suite green: 44 files, 432 tests, lint and typecheck clean. AC-15 (500 rows, 10 bad: 490 imported, the report
+  lists each reason and line), AC-16 (back-dated promotion: new row, no overlap, split old row, recompute request queued, history immutable,
+  compensation ciphertext never rewritten) pass. Re-verified on real data as promised in D20: AC-03 (every table scanned: no plaintext SSS,
+  TIN, bank account or salary anywhere, nor in logs), AC-04 (different roles, one access-log row per read, refusals audited), AC-05 (seat limit
+  on real employees, race-safe), AC-09 (a manager asking for another team's data is denied). AC-01 now covers all new id endpoints.
+- Live stack check (docker compose): migrate applied 0005; real ClamAV flagged the EICAR test file and passed a clean one; a document went to
+  real SeaweedFS as ciphertext only (the marker text was not in the stored object) and came back byte for byte through a signed link; a
+  salary and an SSS number were revealed with their reads logged; the three new jobs ran on the real worker (the role sync added 176 missing
+  default grants across the 7 existing dev tenants). The dev database also holds a fake tenant (slug starting smoke-b6-).
+- Dependency check: `pnpm audit` 1 moderate (the Block 1 baseline), 0 high, exit 0 at the CI threshold, no supply-chain policy exemptions.
+  New dependency: @aws-sdk/client-s3, imported only inside platform/adapters.
+- NOT built (D42): XLSX import, custom fields, employee self-service profile changes, rehire, the attendance recompute itself. The two
+  controls D28 asked for are STILL OPEN: a lint or test that rejects decrypting sensitive columns outside SensitiveReader, and a guard on
+  audit payloads.
+- NOT verified: GitHub Actions has never run (the workflow was not changed; CI has no ClamAV or SeaweedFS, and the tests use fakes for both).
+  No load test: import of 500 rows runs in seconds but 5000 rows in one transaction is untested, and list and org-chart reads load up to
+  5000 rows and filter in memory. Ownership of the real KMS key rotation (the blind index depends on the first data key) is untested.
+- Decisions D42 to D49. D43 and D44 accepted as-is by the owner on 2026-11-11. (Earlier wording: open policy choices D43 (later rows not touched by a back-dated change) and D44 (default field rules, the
+  manager's limited view).
+- MISTAKES to report: (1) the stray file from Block 5, `C:\RONGAS~2\x.txt`, is still there; during this block I again tried twice to write
+  to that same path by mistake (a bad path in my own tool call). Both attempts were denied by a safety check and changed nothing. Please delete
+  the file and the empty folder. (2) My first test run had eight failures that were all errors in my tests (a duplicate variable, a seat limit
+  I outgrew, a CSV too small to prove the body limit, one SSS number reused across tests which the new duplicate detection correctly flagged,
+  a wrong token assertion); the product code needed one type fix. I corrected the tests rather than the behaviour.
+
+
+
+## 2026-11-11 — Block 7 (rules engine, expression sandbox, Country Pack framework) — DONE, awaiting owner review
+- Built: migration 0006 (rule_set, rule_version with an immutability trigger, tenant_country_pack, tenant.production_mode; RLS forced);
+  platform/rules (expression language extended with round and lookup, rule body validation, tables, examples runner, RuleService,
+  CountryPackService); permissions rules.read/manage/publish/verify and the platform-only payroll_specialist role; API under /v1/rules and
+  /v1/platform/tenants/{id}/country-pack, /production-mode, /rule-versions/{versionId}/verify.
+- Tests written first. Full suite green: 51 files, 548 tests, lint and typecheck clean. AC-18 (a rule change takes effect on its date, old
+  versions stay reproducible, published versions immutable) and AC-19 (each evaluation records version, formula, inputs, parameters) pass on
+  the engine. AC-01 now covers the new id endpoints.
+- Live check: docker compose rebuilt; migrate applied 0006; forced RLS on all three new tables; the api rejects unauthenticated calls (401).
+  The install, publish and verify walkthrough ran in the integration tests against the real Postgres, NOT as a separate manual run through
+  the containers.
+- Dependency check: `pnpm audit` 1 moderate (the Block 1 baseline), 0 high, exit 0. New direct dependencies for platform/rules: decimal.js, zod.
+- NOT built / partial: the payslip half of AC-18 and AC-19 (no payroll lines exist; re-verify in Blocks 11 and 12); no operator UI; pack
+  updates must be reinstalled per tenant; production mode is a flag payroll must check (Block 11). No statutory rate, bracket or ceiling
+  exists anywhere in code or fixtures; all test data is synthetic. FLAG: Block 11 needs official issuances placed in inputs/ and a payroll
+  specialist before any pack can be verified.
+- Decisions D50 to D54, accepted as-is by the owner on 2026-11-11. Still open: D41 (invite emails, before Block 15), D28 controls (lint rule for
+  SensitiveReader, audit-payload guard), GitHub Actions never run, nothing committed.
+- Environment: Docker Desktop's engine was down at the start of this session and had to be started by hand; nothing in the project was affected.
+- MISTAKES to report: the stray file `C:\RONGAS~2\x.txt` from Block 5 is still there and needs deleting by you, along with the empty folder.
+  In this block my first test run had three failures, all in my own API layer (a response field named differently from the tests, a route
+  parameter name, an extra route the isolation test did not know); I fixed the code, not the tests.
+
+
+## 2026-11-11 — Block 8 (leave) — DONE, awaiting owner review
+- Built: migration 0007 (leave types, policies, requests, an append-only ledger, holidays, rest days; forced RLS; fix for the Block 7
+  `rule_set` trigger defect, D64); platform/leave (requests through the workflow engine, working-day counting, half days, reserved balances,
+  cancellation with reversal, accrual schedules, year-end expiry, carry-over and carry expiry, entitlements from published rules, team
+  calendar); API under /v1/leave; the daily `leave.daily` job in the worker (01:30 Manila); permissions leave.read, leave.request,
+  leave.manage; the outbox now allows several handlers per topic.
+- Tests written first. Full suite green: 54 files, 582 tests, lint and typecheck clean. AC-17 (accrue, use, cancel, expire: the balance
+  equals the ledger sum as of any date, every entry has a reference, accrual and expiry are idempotent, the ledger rejects update and delete
+  from every role including the owner) passes. Also covered: day counting, overlaps, balance and negative limits, documents, who sees what,
+  accrual schedules and eligibility, rule-driven entitlements with the rule version recorded, carry-over with a cap and a carry expiry,
+  the HTTP surface end to end. AC-01 now covers the new id endpoints.
+- Live check: docker compose rebuilt; migrate applied 0007; forced RLS on all six new tables; the api rejects unauthenticated calls (401);
+  the `leave.daily` schedule is registered. NOT run by hand through the containers: a full request, approval and posting; that ran in the
+  integration tests against the real Postgres and the real workflow engine. The append-only trigger was proven by the tests (the live table
+  is empty, so a manual UPDATE there proves nothing).
+- Dependency check: `pnpm audit` 1 moderate (the Block 1 baseline), 0 high. No new third-party dependencies.
+- NOT built (D62): hourly leave and conversion to cash, accrual recompute on a hire-date change, editing or archiving types and policies,
+  leave filed on someone's behalf, leave-specific notices, any screen. No statutory leave entitlement exists anywhere in code or fixtures
+  (D56); statutory leave types arrive with the Country Pack at Block 11 and need tenant policies. Employment's `leave_policy_id` is unused (D60).
+- Decisions D55 to D64, accepted as-is by the owner on 2026-11-11. Still open: D41 (invite emails, before
+  Block 15), D28 controls, GitHub Actions never run, nothing committed. Reminder: Block 11 needs official documents in inputs/ and a payroll
+  specialist; I will flag it again before it starts.
+- MISTAKES to report: the stray file `C:\RONGAS~2\x.txt` from Block 5 is still there and needs deleting by you, along with the empty folder.
+  My first test run of this block had seven failures, all mine: tests that read today's balance for 2030 accruals, a hire date in the
+  future (which makes a pre-hire), a leave dated before its policy began, and an invalid-date check in the service that threw a RangeError
+  instead of a 400 (a real defect, fixed in the code).
+
+
+## 2026-11-11 — Block 9 (time and attendance) — DONE, awaiting owner review
+- Built: migration 0008 (shifts, assignments, a rotating roster, append-only raw punches, computed attendance days with a payroll lock,
+  overtime and correction requests, tenant settings; forced RLS); platform/attendance (pure computation of worked, late, undertime,
+  overtime, night-differential minutes and day type; the web clock; punch import with dedupe and a dry run; overtime and correction
+  requests through the workflow engine, an approved correction adding a new punch; recompute; the daily job); API under /v1/attendance;
+  permissions attendance.read, .punch, .request, .manage; the `attendance.daily` job in the worker (01:45 Manila).
+- Tests written first. Full suite green: 60 files, 659 tests, lint and typecheck clean. AC-20 (a golden punches dataset: 31 hand-worked
+  cases in the pure computation, then a week of punches through the database, a night shift crossing midnight, a roster, approved overtime,
+  recompute is idempotent, a locked day is untouched and the database refuses to change it) and AC-21 (a punch on a regular holiday, a rest
+  day, a holiday that is also a rest day and a special working day is typed from the calendar, and the typing follows later calendar
+  changes) pass. Also covered: punches and imports, who sees what, the correction and overtime workflows, the Block 6 recompute requests
+  being consumed, the HTTP surface. AC-01 now covers the new id endpoints.
+- Live check: docker compose rebuilt; migrate applied 0008; forced RLS on all eight new tables; the api rejects unauthenticated calls
+  (401); the `attendance.daily` schedule is registered. NOT run by hand through the containers: a punch, an approval and a recompute; that
+  ran in the integration tests against the real Postgres and the real workflow engine.
+- Dependency check: `pnpm audit` 1 moderate (the Block 1 baseline), 0 high. No new third-party dependencies.
+- NOT built (D72): geofence and selfie checks, the IP allow-list, device-specific adapters (JSON and CSV import is the fallback and is
+  built), the "incomplete day" notice, any dashboard or screen, and half-day leave shortening a day's expected hours. Payroll must set
+  `locked_at` on the days it uses (D65). No statutory figure is in code or tests; the night window default comes from the BRS and is listed
+  for the payroll specialist (D68). The day is computed by an algorithm, not by a rule version: a conflict with BRS 8.2 noted in D66.
+- Decisions D65 to D73, accepted as-is by the owner on 2026-11-11 (D67 computation choices, D70 HR recompute after
+  changing a schedule) are worth a look. D42's "Block 10" was a numbering slip and is corrected in D71. Still open: D41 (invite emails,
+  before Block 15), D28 controls, GitHub Actions never run, nothing committed. Block 10 is the payroll engine core; Block 11 needs official
+  documents in inputs/ and a payroll specialist, and I will flag it again before Block 10 ends.
+- MISTAKES to report: the stray file `C:\RONGAS~2\x.txt` from Block 5 is still there and needs deleting by you, along with the empty folder.
+  In this block a `$$` in one of my patch scripts was collapsed by JavaScript's string replace and broke the migration; the first test run
+  caught it at once. Lint then caught an unused import in one of my tests before typecheck and the tests could run.
+
+
+## 2026-11-11 — Block 10 (payroll engine core) — DONE, awaiting owner review
+- Built: migration 0009 (pay groups and membership, pay components, runs, per-employee results and lines, adjustments, loans and their
+  schedules; forced RLS; immutability triggers; CHECK constraints for separation of duties); platform/payroll (pure arithmetic: rounding,
+  periods, pay by basis, loan amortization, deferral to keep net pay above zero; the service: run lifecycle, the per-employee pipeline,
+  adjustments, loans); API under /v1/payroll; permissions payroll.read, .prepare, .approve, .manage. Attendance gained three small methods
+  for payroll (bring days up to date, read them, lock them).
+- Tests written first. Full suite green: 65 files, 709 tests, lint and typecheck clean. AC-25 (a locked run: every API attempt refused with
+  run_locked and audited; 15 SQL statements refused for both the application role and the owner; only locked to paid to posted remains;
+  a correction goes into the next run as an adjustment) and AC-26 (a preparer, or whoever computed the run, cannot approve or lock it, even
+  holding both sets of permissions; the database refuses it as well) pass. Also covered: a golden run on synthetic figures for a monthly,
+  a daily and an hourly person (gross, contribution, tax, net to the centavo), the rule version and formula on each line, idempotent and
+  resumable computing, one person's error not stopping the run, adjustments, loans and the negative-net deferral, voiding, two computes
+  at once, salary reads logged, the HTTP surface. AC-01 now covers the new id endpoints (and caught that two endpoints judged the body
+  before looking up the run; fixed).
+- Live check: docker compose rebuilt; migrate applied 0009; forced RLS on all nine tables; the immutability triggers are in place; the api
+  rejects unauthenticated calls (401). NOT run by hand through the containers: a full run from draft to posted; that ran in the integration
+  tests against the real Postgres, real attendance and the real rules engine.
+- Dependency check: `pnpm audit` 1 moderate (the Block 1 baseline), 0 high. No new third-party dependencies.
+- NOT built (D85): parallel run (Block 12), payslips, bank files, journal, remittance and BIR outputs (Block 12), final pay, 13th month,
+  automatic retro adjustments, splitting a period when pay changes inside it, variance review, run notices, company scoping of payroll.
+  No statutory rate, bracket, ceiling or divisor is in code or tests: the engine takes them from published rules, and every test figure is
+  synthetic and labelled as such. The statutory components (contributions, tax, premiums, holiday pay) do not exist until Block 11.
+- Decisions D74 to D85, accepted as-is by the owner on 2026-11-11. D78 (the pay-calculation choices: proration, treating all leave as paid, absence and late
+  rates) and D76 (who may prepare and approve; the owner and HR hold no payroll permission by default) are the ones to look at. D84 closes
+  D65. Still open: D41 (invite emails, before Block 15), D28 controls, GitHub Actions never run, nothing committed.
+- BEFORE BLOCK 11 (as instructed): Block 11 loads statutory data from official documents placed in inputs/, marks every Country Pack rule
+  "unverified", and blocks production use until a payroll specialist verifies it. inputs/ must hold the official issuances (SSS, PhilHealth,
+  Pag-IBIG, BIR withholding, holiday proclamations, DOLE guidance) and a payroll specialist is needed for the golden cases and the
+  verification. I will not start Block 11 without the owner's go-ahead.
+- MISTAKES to report: the stray file `C:\RONGAS~2\x.txt` from Block 5 is still there and needs deleting by you, along with the empty folder.
+  In this block: my expected last loan installment was a guess (1066.18); the code gave 1066.14, I checked it independently in whole cents,
+  and the code was right, so I corrected the test. Three test failures were my test data (a flat synthetic contribution made a person with
+  almost no pay correctly show as a negative-net error). Docker Desktop's engine was down again at the start and had to be started by hand.

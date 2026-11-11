@@ -1,0 +1,25 @@
+{
+  "name": "@northgate/platform-identity",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "migrations"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "^2.2.2",
+    "@northgate/platform-adapters": "workspace:*",
+    "@northgate/platform-db": "workspace:*",
+    "@northgate/platform-tenant": "workspace:*",
+    "@northgate/validation": "workspace:*",
+    "jose": "^6.2.16",
+    "otpauth": "^9.6.0"
+  }
+}

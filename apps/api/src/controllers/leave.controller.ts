@@ -1,0 +1,124 @@
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Req } from "@nestjs/common";
+import type { Services } from "../compose.js";
+import { authOf, SERVICES, type HttpRequest } from "../http.js";
+
+type Obj = Record<string, unknown> | undefined;
+
+/**
+ * Leave. A person files and cancels their own requests; managers and HR see what their grants allow. Objects are looked up
+ * before bodies are judged, so a stranger learns nothing from the answer.
+ */
+@Controller("v1/leave")
+export class LeaveController {
+  constructor(@Inject(SERVICES) private readonly s: Services) {}
+
+  @Post("setup")
+  @HttpCode(200)
+  async setup(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.setupWorkflow(principal.tenantId, principal);
+  }
+
+  @Get("types")
+  async types(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.listTypes(principal.tenantId, principal);
+  }
+
+  @Post("types")
+  @HttpCode(201)
+  async createType(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.createType(principal.tenantId, principal, body);
+  }
+
+  @Get("policies")
+  async policies(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.listPolicies(principal.tenantId, principal);
+  }
+
+  @Post("policies")
+  @HttpCode(201)
+  async createPolicy(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.createPolicy(principal.tenantId, principal, body);
+  }
+
+  @Get("holidays")
+  async holidays(@Query("year") year: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.listHolidays(principal.tenantId, principal, year === undefined ? undefined : Number(year));
+  }
+
+  @Post("holidays")
+  @HttpCode(201)
+  async addHoliday(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.addHoliday(principal.tenantId, principal, body);
+  }
+
+  @Delete("holidays/:id")
+  @HttpCode(204)
+  async removeHoliday(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    await this.s.leave.removeHoliday(principal.tenantId, principal, id);
+  }
+
+  @Put("rest-days")
+  async restDays(@Body() body: Obj, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.setRestDays(principal.tenantId, principal, body?.["restDays"]);
+  }
+
+  @Get("requests")
+  async list(@Query("status") status: string | undefined, @Query("employeeId") employeeId: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.listRequests(principal.tenantId, principal, { status, employeeId });
+  }
+
+  @Post("requests")
+  @HttpCode(201)
+  async request(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.request(principal.tenantId, principal, body);
+  }
+
+  @Get("requests/:id")
+  async get(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.getRequest(principal.tenantId, principal, id);
+  }
+
+  @Post("requests/:id/cancel")
+  @HttpCode(200)
+  async cancel(@Param("id") id: string, @Body() body: Obj, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.cancel(principal.tenantId, principal, id, body?.["reason"] as string | undefined);
+  }
+
+  @Get("employees/:id/balance")
+  async balance(@Param("id") id: string, @Query("asOf") asOf: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.balance(principal.tenantId, principal, id, asOf);
+  }
+
+  @Get("employees/:id/ledger")
+  async ledger(@Param("id") id: string, @Query("leaveTypeId") leaveTypeId: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.ledger(principal.tenantId, principal, id, { leaveTypeId });
+  }
+
+  @Post("employees/:id/adjustments")
+  @HttpCode(201)
+  async adjust(@Param("id") id: string, @Body() body: Obj, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.adjust(principal.tenantId, principal, id, body ?? {});
+  }
+
+  @Get("calendar")
+  async calendar(@Query("from") from: string | undefined, @Query("to") to: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.calendar(principal.tenantId, principal, { from, to });
+  }
+}

@@ -1,0 +1,22 @@
+packages:
+  - "apps/*"
+  - "packages/validation"
+  - "platform/adapters"
+  - "platform/db"
+  - "platform/tenant"
+  - "platform/identity"
+  - "platform/audit"
+  - "platform/jobs"
+  - "platform/rules"
+  - "platform/leave"
+  - "platform/attendance"
+  - "platform/payroll"
+  - "platform/workflow"
+  - "platform/notifications"
+  - "platform/hr"
+  - "platform/documents"
+
+# msgpackr-extract is an optional native speed-up (BullMQ falls back to pure JS). Explicitly not run.
+allowBuilds:
+  msgpackr-extract: false
+  "@scarf/scarf": false  # telemetry postinstall of a swagger dependency, deliberately not run
