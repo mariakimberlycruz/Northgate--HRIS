@@ -216,6 +216,19 @@ interface AllowanceComp {
 /** A problem with one employee's pay: it is recorded against them, and the run goes on. */
 class EmployeeProblem extends Error {}
 
+/** The opening year-to-date import: strict at the top (an unknown field is a 400); each row is checked on its own so every bad row can be named. */
+const openingYtdInput = z
+  .object({
+    source: z.string().trim().min(3).max(200),
+    dryRun: z.boolean().optional(),
+    rows: z
+      .array(z.object({ employeeNo: z.string().trim().min(1).max(50), taxYear: z.number(), throughDate: z.string().max(10), taxableIncome: z.string().max(40), taxWithheld: z.string().max(40) }).strict())
+      .min(1)
+      .max(5000),
+  })
+  .strict();
+const AMOUNT = /^\d{1,14}(\.\d{1,4})?$/;
+
 export interface RunResult {
   computed: number;
   skipped: number;
@@ -756,14 +769,14 @@ export class PayrollService {
           `SELECT i.*, l.description AS loan_description, l.priority, l.installments AS n_total, to_char(i.due_date,'YYYY-MM-DD') AS due_s FROM loan_installment i JOIN loan l ON l.id = i.loan_id WHERE l.employee_id = $1 AND i.run_id = $2 ORDER BY i.due_date, i.seq`,
           [employeeId, runId],
         );
-        const [ytdRow] = await tx.query(
-          `SELECT COALESCE(SUM(CASE WHEN l.taxable THEN l.amount ELSE 0 END) - SUM(CASE WHEN l.pre_tax THEN l.amount ELSE 0 END), 0) AS taxable,
-                  COALESCE(SUM(CASE WHEN l.kind = 'tax' THEN l.amount ELSE 0 END), 0) AS tax
-             FROM payroll_line l JOIN payroll_run r ON r.id = l.run_id
-            WHERE l.employee_id = $1 AND r.status IN ('locked', 'paid', 'posted') AND r.period_end >= date_trunc('year', $2::date) AND r.period_end < $2::date AND r.id <> $3`,
-          [employeeId, run["ps"], runId],
-        );
-        const ytd = { taxable: new Decimal(ytdRow?.["taxable"] ?? 0).toFixed(4), tax: new Decimal(ytdRow?.["tax"] ?? 0).toFixed(4) };
+        let ytd: { taxable: string; tax: string };
+        try {
+          ytd = await this.yearToDate(tx, employeeId, run["ps"], runId);
+        } catch (e) {
+          if (!(e instanceof EmployeeProblem)) throw e;
+          diff(employeeId, "recompute", "computed", e.message);
+          continue;
+        }
         const secret = await this.d.sensitive.read(tx, { principal, reason: `verify payroll run ${runId}` }, { entity: "employee", entityId: employeeId }, [
           { key: "salary", blob: comp["basic_rate_enc"], aad: `employee_compensation.basic_rate_enc.${comp["id"]}` },
         ]);
@@ -827,15 +840,8 @@ export class PayrollService {
         [employeeId, run["pe"]],
       );
 
-      // this person's year to date, from locked, paid or posted runs earlier in the same calendar year (D92)
-      const [ytdRow] = await tx.query(
-        `SELECT COALESCE(SUM(CASE WHEN l.taxable THEN l.amount ELSE 0 END) - SUM(CASE WHEN l.pre_tax THEN l.amount ELSE 0 END), 0) AS taxable,
-                COALESCE(SUM(CASE WHEN l.kind = 'tax' THEN l.amount ELSE 0 END), 0) AS tax
-           FROM payroll_line l JOIN payroll_run r ON r.id = l.run_id
-          WHERE l.employee_id = $1 AND r.status IN ('locked', 'paid', 'posted') AND r.period_end >= date_trunc('year', $2::date) AND r.period_end < $2::date`,
-        [employeeId, run["ps"]],
-      );
-      const ytd = { taxable: new Decimal(ytdRow?.["taxable"] ?? 0).toFixed(4), tax: new Decimal(ytdRow?.["tax"] ?? 0).toFixed(4) };
+      // this person's year to date: opening figures from the previous payroll (if loaded) plus locked, paid or posted runs earlier in the same calendar year (D92, D119)
+      const ytd = await this.yearToDate(tx, employeeId, run["ps"], null);
 
       const hash = sha(JSON.stringify({
         ytd,
@@ -1066,6 +1072,127 @@ export class PayrollService {
   // ---------------------------------------------------------------------------------------------------------------
   // Adjustments
   // ---------------------------------------------------------------------------------------------------------------
+
+  /**
+   * A person's year to date at the start of a period: the opening figures loaded from the previous payroll (if any, for that tax year)
+   * plus the locked, paid or posted runs of this system earlier in the same calendar year. Opening figures that already cover the start
+   * of this period would count the same pay twice, so that is a problem with this person's pay, not something to guess at.
+   */
+  private async yearToDate(tx: Tx, employeeId: string, periodStart: string, excludeRunId: string | null): Promise<{ taxable: string; tax: string }> {
+    const [row] = await tx.query(
+      `SELECT COALESCE(SUM(CASE WHEN l.taxable THEN l.amount ELSE 0 END) - SUM(CASE WHEN l.pre_tax THEN l.amount ELSE 0 END), 0) AS taxable,
+              COALESCE(SUM(CASE WHEN l.kind = 'tax' THEN l.amount ELSE 0 END), 0) AS tax
+         FROM payroll_line l JOIN payroll_run r ON r.id = l.run_id
+        WHERE l.employee_id = $1 AND r.status IN ('locked', 'paid', 'posted') AND r.period_end >= date_trunc('year', $2::date) AND r.period_end < $2::date
+          AND ($3::uuid IS NULL OR r.id <> $3)`,
+      [employeeId, periodStart, excludeRunId],
+    );
+    let taxable = new Decimal(row?.["taxable"] ?? 0);
+    let tax = new Decimal(row?.["tax"] ?? 0);
+    const [open] = await tx.query(
+      `SELECT taxable_income, tax_withheld, to_char(through_date,'YYYY-MM-DD') AS thr FROM payroll_opening_ytd
+        WHERE employee_id = $1 AND tax_year = extract(year FROM $2::date)::int AND deleted_at IS NULL`,
+      [employeeId, periodStart],
+    );
+    if (open) {
+      if (open["thr"] >= periodStart) {
+        throw new EmployeeProblem(`Opening year-to-date figures run to ${open["thr"]}, which is on or after the start of this period (${periodStart}): the same pay would be counted twice. Correct the cut-over date, or the pay period.`);
+      }
+      taxable = taxable.plus(open["taxable_income"]);
+      tax = tax.plus(open["tax_withheld"]);
+    }
+    return { taxable: taxable.toFixed(4), tax: tax.toFixed(4) };
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Opening year-to-date figures from the previous payroll (D119)
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /**
+   * Loads, for each person, the taxable income and the tax already withheld by the previous payroll up to a cut-over date, so annualised
+   * withholding is right from the first run of a company that starts part-way through a year. All or nothing: every bad row is named
+   * and nothing is written. A person's figures can be replaced until they have a locked run in that tax year (the old row stays as
+   * history); after that the database refuses, because that run's result depends on them. Audited without the amounts.
+   */
+  async importOpeningYtd(tenantId: string, principal: Principal, input: unknown): Promise<{ dryRun: boolean; rows: number; created: number; replaced: number }> {
+    this.need(principal, tenantId, "payroll.manage");
+    const v = parseWith(openingYtdInput, input);
+    const dryRun = v.dryRun === true;
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const nos = [...new Set(v.rows.map((r) => r.employeeNo.toLowerCase()))];
+      const emps = await tx.query(`SELECT id, lower(employee_no) AS no FROM employee WHERE deleted_at IS NULL AND lower(employee_no) = ANY($1::text[])`, [nos]);
+      const idOf = new Map<string, string>(emps.map((e) => [e["no"] as string, e["id"] as string]));
+      const ids = [...idOf.values()];
+      const locked = new Set<string>(
+        ids.length === 0
+          ? []
+          : (await tx.query(
+              `SELECT DISTINCT e.employee_id, extract(year FROM r.period_end)::int AS y FROM payroll_run_employee e JOIN payroll_run r ON r.id = e.run_id
+                WHERE e.employee_id = ANY($1::uuid[]) AND r.status IN ('locked', 'paid', 'posted')`,
+              [ids],
+            )).map((r) => `${r["employee_id"]}|${r["y"]}`),
+      );
+      const errors: Array<{ row: number; employeeNo: string; message: string }> = [];
+      const seen = new Set<string>();
+      const plan: Array<{ employeeId: string; taxYear: number; through: string; taxable: string; tax: string }> = [];
+      v.rows.forEach((r, i) => {
+        const bad = (message: string) => void errors.push({ row: i + 1, employeeNo: r.employeeNo, message });
+        const employeeId = idOf.get(r.employeeNo.toLowerCase());
+        if (!employeeId) return bad("No employee has this employee number.");
+        if (!Number.isInteger(r.taxYear) || r.taxYear < 2000 || r.taxYear > 2100) return bad("taxYear must be a whole year between 2000 and 2100.");
+        if (!isDate(r.throughDate)) return bad("throughDate must be a real date like 2025-11-30.");
+        if (Number(r.throughDate.slice(0, 4)) !== r.taxYear) return bad("throughDate must fall in the tax year.");
+        if (!AMOUNT.test(r.taxableIncome) || !AMOUNT.test(r.taxWithheld)) return bad("taxableIncome and taxWithheld must be amounts of 0 or more with at most 4 decimals, written as text like 600000.00.");
+        const key = `${employeeId}|${r.taxYear}`;
+        if (seen.has(key)) return bad("This person and tax year appear more than once in the file.");
+        seen.add(key);
+        if (locked.has(key)) return bad("This person already has a locked payroll run in that tax year, so opening figures can no longer be added or changed (their locked result depends on them).");
+        plan.push({ employeeId, taxYear: r.taxYear, through: r.throughDate, taxable: new Decimal(r.taxableIncome).toFixed(4), tax: new Decimal(r.taxWithheld).toFixed(4) });
+      });
+      if (errors.length > 0) throw fail(422, "opening_ytd_invalid", `${errors.length} row(s) cannot be loaded; nothing was loaded.`, { errors });
+
+      let created = 0;
+      let replaced = 0;
+      for (const p of plan) {
+        const old = await tx.query(`SELECT id FROM payroll_opening_ytd WHERE employee_id = $1 AND tax_year = $2 AND deleted_at IS NULL FOR UPDATE`, [p.employeeId, p.taxYear]);
+        if (old.length > 0) replaced++;
+        else created++;
+        if (dryRun) continue;
+        if (old.length > 0) await tx.query(`UPDATE payroll_opening_ytd SET deleted_at = $2, updated_by = $3 WHERE id = $1`, [old[0]!["id"], this.d.clock.now(), principal.userId]);
+        await tx.query(
+          `INSERT INTO payroll_opening_ytd (id, tenant_id, employee_id, tax_year, through_date, taxable_income, tax_withheld, source, created_by) VALUES ($1,$2,$3,$4,$5::date,$6,$7,$8,$9)`,
+          [newId(), tenantId, p.employeeId, p.taxYear, p.through, p.taxable, p.tax, v.source, principal.userId],
+        );
+        await recordAudit(tx, {
+          tenantId, action: "payroll_opening_ytd.load", entity: "employee", entityId: p.employeeId, actorUserId: principal.userId, reason: v.source,
+          after: { taxYear: p.taxYear, throughDate: p.through, replaced: old.length > 0 }, occurredAt: this.d.clock.now(),
+        });
+      }
+      return { dryRun, rows: plan.length, created, replaced };
+    });
+  }
+
+  async listOpeningYtd(tenantId: string, principal: Principal, o: { taxYear?: unknown; employeeId?: unknown }): Promise<{ items: Array<Record<string, unknown>> }> {
+    this.need(principal, tenantId, "payroll.read");
+    const year = o.taxYear === undefined || o.taxYear === "" ? null : Number(o.taxYear);
+    if (year !== null && !Number.isInteger(year)) throw fail(400, "validation_error", "Invalid request: taxYear must be a whole year.");
+    if (o.employeeId !== undefined && o.employeeId !== "" && !isUuid(o.employeeId)) throw fail(400, "validation_error", "Invalid request: employeeId is not valid.");
+    const rows = await this.d.db.withTenant(tenantId, (tx) =>
+      tx.query(
+        `SELECT o.employee_id, e.employee_no, o.tax_year, to_char(o.through_date,'YYYY-MM-DD') AS thr, o.taxable_income, o.tax_withheld, o.source, o.created_at
+           FROM payroll_opening_ytd o JOIN employee e ON e.id = o.employee_id
+          WHERE o.deleted_at IS NULL AND ($1::int IS NULL OR o.tax_year = $1) AND ($2::uuid IS NULL OR o.employee_id = $2)
+          ORDER BY e.employee_no, o.tax_year`,
+        [year, o.employeeId === undefined || o.employeeId === "" ? null : o.employeeId],
+      ),
+    );
+    return {
+      items: rows.map((r) => ({
+        employeeId: r["employee_id"], employeeNo: r["employee_no"], taxYear: r["tax_year"], throughDate: r["thr"],
+        taxableIncome: new Decimal(r["taxable_income"]).toFixed(4), taxWithheld: new Decimal(r["tax_withheld"]).toFixed(4), source: r["source"], loadedAt: r["created_at"],
+      })),
+    };
+  }
 
   async createAdjustment(tenantId: string, principal: Principal, input: unknown): Promise<AdjustmentView> {
     this.need(principal, tenantId, "payroll.prepare");

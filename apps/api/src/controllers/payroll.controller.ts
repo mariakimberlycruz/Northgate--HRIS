@@ -159,6 +159,20 @@ export class PayrollController {
     return this.s.payroll.listLines(principal.tenantId, principal, id, { employeeId });
   }
 
+  // The previous payroll's year-to-date figures, for a company that starts part-way through a year (D119).
+  @Get("opening-ytd")
+  async openingYtd(@Query("taxYear") taxYear: string | undefined, @Query("employeeId") employeeId: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.listOpeningYtd(principal.tenantId, principal, { taxYear, employeeId });
+  }
+
+  @Post("opening-ytd/import")
+  @HttpCode(200)
+  async importOpeningYtd(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.importOpeningYtd(principal.tenantId, principal, body);
+  }
+
   @Get("adjustments")
   async adjustments(@Query("employeeId") employeeId: string | undefined, @Query("status") status: string | undefined, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
