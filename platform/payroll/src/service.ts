@@ -1194,6 +1194,23 @@ export class PayrollService {
     };
   }
 
+  /**
+   * Which rules the active pay components use, and which of those have a published version that nobody has verified. One call for the
+   * banner that says payroll output is for development use only while any rule in use is unverified.
+   */
+  async rulesStatus(tenantId: string, principal: Principal): Promise<{ inUse: number; unverified: string[] }> {
+    this.need(principal, tenantId, "payroll.read");
+    const rows = await this.d.db.withTenant(tenantId, (tx) =>
+      tx.query(
+        `SELECT s.key, COALESCE(bool_or(v.status = 'published' AND v.verification <> 'verified'), false) AS open
+           FROM pay_component c JOIN rule_set s ON s.key = c.rule_key AND s.deleted_at IS NULL
+           LEFT JOIN rule_version v ON v.rule_set_id = s.id AND v.deleted_at IS NULL
+          WHERE c.active AND c.deleted_at IS NULL AND c.rule_key IS NOT NULL GROUP BY s.key ORDER BY s.key`,
+      ),
+    );
+    return { inUse: rows.length, unverified: rows.filter((r) => r["open"]).map((r) => r["key"] as string) };
+  }
+
   async createAdjustment(tenantId: string, principal: Principal, input: unknown): Promise<AdjustmentView> {
     this.need(principal, tenantId, "payroll.prepare");
     const v = parseWith(adjustmentInput, input);

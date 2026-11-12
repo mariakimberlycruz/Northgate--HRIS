@@ -1,4 +1,9 @@
 import { staffCan, type RouteDef } from "../routes";
+import { AccessLogPage, AuditPage } from "./admin-logs";
+import { DashboardPage, ReportsPage } from "./admin-reports";
+import { PlatformPackPage, RulesPage, RuleSetPage } from "./admin-rules";
+import { AnnouncementsPage, SettingsPage } from "./admin-settings";
+import { UsersPage } from "./admin-users";
 import { AttendancePage, RequestsPage, ShiftsPage } from "./attendance";
 import { WorkflowsPage, WorkflowViewPage } from "./approvals";
 import { BalancesPage, CalendarPage, LeaveSetupPage } from "./leave";
@@ -49,4 +54,19 @@ const payroll: RouteDef[] = [
   { pattern: "/payroll/parallel", label: "Parallel run", section: "payroll", menu: true, gate: pay, render: ({ me }) => <ParallelPage me={me} /> },
 ];
 
-export const STAFF_ROUTES: RouteDef[] = [...people, ...time, ...payroll];
+const platformStaff = (m: { roles: string[] }) => m.roles.some((r) => ["platform_super_admin", "payroll_specialist"].includes(r));
+const auditRoles = (m: { roles: string[] }) => m.roles.some((r) => ["owner", "auditor"].includes(r));
+const admin: RouteDef[] = [
+  { pattern: "/reports", label: "Reports", section: "admin", menu: true, gate: staffCan("report.read"), render: ({ me }) => <ReportsPage me={me} /> },
+  { pattern: "/reports/dashboard", label: "Dashboard", section: "admin", menu: true, gate: staffCan("report.read"), render: () => <DashboardPage /> },
+  { pattern: "/admin/announcements", label: "Announcements", section: "admin", menu: true, gate: staffCan("announcement.manage"), render: () => <AnnouncementsPage /> },
+  { pattern: "/admin/settings", label: "Company settings", section: "admin", menu: true, gate: staffCan("tenant.read"), render: ({ me }) => <SettingsPage me={me} /> },
+  { pattern: "/admin/users", label: "Users and roles", section: "admin", menu: true, gate: staffCan("user.read"), render: ({ me }) => <UsersPage me={me} /> },
+  { pattern: "/admin/rules", label: "Rules and Country Pack", section: "admin", menu: true, gate: staffCan("rules.read"), render: () => <RulesPage /> },
+  { pattern: "/admin/rules/:id", label: "Rule", section: "admin", gate: staffCan("rules.read"), render: ({ me, params }) => <RuleSetPage me={me} id={params["id"]!} /> },
+  { pattern: "/admin/country-pack", label: "Country Pack (platform)", section: "admin", menu: true, gate: platformStaff, render: () => <PlatformPackPage /> },
+  { pattern: "/admin/audit", label: "Audit log", section: "admin", menu: true, gate: auditRoles, render: () => <AuditPage /> },
+  { pattern: "/admin/access", label: "Access log", section: "admin", menu: true, gate: auditRoles, render: () => <AccessLogPage /> },
+];
+
+export const STAFF_ROUTES: RouteDef[] = [...people, ...time, ...payroll, ...admin];

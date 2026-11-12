@@ -31,6 +31,8 @@ export default defineConfig({
     include: ["tests/**/*.test.ts", "tests/**/*.test.tsx", "apps/**/*.test.ts", "apps/**/*.test.tsx", "packages/**/*.test.ts", "platform/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/dist/**"],
     globalSetup: ["./tests/integration/global-setup.ts"],
+    // each test file starts its own API and database pools; many at once exceed Postgres's 100 connections (activation then fails with a 500)
+    maxWorkers: 6,
     testTimeout: 30_000,
     hookTimeout: 60_000,
   },

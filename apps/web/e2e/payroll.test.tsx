@@ -160,7 +160,7 @@ describe("a pay run from start to posted", () => {
 
     await p.click(p.button("Compute"));
     await p.waitFor(() => p.text().includes("11,216.25"), "the computed net pay", 10000);
-    expect(p.text()).toContain("Computed");
+    expect(p.text()).toContain("Status: Computed");
     expect(p.text()).toContain("Nothing needs attention");
     expect(p.text()).toContain("3,150.00");
     await expectAccessible(p, /^Pay run/);
@@ -194,7 +194,7 @@ describe("a pay run from start to posted", () => {
     await p.click(p.button("Mark as reviewed…"));
     await p.type(p.field("Comment"), "Checked against the attendance report");
     await p.click(p.button("Mark as reviewed"));
-    await p.waitFor(() => p.text().includes("Reviewed"), "the reviewed status");
+    await p.waitFor(() => p.text().includes("Status: Reviewed"), "the reviewed status");
     expect(p.text()).toMatch(/someone else must approve/i);
     expect(() => p.button("Approve")).toThrow();
     expect(() => p.button(/^Lock/)).toThrow();
@@ -206,15 +206,15 @@ describe("a pay run from start to posted", () => {
 
   it("the approver approves and locks it; a locked run is read only", async () => {
     p = await open(approver(), `#/payroll/runs/${runId}`);
-    await p.waitFor(() => p.text().includes("Reviewed") && p.text().includes("11,216.25"), "the run page");
+    await p.waitFor(() => p.text().includes("Status: Reviewed") && p.text().includes("11,216.25"), "the run page");
     expect(() => p.button("Compute")).toThrow(); // an approver does not prepare
     await p.click(p.button("Approve"));
-    await p.waitFor(() => p.text().includes("Approved"), "the approved status");
+    await p.waitFor(() => p.text().includes("Status: Approved"), "the approved status");
     await p.click(p.button("Lock run…"));
     expect(p.host.querySelector("[role='dialog']")?.textContent).toMatch(/never changes|cannot be changed/);
     expect(await p.axe()).toEqual([]);
     await p.click(p.button("Lock run"));
-    await p.waitFor(() => p.text().includes("Locked"), "the locked status");
+    await p.waitFor(() => p.text().includes("Status: Locked"), "the locked status");
     expect(p.text()).toContain("This run is locked. Nothing in it can be changed.");
     for (const b of ["Compute", "Mark as reviewed…", "Approve", "Cancel this run…"]) expect(() => p.button(b), b).toThrow();
     expect(() => p.button(/^Leave out/)).toThrow();
@@ -249,14 +249,14 @@ describe("a pay run from start to posted", () => {
 
   it("the approver marks it paid with a reference, and posts it", async () => {
     p = await open(approver(), `#/payroll/runs/${runId}`);
-    await p.waitFor(() => p.text().includes("Locked"), "the run");
+    await p.waitFor(() => p.text().includes("Status: Locked"), "the run");
     await p.click(p.button("Mark as paid…"));
     expect((p.button("Mark as paid") as HTMLButtonElement).disabled, "a reference is required").toBe(true);
     await p.type(p.field("Payment reference"), "BATCH-2025-03-A");
     await p.click(p.button("Mark as paid"));
-    await p.waitFor(() => p.text().includes("Paid") && p.text().includes("BATCH-2025-03-A"), "the paid status");
+    await p.waitFor(() => p.text().includes("Status: Paid") && p.text().includes("BATCH-2025-03-A"), "the paid status");
     await p.click(p.button("Post to accounts"));
-    await p.waitFor(() => p.text().includes("Posted"), "the posted status");
+    await p.waitFor(() => p.text().includes("Status: Posted"), "the posted status");
     expect((await ctx.admin.query(`SELECT status FROM payroll_run WHERE id = $1`, [runId])).rows[0].status).toBe("posted");
   });
 });

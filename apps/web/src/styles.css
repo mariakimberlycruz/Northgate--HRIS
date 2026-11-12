@@ -133,3 +133,8 @@ legend { font-weight: 700; padding: 0 0.3rem; }
 .wrap { overflow-wrap: anywhere; }
 .pager { margin: 0.5rem 0; }
 @media (min-width: 40rem) { .facts { grid-template-columns: repeat(2, 1fr); } }
+td.wrap, .wrap { overflow-wrap: anywhere; }
+.tiles { display: grid; gap: 1rem; grid-template-columns: 1fr; }
+@media (min-width: 40rem) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+.tiles > li { margin: 0; }
+.hint, .field-error, .note, .banner { overflow-wrap: anywhere; }

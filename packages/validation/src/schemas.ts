@@ -43,6 +43,7 @@ export const schemas = {
     displayName: z.string().trim().min(1).max(200),
     roleKeys: z.array(z.string().min(1).max(64)).min(1).max(10),
   }).strict(),
+  patchTenantSettings: z.object({ name: z.string().trim().min(1).max(200).optional(), passwordMinLength: z.number().int().min(8).max(128).optional() }).strict().refine((v) => Object.keys(v).length > 0, "nothing to change"),
   setRoles: z.object({ roleKeys: z.array(z.string().min(1).max(64)).min(1).max(10) }).strict(),
   createTenant: z.object({
     name: z.string().trim().min(1).max(200),

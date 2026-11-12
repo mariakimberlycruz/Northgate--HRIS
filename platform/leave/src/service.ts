@@ -323,6 +323,15 @@ export class LeaveService {
     });
   }
 
+  /** The company's weekly rest days (0 = Sunday), and whether they are still the default (Saturday and Sunday) because none were ever saved. */
+  async getRestDays(tenantId: string, principal: Principal): Promise<{ restDays: number[]; isDefault: boolean }> {
+    // the weekly rest days are company-wide and not sensitive: anyone who may read leave at all (their own, their team, everyone) may know them
+    if (principal.tenantId !== tenantId || !principal.grants.some((g) => g.permission === "leave.read")) throw forbidden();
+    const [row] = await this.d.db.withTenant(tenantId, (tx) => tx.query(`SELECT rest_days FROM leave_setting`));
+    const saved = row?.["rest_days"] as number[] | undefined;
+    return saved ? { restDays: [...saved].sort((a, b) => a - b), isDefault: false } : { restDays: [0, 6], isDefault: true };
+  }
+
   async setRestDays(tenantId: string, principal: Principal, days: unknown): Promise<{ restDays: number[] }> {
     this.manager(principal, tenantId);
     const v = parseWith(z.array(z.number().int().min(0).max(6)).min(0).max(6), days);

@@ -109,7 +109,7 @@ describe("HR: employees", () => {
     expect(p.host.innerHTML).not.toContain("33-1234567-8");
     expect(p.host.querySelector("[aria-label='Hidden']")?.textContent).toMatch(/^\*+$/);
     expect(window.location.href).not.toContain(SSS_DIGITS);
-    expect(p.text()).toContain("Operations");
+    await p.waitFor(() => p.text().includes("Operations"), "the department name");
     await expectAccessible(p, "Ana Reyes");
     // the new employee is in the list
     await p.go("#/people");
@@ -183,7 +183,7 @@ describe("HR: employees", () => {
     await p.click(p.button("Record separation"));
     await p.waitFor(() => !p.host.querySelector("[role='dialog']"), "the dialog to close");
     await p.waitFor(() => p.text().includes("Separation"), "the separation in the history");
-    expect(() => p.button("Record separation…")).toThrow(); // no further changes for a separated employee
+    await p.waitFor(() => { try { p.button("Record separation…"); return false; } catch { return true; } }, "no further changes to be offered"); // none for a separated employee
   });
 
   it("does not offer Compensation, and the address is refused with a message, not a blank page", async () => {

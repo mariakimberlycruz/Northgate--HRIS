@@ -1,5 +1,5 @@
 import { createKms, type EmailAdapter, type KmsAdapter, type KmsOptions, type KmsProvider, type ScanAdapter, type StorageAdapter } from "@northgate/platform-adapters";
-import { AuditChainVerifier, SensitiveReader } from "@northgate/platform-audit";
+import { AuditChainVerifier, AuditViewer, SensitiveReader } from "@northgate/platform-audit";
 import { Db, systemClock, type Clock } from "@northgate/platform-db";
 import { DocumentService } from "@northgate/platform-documents";
 import { AttendanceService } from "@northgate/platform-attendance";
@@ -57,6 +57,7 @@ export interface Services {
   clock: Clock;
   cipher: FieldCipher;
   kms: KmsAdapter;
+  auditViewer: AuditViewer;
   sensitive: SensitiveReader;
   chain: AuditChainVerifier;
   outbox: OutboxService;
@@ -98,7 +99,7 @@ export function buildServices(o: ServicesOptions): Services {
   });
   const kms = createKms(o.kmsProvider ?? "local", { ...(o.kmsOptions ?? {}), localMasterKey: o.kmsMasterKey });
   const cipher = new FieldCipher(kms, new PgDataKeyStore(db));
-  const tenants = new TenantService(db);
+  const tenants = new TenantService(db, clock);
   const tokens = new TokenService(o.jwtSecret, clock, o.accessTtlSeconds);
   const users = new UserService(db, clock);
   const outbox = new OutboxService(db, clock);
@@ -114,6 +115,7 @@ export function buildServices(o: ServicesOptions): Services {
     clock,
     cipher,
     kms,
+    auditViewer: new AuditViewer(db),
     sensitive,
     chain: new AuditChainVerifier(db, clock),
     outbox,

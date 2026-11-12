@@ -6,6 +6,7 @@ import { AuthController } from "./controllers/auth.controller.js";
 import { PlatformTenantsController } from "./controllers/platform.controller.js";
 import { RolesController } from "./controllers/roles.controller.js";
 import { SessionsController } from "./controllers/sessions.controller.js";
+import { AuditController } from "./controllers/audit.controller.js";
 import { TenantController } from "./controllers/tenant.controller.js";
 import { UsersController } from "./controllers/users.controller.js";
 import { WorkflowController } from "./controllers/workflow.controller.js";
@@ -37,6 +38,7 @@ export class AppModule {
         RolesController,
         SessionsController,
         TenantController,
+        AuditController,
         PlatformTenantsController,
         WorkflowController,
         NotificationsController,

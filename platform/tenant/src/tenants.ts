@@ -1,5 +1,5 @@
 import { DomainError, notFound } from "@northgate/validation";
-import { newId, type Db } from "@northgate/platform-db";
+import { newId, recordAudit, type Clock, type Db } from "@northgate/platform-db";
 
 export type TenantStatus = "provisioning" | "active" | "suspended";
 export type TenantKind = "customer" | "platform";
@@ -31,7 +31,10 @@ const toView = (r: Record<string, any>): TenantView => ({
 const COLUMNS = `id, name, slug, kind, status, plan_code, seat_limit, region, password_min_length`;
 
 export class TenantService {
-  constructor(private readonly db: Db) {}
+  constructor(
+    private readonly db: Db,
+    private readonly clock?: Clock,
+  ) {}
 
   /** Pre-authentication lookup through the SECURITY DEFINER function (returns id, status, kind only). */
   async resolveBySlug(slug: string): Promise<{ id: string; status: TenantStatus; kind: TenantKind } | null> {
@@ -71,6 +74,26 @@ export class TenantService {
     );
     if (!rows[0]) throw notFound("Tenant");
     return toView(rows[0]);
+  }
+
+  /**
+   * The settings a company's owner may change: its name and the minimum password length. Seat limit, plan, region and status are the
+   * vendor's. The change and its audit entry commit together; the entry holds the new values (neither is sensitive).
+   */
+  async updateSettings(tenantId: string, actorUserId: string, input: { name?: string | undefined; passwordMinLength?: number | undefined }): Promise<TenantView> {
+    const changes: Record<string, unknown> = {};
+    if (input.name !== undefined) changes["name"] = input.name;
+    if (input.passwordMinLength !== undefined) changes["passwordMinLength"] = input.passwordMinLength;
+    const rows = await this.db.withPlatform(async (tx) => {
+      const r = await tx.query(
+        `UPDATE tenant SET name = COALESCE($2, name), password_min_length = COALESCE($3, password_min_length) WHERE id = $1 AND deleted_at IS NULL RETURNING ${COLUMNS}`,
+        [tenantId, input.name ?? null, input.passwordMinLength ?? null],
+      );
+      if (!r[0]) throw notFound("Tenant");
+      await recordAudit(tx, { tenantId, action: "tenant.settings_changed", entity: "tenant", entityId: tenantId, actorUserId, after: changes, occurredAt: this.clock ? this.clock.now() : new Date() });
+      return r;
+    });
+    return toView(rows[0]!);
   }
 
   /** Frees the slug if provisioning fails half way. */

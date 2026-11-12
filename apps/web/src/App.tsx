@@ -3,6 +3,7 @@ import { logout, onSession, request, resume, type Me } from "./api";
 import { parseHash } from "./kit";
 import { DirectoryPage, HomePage, LeavePage, LoginPage, NotificationsPage, PayslipsPage, TeamPage } from "./pages";
 import { anyone, can, resolve, SECTION_LABEL, staffCan, type RouteDef, type Section } from "./routes";
+import { ActivatePage } from "./staff/admin-users";
 import { ApprovalsInboxPage } from "./staff/approvals";
 import { STAFF_ROUTES } from "./staff/routes";
 import { ErrorNote, Loading, messageOf } from "./ui";
@@ -55,7 +56,7 @@ export function App() {
   }, [current, signedIn]);
 
   if (signedIn === null) return <Loading what="your session" />;
-  if (!signedIn) return <LoginPage />;
+  if (!signedIn) return path === "/activate" ? <ActivatePage company={query.get("company") ?? ""} token={query.get("token") ?? ""} /> : <LoginPage />;
 
   const menu = (section: Section) => (me ? ALL_ROUTES.filter((r) => r.section === section && r.menu && r.gate(me)) : []);
   const staffLinks = STAFF_SECTIONS.map((s) => ({ section: s, first: menu(s)[0] })).filter((x) => x.first);

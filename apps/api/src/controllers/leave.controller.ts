@@ -65,6 +65,12 @@ export class LeaveController {
     await this.s.leave.removeHoliday(principal.tenantId, principal, id);
   }
 
+  @Get("rest-days")
+  async getRestDays(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.getRestDays(principal.tenantId, principal);
+  }
+
   @Put("rest-days")
   async restDays(@Body() body: Obj, @Req() req: HttpRequest) {
     const { principal } = authOf(req);

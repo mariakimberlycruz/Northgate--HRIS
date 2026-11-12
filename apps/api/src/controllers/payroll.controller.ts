@@ -173,6 +173,12 @@ export class PayrollController {
     return this.s.payroll.importOpeningYtd(principal.tenantId, principal, body);
   }
 
+  @Get("rules-status")
+  async rulesStatus(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.rulesStatus(principal.tenantId, principal);
+  }
+
   @Get("adjustments")
   async adjustments(@Query("employeeId") employeeId: string | undefined, @Query("status") status: string | undefined, @Req() req: HttpRequest) {
     const { principal } = authOf(req);

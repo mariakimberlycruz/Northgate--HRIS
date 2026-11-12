@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { request, qs, type Me } from "../api";
 import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
@@ -83,7 +83,11 @@ export function LeaveSetupPage({ me }: { me: Me }) {
   const holidays = useLoad(() => request<{ items: Holiday[] }>("GET", `/v1/leave/holidays${qs({ year })}`), [year]);
   const [dialog, setDialog] = useState<"type" | "policy" | "holiday" | null>(null);
   const [removing, setRemoving] = useState<Holiday | null>(null);
+  const restNow = useLoad(() => request<{ restDays: number[]; isDefault: boolean }>("GET", "/v1/leave/rest-days"), []);
   const [rest, setRest] = useState<number[]>([0, 6]);
+  useEffect(() => {
+    if (restNow.data) setRest(restNow.data.restDays);
+  }, [restNow.data]);
   const restAct = useAction();
   const removeAct = useAction();
 
@@ -217,8 +221,8 @@ export function LeaveSetupPage({ me }: { me: Me }) {
 
       {canManage ? (
         <Card title="Rest days">
-          <p className="muted">The weekly rest days for the whole company. Until they are saved here the default is Saturday and Sunday. The saved setting cannot be read back by this screen yet, so tick every rest day and save.</p>
-          <Form label="Rest days" onSubmit={() => restAct.run(() => request("PUT", "/v1/leave/rest-days", { restDays: rest }), "Rest days saved.")}>
+          <p className="muted">The weekly rest days for the whole company. {restNow.data ? (restNow.data.isDefault ? "None has been saved yet, so the default of Saturday and Sunday applies." : "These are the saved rest days.") : ""}</p>
+          <Form label="Rest days" onSubmit={async () => { const r = await restAct.run(() => request("PUT", "/v1/leave/rest-days", { restDays: rest }), "Rest days saved."); if (r !== undefined) restNow.reload(); }}>
             <fieldset>
               <legend>Rest days of the week</legend>
               {WEEKDAYS.map((d, i) => (

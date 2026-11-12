@@ -61,7 +61,40 @@ Sign-in first: HR, payroll, owner and approver accounts must enrol in two-step v
 | Integration (API keys, webhooks, deliveries) | `GET/POST /v1/integration/clients`, `.../revoke`, `GET/POST/PATCH/DELETE webhooks`, `GET deliveries`, `POST deliveries/:id/redeliver` | `integration.manage` |
 | **Audit log viewer, access log viewer, chain verification status** | **no endpoint** (see below) | `audit` role / `user.read` tenant scope |
 
-## Endpoints that do not exist (asked before adding, per the brief)
+## As built (2026-11-13)
+
+All four sub-blocks are built. The plan above is kept as written; this section says what exists, where, and what was added or left out.
+
+| Area | Screens and routes |
+|---|---|
+| Sign-in (13b-1) | Two-step verification set-up inside sign-in (setup key, first code, recovery codes shown once); account activation page `#/activate?company=…&token=…` (13b-4) |
+| People and organization | `#/people` list, `#/people/new`, `#/people/:id` (personal, `/employment`, `/compensation`, `/documents`), `#/people/import`, `#/org` |
+| Time and leave | `#/leave-admin` (types, policies, holidays, rest days), `#/leave-admin/balances`, `#/calendar`, `#/shifts`, `#/attendance`, `#/attendance/requests`, `#/approvals` (inbox for every request type), `#/workflows`, `#/workflows/:id` |
+| Payroll | `#/payroll` (runs), `#/payroll/runs/:id` (+ `/outputs`, `/variance`, `/people/:eid`), `#/payroll/groups`, `/components`, `/loans`, `/adjustments`, `/opening-ytd`, `/outputs`, `/parallel`; the unverified-rules banner on all of them |
+| Administration | `#/reports`, `#/reports/dashboard`, `#/admin/announcements`, `#/admin/settings`, `#/admin/users`, `#/admin/rules`, `#/admin/rules/:id`, `#/admin/country-pack` (platform staff), `#/admin/audit`, `#/admin/access` |
+
+### Endpoints added at the owner's request (2026-11-13), each with a refusal test
+
+| # | Endpoint | Who | Test |
+|---|---|---|---|
+| M1 | `GET /v1/audit-log` (filters, paging) | owner and auditor (tenant-wide `user.read`) | `admin-endpoints.test.ts` |
+| M2 | `GET /v1/access-log` | owner and auditor | same |
+| M3 | `GET /v1/audit-log/verification` (checks every month's chain now, beside the scheduled check's last answer) | owner and auditor | same, including a tampered entry found and then restored |
+| M4 | `PATCH /v1/tenant` (name, minimum password length) | owner (`tenant.manage`) | same |
+| M5 | `GET /v1/payroll/rules-status` (one call for the banner) | `payroll.read` | same |
+| M6 | `GET /v1/leave/rest-days` | anyone who may read leave | same |
+
+### Still missing, to ask about
+
+| # | Needed by | Missing |
+|---|---|---|
+| M7 | Country Pack (platform) screen | The payroll specialist cannot list companies (no `platform.tenant.manage`) and no endpoint lists a company's rule versions to platform staff, so the screen takes a pasted company id and a pasted rule version id. A `GET /v1/platform/tenants/:id/rules` for platform staff would turn both into pick-lists. |
+
+### Left out of 13b
+
+Screens for integration (API keys, webhooks, deliveries); an invitation e-mail (invitation and reset links are shown to the administrator once, D41); re-enabling a disabled person; editing workflow definitions (the viewer is read only); creating or editing Country Pack rules by hand (a pack is installed as a document); a CSV upload for opening year to date (a pasted CSV is checked first); a company-wide attendance range view (the API takes one date at a time); employee self-service for anything new.
+
+## Endpoints that did not exist when this was planned (as planned, 2026-11-13)
 
 | # | Needed by | Missing |
 |---|---|---|

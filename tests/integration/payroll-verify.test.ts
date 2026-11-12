@@ -60,11 +60,21 @@ describe("verifying a locked run", () => {
   it("finds a stored result that has been changed: which person, which line, what was stored and what it should be", async () => {
     const [line] = (await ctx.admin.query(`SELECT l.id, l.employee_id, l.amount::text AS amount FROM payroll_line l WHERE l.run_id = $1 AND l.component_code = 'WHT' ORDER BY l.seq LIMIT 1`, [runId])).rows;
     const [tot] = (await ctx.admin.query(`SELECT id, net::text AS net FROM payroll_run_employee WHERE run_id = $1 AND employee_id = $2`, [runId, line.employee_id])).rows;
-    // the immutability triggers stop this for every role, the owner included; the test switches them off to simulate damage done below the application
-    await ctx.admin.query(`ALTER TABLE payroll_line DISABLE TRIGGER ALL; ALTER TABLE payroll_run_employee DISABLE TRIGGER ALL`);
+    // the immutability triggers stop this for every role, the owner included; the damage is done the way only a superuser can, with triggers off for
+    // one transaction only (never for the table: other test files are writing payroll rows at the same time)
+    const below = async (statements: Array<[string, unknown[]]>) => {
+      const c = await ctx.admin.connect();
+      try {
+        await c.query("BEGIN");
+        await c.query("SET LOCAL session_replication_role = replica");
+        for (const [sql, args] of statements) await c.query(sql, args);
+        await c.query("COMMIT");
+      } finally {
+        c.release();
+      }
+    };
     try {
-      await ctx.admin.query(`UPDATE payroll_line SET amount = amount + 10 WHERE id = $1`, [line.id]);
-      await ctx.admin.query(`UPDATE payroll_run_employee SET net = net - 10 WHERE id = $1`, [tot.id]);
+      await below([[`UPDATE payroll_line SET amount = amount + 10 WHERE id = $1`, [line.id]], [`UPDATE payroll_run_employee SET net = net - 10 WHERE id = $1`, [tot.id]]]);
       const r = await P().verifyLocked(T(), W.officer, runId);
       expect(r.matched).toBe(2);
       const mine = r.mismatches.filter((m) => m.employeeId === line.employee_id);
@@ -74,9 +84,7 @@ describe("verifying a locked run", () => {
       expect(Number(wht.recomputed.split(" ")[1])).toBeCloseTo(Number(line.amount), 2);
       expect(r.mismatches.filter((m) => m.employeeId !== line.employee_id)).toEqual([]);
     } finally {
-      await ctx.admin.query(`UPDATE payroll_line SET amount = amount - 10 WHERE id = $1`, [line.id]);
-      await ctx.admin.query(`UPDATE payroll_run_employee SET net = net + 10 WHERE id = $1`, [tot.id]);
-      await ctx.admin.query(`ALTER TABLE payroll_line ENABLE TRIGGER ALL; ALTER TABLE payroll_run_employee ENABLE TRIGGER ALL`);
+      await below([[`UPDATE payroll_line SET amount = amount - 10 WHERE id = $1`, [line.id]], [`UPDATE payroll_run_employee SET net = net + 10 WHERE id = $1`, [tot.id]]]);
     }
     expect((await P().verifyLocked(T(), W.officer, runId)).mismatches).toEqual([]);
   });

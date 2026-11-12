@@ -78,19 +78,10 @@ const STATUS_NOTE: Record<string, string> = {
 
 const rulesCache = new Map<string, { at: number; unverified: string[] | null }>();
 
-/** Rule keys of the active pay components that have a published version nobody has verified. null: could not be checked. */
+/** Rule keys of the active pay components that have a published version nobody has verified (one call). null: could not be checked. */
 async function unverifiedRules(): Promise<string[] | null> {
   try {
-    const comps = await request<{ items: Array<{ ruleKey: string | null; active: boolean }> }>("GET", "/v1/payroll/components");
-    const keys = new Set(comps.items.filter((c) => c.active && c.ruleKey).map((c) => c.ruleKey!));
-    if (keys.size === 0) return [];
-    const sets = (await request<{ sets: Array<{ id: string; key: string }> }>("GET", "/v1/rules/sets")).sets.filter((s) => keys.has(s.key));
-    const out: string[] = [];
-    for (const s of sets) {
-      const detail = await request<{ versions: Array<{ status: string; verification: string }> }>("GET", `/v1/rules/sets/${s.id}`);
-      if (detail.versions.some((v) => v.status === "published" && v.verification !== "verified")) out.push(s.key);
-    }
-    return out;
+    return (await request<{ unverified: string[] }>("GET", "/v1/payroll/rules-status")).unverified;
   } catch {
     return null;
   }
