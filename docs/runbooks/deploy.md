@@ -23,7 +23,7 @@ One image (`infra/docker/Dockerfile`), five roles chosen by the `ROLE` variable:
 
 ## Azure reference deployment [not exercised]
 
-Terraform in `infra/terraform/azure` holds only a resource group and tagging today. The BRS section 7.2 lists the intended resources. Nothing has been applied; sizing and prices are to be taken from the provider calculator (A5). **Before any production deployment**: the cloud KMS adapters must exist (security review O2) and a payroll specialist must have verified the Country Pack (production mode is blocked until then).
+Terraform in `infra/terraform/azure` holds only a resource group and tagging today. The BRS section 7.2 lists the intended resources. Nothing has been applied; sizing and prices are to be taken from the provider calculator (A5). **Before any production deployment**: the cloud KMS adapters (built, tested only against mocks) must be tested on a real account (security review O2) and a payroll specialist must have verified the Country Pack (production mode is blocked until then).
 
 ## Do not
 

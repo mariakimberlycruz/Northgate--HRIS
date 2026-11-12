@@ -131,6 +131,18 @@ services:
     image: axllent/mailpit
     ports: ["1025:1025", "8025:8025"]
 
+  # A mock of AWS KMS (real wire protocol, FAKE seeded keys) so the cloud key adapter can be built and tested with no AWS account.
+  # Off by default: docker compose --profile mockcloud up -d local-kms   (see infra/mockcloud/)
+  local-kms:
+    image: nsmithuk/local-kms
+    profiles: ["mockcloud"]
+    environment:
+      KMS_REGION: ap-southeast-1
+      KMS_ACCOUNT_ID: "111122223333"
+    volumes:
+      - ./infra/mockcloud/local-kms-seed.yaml:/init/seed.yaml:ro
+    ports: ["4599:8080"]
+
 volumes:
   pgdata:
   seaweeddata:

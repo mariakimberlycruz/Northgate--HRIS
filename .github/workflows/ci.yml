@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      - name: AWS KMS mock (real wire protocol, fake keys) for the cloud key adapter tests
+        run: docker run -d --name local-kms -p 4599:8080 -e KMS_REGION=ap-southeast-1 -e KMS_ACCOUNT_ID=111122223333 -v "$PWD/infra/mockcloud/local-kms-seed.yaml:/init/seed.yaml:ro" nsmithuk/local-kms
       - run: pnpm build       # also the typecheck for all packages
       - run: pnpm lint        # includes the no-provider-SDK-outside-adapters rule (BRS 7.1)
       - run: pnpm test

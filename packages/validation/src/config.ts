@@ -89,6 +89,13 @@ export function loadConfig(env: Env = process.env): AppConfig {
     if (!cfg.emailFrom) errors.push("EMAIL_FROM is required when EMAIL_PROVIDER=smtp");
   }
 
+  if (cfg.kmsProvider === "aws-kms") {
+    for (const n of ["AWS_KMS_KEY_ID", "AWS_REGION"]) if (!env[n]) errors.push(`${n} is required when KMS_PROVIDER=aws-kms`);
+  }
+  if (cfg.kmsProvider === "azure-key-vault") {
+    for (const n of ["AZURE_KEY_VAULT_URL", "AZURE_KEY_NAME"]) if (!env[n]) errors.push(`${n} is required when KMS_PROVIDER=azure-key-vault`);
+  }
+
   if (cfg.storageProvider === "s3" && !cfg.storageBucket) errors.push("STORAGE_BUCKET is required when STORAGE_PROVIDER=s3");
   if (cfg.scanProvider === "clamav") {
     if (!cfg.clamavHost) errors.push("CLAMAV_HOST is required when SCAN_PROVIDER=clamav");

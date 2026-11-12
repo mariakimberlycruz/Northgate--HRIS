@@ -1,0 +1,20 @@
+# Runs the whole stack with the master key held by the AWS KMS MOCK instead of the local key (no AWS account involved; fake keys).
+#   docker compose --profile mockcloud up -d local-kms
+#   docker compose -f docker-compose.yml -f infra/mockcloud/docker-compose.aws-kms.yml up -d api worker scheduler
+# Move an existing database over first (docs/runbooks/key-rotation.md, section 3), or the services will not be able to read its keys.
+x-aws-kms-mock: &aws-kms-mock
+  KMS_PROVIDER: aws-kms
+  AWS_KMS_KEY_ID: alias/northgate-dev
+  AWS_REGION: ap-southeast-1
+  AWS_KMS_ENDPOINT: http://local-kms:8080
+  AWS_ACCESS_KEY_ID: AKIAFAKEFAKEFAKEFAKE
+  AWS_SECRET_ACCESS_KEY: fake-secret-fake-secret-fake-secret-00
+services:
+  api:
+    environment: *aws-kms-mock
+    depends_on: { local-kms: { condition: service_started } }
+  worker:
+    environment: *aws-kms-mock
+    depends_on: { local-kms: { condition: service_started } }
+  scheduler:
+    environment: *aws-kms-mock

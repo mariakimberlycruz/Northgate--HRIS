@@ -30,6 +30,8 @@ Needs the WAL-archiving override (`infra/backup/docker-compose.pitr.yml`). It ta
 
 Meaning for the RPO: log segments are archived when full and at least every 5 minutes (`archive_timeout=300`), so the most that can be lost on a crash is about 5 minutes plus copy time, inside 15 minutes. This is the Docker Compose fallback's mechanism. In Azure or AWS the managed database's own point-in-time recovery does this, and **that has not been exercised** (no cloud account).
 
+The restore drill was also run with the whole stack's master key held by the AWS KMS mock (`KMS_PROVIDER=aws-kms`): 83 tables, 81,895 rows, 3 locked runs and 1,002 people recomputed and matched, 1,003 objects decrypted (`outputs/dr-drill-2026-11-12T15-34-46-520Z.json`). The drill reads its key settings from the environment.
+
 ## 3. What the drills do NOT prove
 
 - Restoring **object storage** itself (documents, payslips). The object check reads the live store; it proves restored database rows point at objects that exist and decrypt, not that the store can be restored after loss. In the cloud this is versioning plus soft delete on the storage account, set by Terraform that has not been applied.

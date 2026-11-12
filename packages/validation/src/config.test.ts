@@ -25,6 +25,13 @@ describe("loadConfig", () => {
     expect(cfg.redisUrl).toBe("redis://localhost:6379");
   });
 
+  it("a cloud KMS needs its own settings, and the local key is not needed for it", () => {
+    expect(() => loadConfig({ ...valid, KMS_PROVIDER: "aws-kms" })).toThrow(/AWS_KMS_KEY_ID.*AWS_REGION/s);
+    expect(() => loadConfig({ ...valid, KMS_PROVIDER: "aws-kms", AWS_KMS_KEY_ID: "alias/x", AWS_REGION: "ap-southeast-1" })).not.toThrow();
+    expect(() => loadConfig({ ...valid, KMS_PROVIDER: "azure-key-vault" })).toThrow(/AZURE_KEY_VAULT_URL.*AZURE_KEY_NAME/s);
+    expect(() => loadConfig({ ...valid, KMS_PROVIDER: "azure-key-vault", AZURE_KEY_VAULT_URL: "https://v.vault.azure.net", AZURE_KEY_NAME: "k" })).not.toThrow();
+  });
+
   it("lists every missing variable in one error", () => {
     expect(() => loadConfig({})).toThrow(/DATABASE_URL.*REDIS_URL|REDIS_URL.*DATABASE_URL/s);
   });

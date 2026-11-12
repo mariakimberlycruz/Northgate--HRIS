@@ -15,7 +15,7 @@ describe("adapter factories", () => {
 
   it("unimplemented providers fail at construction, not silently", () => {
     expect(() => createStorage("azure")).toThrow(/not implemented/i);
-    expect(() => createKms("aws")).toThrow(/not implemented/i);
+    expect(() => createKms("aws" as never)).toThrow(/not supported/i); // a provider name that does not exist; the real cloud ones are tested in tests/integration/kms-cloud.test.ts
   });
 
   it("local KMS wraps and unwraps a data key and never returns the key in the clear", async () => {

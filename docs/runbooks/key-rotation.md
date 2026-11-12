@@ -4,7 +4,7 @@
 |---|---|---|
 | Per-company **data keys** (encrypt salary, bank, government numbers, documents, secrets) | **Yes** | Section 1 |
 | The JWT **signing secret** | Yes, but it signs everyone out | Section 2 |
-| The **master key** (wraps every data key; the KMS) | **No: not built** | Section 3 |
+| The **master key** (wraps every data key; the KMS) | **Yes, tested against mocks only** | Section 3 |
 | **API keys** and **OAuth clients** (integrations) | Yes | Section 4 |
 | A person's **password / MFA** | Yes | Section 5 |
 | **Webhook signing secrets** | Yes | Section 4 |
@@ -30,9 +30,28 @@ There is one signing secret and no key id, so changing it makes **every** access
 
 ## 3. Master key (KMS)
 
-Not rotatable today. Only the `local` KMS adapter exists (a 32-byte key from `KMS_LOCAL_MASTER_KEY`, **development only**); Azure Key Vault and AWS KMS adapters are not implemented, and there is no tool to re-wrap the data keys under a new master key. **This blocks production** (security review O2). The plan when it is built: the cloud KMS holds the master key and rotates it on a schedule; a re-wrap job re-wraps each company's data keys; wrapped keys carry the master key version.
+The master key wraps every company's data keys. Providers: `local` (a 32-byte key from `KMS_LOCAL_MASTER_KEY`, **development only**), `aws-kms` (`AWS_KMS_KEY_ID`, `AWS_REGION`) and `azure-key-vault` (`AZURE_KEY_VAULT_URL`, `AZURE_KEY_NAME`). **The two cloud adapters have been tested only against mocks** (`outputs/mock-cloud-report.md`); do the checklist there on the first real account before relying on them.
 
-Never change `KMS_LOCAL_MASTER_KEY` on a database that has data: every encrypted value becomes unreadable.
+To move to another master key (local to cloud, one cloud key to another, or a new key because of rotation or suspected exposure):
+
+1. Take a backup (backup-restore.md, section 2).
+2. Dry run. It opens every key with the old master, wraps with the new, opens again and compares, and changes nothing:
+```bash
+FROM_KMS_PROVIDER=local FROM_KMS_LOCAL_MASTER_KEY=<base64> \
+TO_KMS_PROVIDER=aws-kms TO_AWS_KMS_KEY_ID=<key id or alias> TO_AWS_REGION=<region> \
+DATABASE_URL=<app url> DATABASE_PLATFORM_URL=<platform url> \
+node infra/ops/rewrap-master-key.mjs --dry-run
+```
+3. Run it again without `--dry-run`. One company is one transaction with an audit entry (`tenant.master_key_rewrapped`). It can be repeated safely: a key already under the new master is skipped. A key that neither master can open stops the run (investigate; never skip).
+4. **Straight after**, switch the API, worker and scheduler to the new KMS settings and restart them. Until then they still hold the old settings and cannot read the keys.
+5. Check: a sign-in, one employee record read, one payslip download, then the restore drill (`KMS_PROVIDER` and the provider settings in the environment).
+6. Keep the old master key available until the restore drill has passed and every backup taken before the move has aged out, because those backups hold keys wrapped under the old master.
+
+The data keys themselves do not change, so nothing encrypted is re-encrypted and nothing stops. If a **data key** is the thing that was exposed, rotate data keys (section 1) and plan re-encryption, because moving the master does not change what the data key protects.
+
+Never change `KMS_LOCAL_MASTER_KEY` in place on a database that has data: every encrypted value becomes unreadable. Use the move above.
+
+Local mock of AWS (fake keys only): `docker compose --profile mockcloud up -d local-kms`, and `docker compose --profile mockcloud -f docker-compose.yml -f infra/mockcloud/docker-compose.aws-kms.yml up -d api worker scheduler` to run the stack on it.
 
 ## 4. Integration credentials
 

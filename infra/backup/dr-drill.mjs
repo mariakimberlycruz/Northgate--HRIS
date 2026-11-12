@@ -104,7 +104,9 @@ try {
   const { createStorage } = await dist("platform/adapters/dist/index.js");
   const { DEFAULT_ROLE_DEFINITIONS } = await dist("platform/identity/dist/index.js");
   const storage = createStorage("s3", { endpoint: process.env.STORAGE_ENDPOINT ?? "http://localhost:8333", bucket: "northgate-documents", region: "us-east-1", accessKeyId: "northgate_dev", secretAccessKey: "northgate_dev_secret" });
-  const s = buildServices({ appUrl: APP(TARGET), platformUrl: PLATFORM(TARGET), jwtSecret: "drill-signing-secret-not-used-0123456789abcdef", kmsMasterKey: Buffer.from(KMS_KEY, "base64"), storage });
+  const { kmsOptionsFromEnv } = await dist("platform/adapters/dist/index.js");
+  const kmsProvider = process.env.KMS_PROVIDER ?? "local"; // the restored copy is read with whatever master key holds its data keys
+  const s = buildServices({ appUrl: APP(TARGET), platformUrl: PLATFORM(TARGET), jwtSecret: "drill-signing-secret-not-used-0123456789abcdef", kmsMasterKey: Buffer.from(KMS_KEY, "base64"), kmsProvider, kmsOptions: kmsOptionsFromEnv(kmsProvider, process.env), storage });
   try {
     recompute = await step("recompute every locked payroll run in the restored copy and compare with the stored result", async () => {
       const tenants = await s.db.withPlatform((tx) => tx.query(`SELECT id FROM tenant WHERE kind = 'customer' AND deleted_at IS NULL ORDER BY id`));

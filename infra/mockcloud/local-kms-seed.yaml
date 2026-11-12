@@ -1,0 +1,18 @@
+# Seed for the AWS KMS mock (nsmithuk/local-kms). FAKE keys for development and tests only: the key material below is made up and public.
+# Two keys, so a test can prove that one key cannot open what the other wrapped. Nothing here is, or may ever become, a real key.
+Keys:
+  Symmetric:
+    Aes:
+      - Metadata:
+          KeyId: bc436485-5092-42b8-92a3-0aa8b93536dc
+        BackingKeys:
+          - 5cdaed706f5c4e9d8a0b3c7e1f2a4b6d8e0f1a3c5e7b9d2f4a6c8e0b1d3f5a79
+      - Metadata:
+          KeyId: 7c2a9e44-31b8-4f0e-a6d5-9b1e8c3f2d70
+        BackingKeys:
+          - a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90
+Aliases:
+  - AliasName: alias/northgate-dev
+    TargetKeyId: bc436485-5092-42b8-92a3-0aa8b93536dc
+  - AliasName: alias/northgate-dev-other
+    TargetKeyId: 7c2a9e44-31b8-4f0e-a6d5-9b1e8c3f2d70

@@ -1,6 +1,6 @@
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
-import { createEmail, createKms, createSecrets, createStorage } from "@northgate/platform-adapters";
+import { createEmail, createKms, createSecrets, createStorage, kmsOptionsFromEnv } from "@northgate/platform-adapters";
 import { AuditChainVerifier, SensitiveReader } from "@northgate/platform-audit";
 import { Db, systemClock } from "@northgate/platform-db";
 import { IntegrationService } from "@northgate/platform-integration";
@@ -24,7 +24,7 @@ const db = new Db({ appUrl: cfg.databaseUrl, workerUrl: cfg.databaseWorkerUrl })
 // From Block 13 the worker holds the encryption key and object storage: scheduled reports are stored encrypted, and a webhook's signing
 // secret is kept encrypted. Block 14's security review should weigh this against the earlier "worker holds no key material" posture (D100).
 const secrets = createSecrets(cfg.secretsProvider);
-const cipher = new FieldCipher(createKms(cfg.kmsProvider, { localMasterKey: Buffer.from(await secrets.get("KMS_LOCAL_MASTER_KEY"), "base64") }), new PgDataKeyStore(db));
+const cipher = new FieldCipher(createKms(cfg.kmsProvider, kmsOptionsFromEnv(cfg.kmsProvider, process.env, cfg.kmsProvider === "local" ? await secrets.get("KMS_LOCAL_MASTER_KEY") : undefined)), new PgDataKeyStore(db));
 const storage =
   cfg.storageProvider === "s3"
     ? createStorage("s3", {

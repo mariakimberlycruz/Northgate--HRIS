@@ -1,4 +1,4 @@
-import { createKms, type EmailAdapter, type KmsAdapter, type KmsProvider, type ScanAdapter, type StorageAdapter } from "@northgate/platform-adapters";
+import { createKms, type EmailAdapter, type KmsAdapter, type KmsOptions, type KmsProvider, type ScanAdapter, type StorageAdapter } from "@northgate/platform-adapters";
 import { AuditChainVerifier, SensitiveReader } from "@northgate/platform-audit";
 import { Db, systemClock, type Clock } from "@northgate/platform-db";
 import { DocumentService } from "@northgate/platform-documents";
@@ -34,6 +34,8 @@ export interface ServicesOptions {
   jwtSecret: string;
   kmsMasterKey: Uint8Array;
   kmsProvider?: KmsProvider;
+  /** Settings for the cloud KMS providers (key id, region, vault address). The local provider uses kmsMasterKey. */
+  kmsOptions?: KmsOptions;
   clock?: Clock;
   seatCounter?: ActiveSeatCounter;
   /** Reporting lines. Defaults to the real organisation (employment records). */
@@ -94,7 +96,7 @@ export function buildServices(o: ServicesOptions): Services {
     ...(o.platformUrl ? { platformUrl: o.platformUrl } : {}),
     ...(o.workerUrl ? { workerUrl: o.workerUrl } : {}),
   });
-  const kms = createKms(o.kmsProvider ?? "local", { localMasterKey: o.kmsMasterKey });
+  const kms = createKms(o.kmsProvider ?? "local", { ...(o.kmsOptions ?? {}), localMasterKey: o.kmsMasterKey });
   const cipher = new FieldCipher(kms, new PgDataKeyStore(db));
   const tenants = new TenantService(db);
   const tokens = new TokenService(o.jwtSecret, clock, o.accessTtlSeconds);
