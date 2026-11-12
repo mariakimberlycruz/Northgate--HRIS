@@ -110,6 +110,26 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   return (await res.json()) as T;
 }
 
+/** A query string from the parameters that have a value. */
+export const qs = (p: Record<string, string | number | boolean | null | undefined>): string => {
+  const u = new URLSearchParams();
+  for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== null && v !== "") u.set(k, String(v));
+  const t = u.toString();
+  return t ? `?${t}` : "";
+};
+
+/** Saves text that the screen built (an error report) as a file. */
+export function saveText(filename: string, text: string, type = "text/csv"): void {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 /** Fetches a file (a payslip) with the session and hands it to the browser to save. */
 export async function download(path: string, filename: string): Promise<void> {
   let res = await raw("GET", path, undefined, access);
@@ -129,11 +149,38 @@ export async function login(input: { tenantSlug: string; email: string; password
   const res = await raw("POST", "/v1/auth/login", { ...input, ...(input.totpCode ? { totpCode: input.totpCode } : {}) });
   if (!res.ok) return fail(res);
   const t = (await res.json()) as Tokens;
-  if (t.scope === "mfa_enrollment") return { needsEnrollment: true };
+  if (t.scope === "mfa_enrollment") {
+    // a short-lived token that may only enrol two-step verification; held in memory, and the person is not "signed in" until they finish
+    access = t.accessToken;
+    return { needsEnrollment: true };
+  }
   access = t.accessToken;
   if (t.refreshToken) store.set(t.refreshToken);
   announce(true);
   return { needsEnrollment: false };
+}
+
+/** Staff accounts must enrol in two-step verification before they can use the system. Step 1: get a key for the authenticator app. */
+export async function beginEnrollment(): Promise<{ secret: string; otpauthUri: string }> {
+  return request<{ secret: string; otpauthUri: string }>("POST", "/v1/auth/mfa/enroll");
+}
+
+let pendingSession: Tokens | null = null;
+/** Step 2: prove the app works with a first code. The recovery codes come back once; the session starts when the person has seen them. */
+export async function confirmEnrollment(code: string): Promise<string[]> {
+  const res = await raw("POST", "/v1/auth/mfa/verify", { code: code.trim() }, access);
+  if (!res.ok) return fail(res);
+  const t = (await res.json()) as Tokens & { recoveryCodes?: string[] };
+  pendingSession = t;
+  return t.recoveryCodes ?? [];
+}
+/** Step 3: the person has saved their recovery codes. */
+export function startSession(): void {
+  if (!pendingSession) return;
+  access = pendingSession.accessToken;
+  if (pendingSession.refreshToken) store.set(pendingSession.refreshToken);
+  pendingSession = null;
+  announce(true);
 }
 
 export async function logout(): Promise<void> {
@@ -143,6 +190,7 @@ export async function logout(): Promise<void> {
     /* signing out must never fail */
   }
   access = null;
+  pendingSession = null;
   store.set(null);
   announce(false);
 }

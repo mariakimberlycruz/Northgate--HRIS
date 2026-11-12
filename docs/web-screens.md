@@ -1,0 +1,82 @@
+# Web app screens: HR, payroll and administrator staff (Block 13b)
+
+Plan written 2026-11-13, before the screens, from the existing web app (`apps/web`: hash routes, no router library, `ui.tsx` building blocks, mobile first), the API controllers and the role grants in `platform/identity/src/rbac.ts`. Block 13 built the employee and manager screens; these are the staff screens on the same API. **No statutory rule and no payroll logic changes.**
+
+How the gate works for every screen: the menu and buttons are hidden unless `GET /v1/me` lists the permission, but that is only convenience. Every action is enforced by the API (the service looks the object up, then checks the caller's grant and scope). Each sub-block adds a test that a user without the permission is refused by the API, not only hidden by the screen.
+
+Sign-in first: HR, payroll, owner and approver accounts must enrol in two-step verification, and the Block 13 sign-in only says "ask your administrator". **13b-1 adds the enrolment step** (`POST /v1/auth/mfa/enroll`, `POST /v1/auth/mfa/verify`, recovery codes shown once), otherwise none of these staff could sign in to the screens.
+
+## 13b-1 People and organization
+
+| Screen (route) | Endpoints | Gate |
+|---|---|---|
+| Employee list `/people` (search, status filter, department filter on the page, pagination) | `GET /v1/employees?q&status&limit&offset` | `employee.read` |
+| Employee profile `/people/:id` (tabs: personal, employment history, compensation history, documents) | `GET /v1/employees/:id`, `GET :id/employment`, `GET :id/compensation`, `GET /v1/employees/:id/documents` | `employee.read` (scope decides who); compensation tab `compensation.manage` |
+| Create and edit with effective dates | `POST /v1/employees`, `PATCH /v1/employees/:id`, `POST :id/events` (transfer, promotion, status), `POST :id/compensation` | `employee.manage`; compensation `compensation.manage` |
+| Separation | `POST /v1/employees/:id/events` (type separation, with date and reason) | `employee.manage` |
+| Reveal government IDs, bank, salary (reason prompt, masked by default) | `POST /v1/employees/:id/reveal` (logged by the sensitive reader; field rules decide) | field rule per role; the API refuses without a reason |
+| Organization `/org` (companies, branches, departments, cost centres, job grades, positions, org chart) | `GET /v1/org/chart`, `GET/POST /v1/org/{companies,branches,departments,cost-centers,job-grades,positions}`, `PATCH departments/:id`, `PATCH positions/:id` | `org.read` to view, `org.manage` to change |
+| CSV import `/people/import` (dry run, error report download) | `POST /v1/employees/import` `{csv, dryRun}` | `employee.manage` |
+| Documents (upload, new version, download) | `GET/POST /v1/employees/:id/documents`, `GET /v1/documents/:id`, `POST /v1/documents/:id/versions`, `POST /v1/documents/:id/download-link`, `GET /v1/documents/download` | `employee.manage` to upload, `employee.read` to view |
+
+## 13b-2 Leave, attendance and approvals
+
+| Screen | Endpoints | Gate |
+|---|---|---|
+| Leave types and policies `/leave-admin` | `GET/POST /v1/leave/types`, `GET/POST /v1/leave/policies`, `POST /v1/leave/setup`, `GET/POST/DELETE /v1/leave/holidays`, `PUT /v1/leave/rest-days` | `leave.manage` (view `leave.read`) |
+| Balances and ledger `/leave-admin/balances` | `GET /v1/leave/employees/:id/balance`, `GET :id/ledger` | `leave.read` |
+| Adjustment with required reason | `POST /v1/leave/employees/:id/adjustments` | `leave.manage` |
+| Team and company calendar | `GET /v1/leave/calendar` | `leave.read` |
+| Shifts and schedules `/attendance` | `GET/POST /v1/attendance/shifts`, `GET/POST employees/:id/assignments`, `PUT employees/:id/roster`, `GET/PUT settings`, `POST setup` | `attendance.manage` (view `attendance.read`) |
+| Attendance day view with flags | `GET /v1/attendance/days`, `GET employees/:id/days`, `POST employees/:id/recompute` | `attendance.read`; recompute `attendance.manage` |
+| Corrections and overtime | `GET /v1/attendance/corrections`, `GET /v1/attendance/overtime`, cancel calls; approval is a workflow task | `attendance.read`; approving through the inbox |
+| Approvals inbox (all workflow types) `/approvals` | `GET /v1/workflows/tasks`, `GET /v1/workflows/instances/:id`, `POST instances/:id/approve`, `POST instances/:id/reject`, `POST instances/:id/cancel`, delegations | any signed-in person with a task; the engine refuses self-approval |
+| Workflow definition viewer `/workflows` | `GET /v1/workflows/definitions`, `GET definitions/:id` (read only) | `workflow.manage` |
+
+## 13b-3 Payroll
+
+| Screen | Endpoints | Gate |
+|---|---|---|
+| Pay groups and members | `GET/POST /v1/payroll/groups`, `GET/POST groups/:id/members` | `payroll.read`; change `payroll.manage` |
+| Components | `GET/POST /v1/payroll/components`, `PATCH components/:id` | `payroll.read`; change `payroll.manage` |
+| Loans | `GET/POST /v1/payroll/loans`, `GET loans/:id`, `POST loans/:id/cancel` | `payroll.read`; change `payroll.prepare` |
+| Adjustments | `GET/POST /v1/payroll/adjustments`, `POST adjustments/:id/cancel` | `payroll.prepare` |
+| Opening year-to-date import | `GET/POST /v1/payroll/opening-ytd[/import]` | `payroll.read`; import `payroll.manage` |
+| Runs list and start | `GET/POST /v1/payroll/runs` | `payroll.read`; start `payroll.prepare` |
+| Run screen: compute, exception queue, exclude/include, per-employee breakdown (rule version and formula on every line), variance, review, approve, lock, mark paid, post, void, verify | `GET runs/:id`, `POST runs/:id/{compute,review,approve,lock,pay,post,void,exclude,include,verify}`, `GET runs/:id/employees`, `GET runs/:id/lines`, `GET /v1/payroll/runs/:id/variance` | prepare steps `payroll.prepare`; approve and lock `payroll.approve`. Separation of duties is enforced by the API; the screen shows who prepared and hides what the viewer may not do. Locked runs read-only |
+| Outputs: payslip release, register, bank file, journal, remittance and BIR data, downloads | `POST runs/:id/{payslips,register,bank-file,journal}`, `GET runs/:id/outputs`, `GET /v1/payroll/outputs/:id/download`, `POST /v1/payroll/{remittance,bir-data}`, templates and mappings | `payroll.read` / `payroll.manage` per call |
+| Parallel run | `GET/POST /v1/payroll/parallel-imports`, `POST parallel-imports/:id/compare`, `GET groups/:id/convergence` | `payroll.read` / `payroll.manage` |
+| **Permanent banner**: Country Pack rules unverified, output development-only | `GET /v1/payroll/components` (rule keys in use), `GET /v1/rules/sets`, `GET /v1/rules/sets/:id` (verification per version) | `rules.read` |
+
+## 13b-4 Administration and reporting
+
+| Screen | Endpoints | Gate |
+|---|---|---|
+| Users, invitations, roles, seat usage | `GET /v1/users`, `POST /v1/users` (invite), `PUT users/:id/roles`, `GET /v1/roles`, `GET /v1/tenant/seats` | `user.read`; `user.manage` |
+| Disable, end sessions, reset two-factor, reset password | `POST /v1/users/:id/{disable,revoke-sessions,reset-mfa,reset-password}` | `user.manage`; owner only for privileged targets; never yourself (API) |
+| Country Pack: installed packs, rule versions, publish, verify | `GET /v1/rules/sets[/:id]`, `GET versions/:id`, `POST versions/:id/publish`, `POST versions/:id/verify`; platform admins: `POST /v1/platform/tenants/:id/country-pack`, `.../publish`, `PATCH .../production-mode`, `POST .../rule-versions/:versionId/verify` | `rules.read`; `rules.publish`; `rules.verify` (platform specialist); install and publish need two different platform administrators (API) |
+| Reports and dashboards, saved and scheduled reports, exports | `GET /v1/reports`, `POST reports/:id/run`, `POST reports/:id/export`, saved, schedules, exports, `GET /v1/dashboard` | `report.read`; `report.manage` |
+| Announcements | `GET /v1/announcements/manage`, `POST`, `PATCH`, `DELETE` | `announcement.manage` |
+| Company settings, templates, notification settings | `GET /v1/tenant`, `GET/PUT /v1/notifications/{settings,branding,templates}`, `GET/PUT /v1/attendance/settings` | `tenant.read`; `tenant.manage` |
+| Integration (API keys, webhooks, deliveries) | `GET/POST /v1/integration/clients`, `.../revoke`, `GET/POST/PATCH/DELETE webhooks`, `GET deliveries`, `POST deliveries/:id/redeliver` | `integration.manage` |
+| **Audit log viewer, access log viewer, chain verification status** | **no endpoint** (see below) | `audit` role / `user.read` tenant scope |
+
+## Endpoints that do not exist (asked before adding, per the brief)
+
+| # | Needed by | Missing |
+|---|---|---|
+| M1 | Audit log viewer | `GET /v1/audit-log` with filters (action, entity, actor, date range) and paging |
+| M2 | Access log viewer | `GET /v1/access-log` with filters (actor, entity, date range) and paging |
+| M3 | Chain-verification status | `GET /v1/audit-log/verification` (the `AuditChainVerifier` service exists, no route exposes it) |
+| M4 | Company settings | `PATCH /v1/tenant` for the settings an owner may change (for example the minimum password length); only platform status changes exist today |
+| M5 | Payroll banner (optional) | the banner is built from existing calls (components, rule sets, rule versions) at a cost of about ten requests; a single `GET /v1/payroll/rules-status` would be simpler |
+
+13b-1 to 13b-3 need none of these. They are asked about when 13b-4 starts.
+
+## Not planned as screens
+
+Platform administration of other companies (create, suspend: `POST/GET/PATCH /v1/platform/tenants`), the load and operations scripts, and anything that changes a statutory rule or payroll logic.
+
+## Conventions kept
+
+Hash routes with a route table, one `<main>` region, headings that take focus on navigation, `Field` for every input, `DataTable` for tables, polite status and alert regions, 44 px controls, focus always visible, no libraries added. Amounts are shown from the API's exact decimal strings and never converted to floating point. Secrets: government IDs, bank numbers and salary are never put in an address, browser storage, a log line or an error message; revealed values live only in component state and are cleared on navigation and after 60 seconds.

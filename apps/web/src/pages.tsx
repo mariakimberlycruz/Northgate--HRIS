@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ApiError, download, login, request, type Announcement, type BalanceLine, type DirectoryItem, type LeaveRequest, type Me, type Notice, type Payslip, type Task } from "./api";
+import { Enrollment } from "./staff/enroll";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, messageOf, PageHeading, Status, todayIso, useLoad } from "./ui";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -20,6 +21,7 @@ export function LoginPage() {
   const [needCode, setNeedCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [enrolling, setEnrolling] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -32,7 +34,7 @@ export function LoginPage() {
       } catch {
         /* optional */
       }
-      if (r.needsEnrollment) setError("Your account needs two-step verification before you can sign in here. Please ask your administrator to set it up.");
+      if (r.needsEnrollment) setEnrolling(true);
     } catch (err) {
       if (err instanceof ApiError && err.code === "mfa_required") {
         setNeedCode(true);
@@ -43,6 +45,7 @@ export function LoginPage() {
     }
   }
 
+  if (enrolling) return <Enrollment />;
   return (
     <main id="main" className="login">
       <PageHeading>Sign in to Northgate HRIS</PageHeading>

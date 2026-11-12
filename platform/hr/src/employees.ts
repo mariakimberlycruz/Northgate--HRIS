@@ -129,6 +129,8 @@ export class EmployeeService {
 
   /** Runs in the caller's transaction, so an import can wrap many hires in savepoints. */
   async createIn(tx: Tx, tenantId: string, principal: Principal, input: unknown, shared: { scope?: HrScope } = {}): Promise<Record<string, any>> {
+    // someone with no grant to manage employees at all is refused before their input is looked at, so a refusal never doubles as a validator
+    if (!principal.grants.some((g) => g.permission === "employee.manage")) throw forbidden();
     const today = this.today();
     const v = validateEmployee(input, today);
     const scope = shared.scope ?? (await loadScope(tx, principal, today));

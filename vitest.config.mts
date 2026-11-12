@@ -28,7 +28,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["tests/**/*.test.ts", "apps/**/*.test.ts", "apps/**/*.test.tsx", "packages/**/*.test.ts", "platform/**/*.test.ts"],
+    include: ["tests/**/*.test.ts", "tests/**/*.test.tsx", "apps/**/*.test.ts", "apps/**/*.test.tsx", "packages/**/*.test.ts", "platform/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/dist/**"],
     globalSetup: ["./tests/integration/global-setup.ts"],
     testTimeout: 30_000,

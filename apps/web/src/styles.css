@@ -105,3 +105,31 @@ td .badge { margin-left: 0; }
 @media (forced-colors: active) {
   .nav a[aria-current="page"] { outline: 2px solid; }
 }
+
+/* Staff screens (Block 13b) */
+.subnav-bar { background: #fff; }
+.row.between { justify-content: space-between; align-items: flex-end; }
+.row.top { align-items: flex-start; }
+.filters { display: flex; flex-wrap: wrap; gap: 0.75rem; flex: 1 1 20rem; }
+.subnav ul { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.5rem 0; padding: 0; list-style: none; }
+.subnav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.9rem; border-radius: var(--radius); border: 2px solid var(--brand); color: var(--brand); text-decoration: none; font-weight: 600; }
+.subnav a[aria-current="page"] { background: var(--brand); color: var(--brand-ink); }
+.backdrop { position: fixed; inset: 0; background: rgba(17, 24, 39, 0.6); display: flex; align-items: flex-start; justify-content: center; padding: 1rem; overflow-y: auto; z-index: 20; }
+.dialog { background: #fff; border-radius: var(--radius); padding: 1rem 1.25rem; width: min(36rem, 100%); margin-top: 2rem; border: 2px solid var(--ink); }
+.dialog:focus { outline: none; }
+.banner { padding: 0.75rem 1rem; font-weight: 600; border-bottom: 2px solid; }
+.banner-warn { background: #fffbeb; color: #78350f; border-color: #92400e; }
+.banner-info { background: #eff6ff; color: #1e3a8a; border-color: #1e40af; }
+.facts { display: grid; gap: 0.5rem 1.5rem; grid-template-columns: 1fr; margin: 0.5rem 0 1rem; }
+.facts dt { color: var(--muted); font-size: 0.9rem; }
+.facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.check { display: flex; align-items: center; gap: 0.5rem; margin: 0.4rem 0; font-weight: 400; min-height: 44px; }
+.check input { width: 1.4rem; min-height: 1.4rem; }
+fieldset { border: 1px solid var(--line); border-radius: var(--radius); margin: 0 0 1rem; padding: 0.5rem 0.75rem; }
+legend { font-weight: 700; padding: 0 0.3rem; }
+.tree ul { list-style: none; padding-left: 1.25rem; margin: 0.25rem 0; border-left: 2px solid var(--line); }
+.tree > ul { border-left: 0; padding-left: 0; }
+.codes code, .setup-key code { font-size: 1.2rem; letter-spacing: 0.05em; }
+.wrap { overflow-wrap: anywhere; }
+.pager { margin: 0.5rem 0; }
+@media (min-width: 40rem) { .facts { grid-template-columns: repeat(2, 1fr); } }

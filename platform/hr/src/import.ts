@@ -69,6 +69,7 @@ export class EmployeeImportService {
 
   async run(tenantId: string, principal: Principal, csv: unknown, opts: { dryRun: boolean }): Promise<ImportReport> {
     const bad = (m: string) => new DomainError(400, "bad_file", m);
+    if (!principal.grants.some((g) => g.permission === "employee.manage")) throw forbidden(); // before the file is looked at
     if (typeof csv !== "string") throw bad("The file content must be text.");
     if (Buffer.byteLength(csv) > MAX_BYTES) throw bad("The file is larger than 5 MB.");
 
