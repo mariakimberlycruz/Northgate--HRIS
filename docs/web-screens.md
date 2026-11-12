@@ -69,9 +69,10 @@ Sign-in first: HR, payroll, owner and approver accounts must enrol in two-step v
 | M2 | Access log viewer | `GET /v1/access-log` with filters (actor, entity, date range) and paging |
 | M3 | Chain-verification status | `GET /v1/audit-log/verification` (the `AuditChainVerifier` service exists, no route exposes it) |
 | M4 | Company settings | `PATCH /v1/tenant` for the settings an owner may change (for example the minimum password length); only platform status changes exist today |
+| M6 | Leave setup (13b-2) | `GET /v1/leave/rest-days`: the company's rest days can be set (`PUT`) but not read back, so the screen cannot show the saved setting |
 | M5 | Payroll banner (optional) | the banner is built from existing calls (components, rule sets, rule versions) at a cost of about ten requests; a single `GET /v1/payroll/rules-status` would be simpler |
 
-13b-1 to 13b-3 need none of these. They are asked about when 13b-4 starts.
+13b-1 to 13b-3 need none of these except M6 (rest days, built around in 13b-2 and noted in D127). They are asked about when 13b-4 starts.
 
 ## Not planned as screens
 

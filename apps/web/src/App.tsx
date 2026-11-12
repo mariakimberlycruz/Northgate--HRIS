@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { logout, onSession, request, resume, type Me } from "./api";
 import { parseHash } from "./kit";
-import { ApprovalsPage, DirectoryPage, HomePage, LeavePage, LoginPage, NotificationsPage, PayslipsPage, TeamPage } from "./pages";
-import { anyone, can, resolve, SECTION_LABEL, type RouteDef, type Section } from "./routes";
+import { DirectoryPage, HomePage, LeavePage, LoginPage, NotificationsPage, PayslipsPage, TeamPage } from "./pages";
+import { anyone, can, resolve, SECTION_LABEL, staffCan, type RouteDef, type Section } from "./routes";
+import { ApprovalsInboxPage } from "./staff/approvals";
 import { STAFF_ROUTES } from "./staff/routes";
 import { ErrorNote, Loading, messageOf } from "./ui";
 
@@ -13,7 +14,7 @@ import { ErrorNote, Loading, messageOf } from "./ui";
 const ESS_ROUTES: RouteDef[] = [
   { pattern: "/", label: "Home", section: "ess", menu: true, gate: anyone, render: ({ me }) => <HomePage me={me} /> },
   { pattern: "/leave", label: "Leave", section: "ess", menu: true, gate: can("leave.request"), render: ({ me }) => <LeavePage me={me} /> },
-  { pattern: "/approvals", label: "Approvals", section: "ess", menu: true, gate: (m) => m.isManager, render: () => <ApprovalsPage /> },
+  { pattern: "/approvals", label: "Approvals", section: "ess", menu: true, gate: (m) => m.isManager || staffCan("leave.manage", "attendance.manage", "workflow.manage")(m), render: () => <ApprovalsInboxPage /> },
   { pattern: "/payslips", label: "Payslips", section: "ess", menu: true, gate: can("payslip.read"), render: () => <PayslipsPage /> },
   { pattern: "/team", label: "My team", section: "ess", menu: true, gate: (m) => m.isManager, render: () => <TeamPage /> },
   { pattern: "/directory", label: "Directory", section: "ess", menu: true, gate: can("directory.read"), render: () => <DirectoryPage /> },

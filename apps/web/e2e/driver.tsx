@@ -88,6 +88,8 @@ async function build(refreshToken: string | null, route: string): Promise<Page> 
     }
   };
   const nameOf = (e: Element) => norm(e.getAttribute("aria-label") || e.textContent);
+  // while a modal dialog is open it is the only thing a person can use, so controls are looked for inside it
+  const scope = (): ParentNode => host.querySelector("[role='dialog']") ?? host;
   const page: Page = {
     host,
     settle,
@@ -101,22 +103,22 @@ async function build(refreshToken: string | null, route: string): Promise<Page> 
       await settle();
     },
     button(name) {
-      const all = [...host.querySelectorAll<HTMLElement>("button, a.button, input[type='submit']")];
+      const all = [...scope().querySelectorAll<HTMLElement>("button, a.button, input[type='submit']")];
       const hit = all.find((e) => matches(nameOf(e), name, true)) ?? all.find((e) => matches(nameOf(e), name, false));
       if (!hit) throw new Error(`No button "${String(name)}". Buttons: ${all.map(nameOf).join(" | ")}`);
       return hit;
     },
     link(name) {
-      const all = [...host.querySelectorAll<HTMLAnchorElement>("a[href]")];
+      const all = [...scope().querySelectorAll<HTMLAnchorElement>("a[href]")];
       const hit = all.find((e) => matches(nameOf(e), name, true)) ?? all.find((e) => matches(nameOf(e), name, false));
       if (!hit) throw new Error(`No link "${String(name)}". Links: ${all.map(nameOf).join(" | ")}`);
       return hit;
     },
     field(label) {
-      const labels = [...host.querySelectorAll("label")];
+      const labels = [...scope().querySelectorAll("label")];
       const l = labels.find((x) => matches(norm(x.textContent), label, true)) ?? labels.find((x) => matches(norm(x.textContent), label, false));
       const forId = l?.getAttribute("for");
-      const el = l ? (forId ? host.querySelector<HTMLInputElement>(`#${CSS.escape(forId)}`) : l.querySelector<HTMLInputElement>("input, select, textarea")) : null;
+      const el = l ? (forId ? document.getElementById(forId) as HTMLInputElement | null : l.querySelector<HTMLInputElement>("input, select, textarea")) : null;
       if (!el) throw new Error(`No field "${String(label)}". Labels: ${labels.map((x) => norm(x.textContent)).join(" | ")}`);
       return el;
     },

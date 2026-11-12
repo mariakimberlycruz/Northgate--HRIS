@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { request } from "../api";
+import { SelectField } from "../kit";
 import { useLoad } from "../ui";
 
 // Things several staff screens need: the organisation lists as id-to-name lookups, a debounced value, and reading a file in the browser.
@@ -93,4 +94,23 @@ export function useTimeout(): { set: (fn: () => void, ms: number) => void; clear
       t.current = setTimeout(fn, ms);
     },
   };
+}
+
+export interface PersonLite {
+  id: string;
+  employeeNo: string;
+  firstName: string;
+  lastName: string;
+}
+
+/** The people the signed-in person may see (the API decides), as options for a picker and a name lookup. Capped at 200, as the list API is. */
+export function usePeople() {
+  const people = useLoad(() => request<{ items: PersonLite[] }>("GET", "/v1/employees?limit=200"), []);
+  const list = people.data?.items ?? [];
+  const name = useMemo(() => new Map(list.map((p) => [p.id, `${p.firstName} ${p.lastName}`])), [list]);
+  return { ...people, list, nameOf: (id: string | null | undefined) => (id ? (name.get(id) ?? "") : "") };
+}
+
+export function EmployeePicker({ value, onChange, label = "Employee", people }: { value: string; onChange: (id: string) => void; label?: string; people: PersonLite[] }) {
+  return <SelectField label={label} value={value} onChange={onChange} options={people.map((p) => ({ value: p.id, label: `${p.firstName} ${p.lastName} (${p.employeeNo})` }))} empty="Choose an employee" />;
 }
