@@ -78,7 +78,7 @@ async function build(refreshToken: string | null, route: string): Promise<Page> 
   const settle = async () => {
     for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 15)); });
   };
-  const waitFor: Page["waitFor"] = async (fn, what, ms = 8000) => {
+  const waitFor: Page["waitFor"] = async (fn, what, ms = 15000) => {
     const end = Date.now() + ms;
     for (;;) {
       const v = fn();

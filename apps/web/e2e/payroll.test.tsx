@@ -167,11 +167,12 @@ describe("a pay run from start to posted", () => {
   });
 
   it("every line of a person's pay shows its rule version and formula", async () => {
+    await p.waitFor(() => p.host.querySelector("a[aria-label^='View the lines of']"), "the link to a person's lines");
     await p.click(p.link(/View the lines of/));
     await p.waitFor(() => /^Pay breakdown/.test(p.host.querySelector("h1")?.textContent ?? ""), "the breakdown");
     await p.waitFor(() => p.text().includes("policy.test_tax@v1"), "the rule version");
     expect(p.text()).toContain("Basic pay");
-    expect(p.text()).toMatch(/round\(max\(taxable_income/);
+    await p.waitFor(() => /round\(max\(taxable_income/.test(p.text()) && !p.text().includes("Loading the formula"), "the formulas to load");
     await expectAccessible(p, /^Pay breakdown/);
     await p.go(`#/payroll/runs/${runId}`);
     await p.waitFor(() => p.text().includes("11,216.25"), "the run page again");
