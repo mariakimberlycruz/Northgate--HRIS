@@ -4,7 +4,7 @@ import * as OTPAuth from "otpauth";
 import { SignJWT } from "jose";
 import type { INestApplication } from "@nestjs/common";
 import type { WebhookTransport } from "@northgate/platform-integration";
-import { buildServices, createApp, type Services } from "../../apps/api/src/compose";
+import { buildServices, createApp, type HttpOptions, type Services } from "../../apps/api/src/compose";
 import type { ActiveSeatCounter } from "@northgate/platform-tenant";
 import { FakeScanner, FakeStorage } from "./fakes";
 
@@ -88,7 +88,7 @@ export interface TestContext {
   close(): Promise<void>;
 }
 
-export async function createTestContext(opts: { seatCounter?: ActiveSeatCounter; webhookTransport?: WebhookTransport } = {}): Promise<TestContext> {
+export async function createTestContext(opts: { seatCounter?: ActiveSeatCounter; webhookTransport?: WebhookTransport; http?: HttpOptions } = {}): Promise<TestContext> {
   const clock = new FakeClock();
   const storage = new FakeStorage();
   const scanner = new FakeScanner();
@@ -107,7 +107,7 @@ export async function createTestContext(opts: { seatCounter?: ActiveSeatCounter;
     allowLocalWebhookTargets: true,
     webhookLagMs: 0,
   });
-  const app = await createApp(services);
+  const app = await createApp(services, opts.http ?? {});
   await app.listen(0, "127.0.0.1");
   const port = (app.getHttpServer().address() as { port: number }).port;
   const baseUrl = `http://127.0.0.1:${port}`;

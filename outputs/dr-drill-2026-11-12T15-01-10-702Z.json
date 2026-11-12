@@ -1,0 +1,82 @@
+{
+  "when": "2026-11-12T15:01:10.702Z",
+  "source": "northgate",
+  "target": "northgate_stg",
+  "passed": true,
+  "backupSeconds": 2.945,
+  "restoreSeconds": 6.461,
+  "totalSeconds": 37.057,
+  "dump": {
+    "bytes": 5089841,
+    "sha256": "90d7a43844c881524f4266e97fdb599ceaf193471707290e6819b1072cc70eac"
+  },
+  "compared": {
+    "tables": 83,
+    "rows": 78460,
+    "differences": 0
+  },
+  "recompute": {
+    "runs": 3,
+    "employees": 1002,
+    "matched": 1002
+  },
+  "objects": {
+    "objects": 1003
+  },
+  "steps": [
+    {
+      "name": "fingerprint the source",
+      "ok": true,
+      "seconds": 0.95,
+      "detail": {
+        "tables": 83,
+        "rows": 78460
+      }
+    },
+    {
+      "name": "back up (pg_dump, custom format)",
+      "ok": true,
+      "seconds": 2.94,
+      "detail": {
+        "bytes": 5089841,
+        "sha256": "90d7a43844c881524f4266e97fdb599ceaf193471707290e6819b1072cc70eac"
+      }
+    },
+    {
+      "name": "restore into the scratch database",
+      "ok": true,
+      "seconds": 6.46,
+      "detail": {
+        "database": "northgate_stg"
+      }
+    },
+    {
+      "name": "compare the restored copy with the source (rows, content hashes, schema, migrations, row-level security)",
+      "ok": true,
+      "seconds": 0.77,
+      "detail": {
+        "tables": 83,
+        "rows": 78460,
+        "differences": 0
+      }
+    },
+    {
+      "name": "recompute every locked payroll run in the restored copy and compare with the stored result",
+      "ok": true,
+      "seconds": 14.02,
+      "detail": {
+        "runs": 3,
+        "employees": 1002,
+        "matched": 1002
+      }
+    },
+    {
+      "name": "check every stored object the restored copy points at: present, decrypts, hash matches",
+      "ok": true,
+      "seconds": 8.6,
+      "detail": {
+        "objects": 1003
+      }
+    }
+  ]
+}

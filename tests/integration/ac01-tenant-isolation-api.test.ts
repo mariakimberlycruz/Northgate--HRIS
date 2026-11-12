@@ -87,7 +87,7 @@ beforeAll(async () => {
   const bLoan = await ctx.services.payroll.createLoan(B.tenantId, bOfficer, { employeeId: bLeaveEmp, description: "B loan", principal: "100", installments: 1, firstDue: "2025-03-01" });
   for (const p of ["/members"]) targets[`/v1/payroll/groups/{id}${p}`] = bGroup.id;
   targets["/v1/payroll/components/{id}"] = bComp.id;
-  for (const p of ["", "/compute", "/review", "/approve", "/lock", "/pay", "/post", "/void", "/exclude", "/include", "/employees", "/lines"]) targets[`/v1/payroll/runs/{id}${p}`] = bRun.id;
+  for (const p of ["", "/compute", "/review", "/approve", "/lock", "/pay", "/post", "/void", "/exclude", "/include", "/employees", "/lines", "/verify"]) targets[`/v1/payroll/runs/{id}${p}`] = bRun.id;
   targets["/v1/payroll/adjustments/{id}/cancel"] = bAdj.id;
   for (const p of ["", "/cancel"]) targets[`/v1/payroll/loans/{id}${p}`] = bLoan.id;
   // Block 12: outputs of a run, a parallel-run import, and downloads (tenant B has no output to point at yet, so an import's id stands in: it is B's, and A must not see it)
@@ -189,7 +189,8 @@ describe("AC-01 tenant isolation at the API layer", () => {
       token: aToken,
       body: { email, displayName: "x", roleKeys: ["employee"], tenantId: B.tenantId },
     });
-    expect(created.status).toBe(201);
+    // an unknown field is refused outright (every body is strict since Block 14), so nothing is created anywhere
+    expect(created.status).toBe(400);
     const bOwner = (await ctx.signIn(B, B.owner)).accessToken;
     const bUsers = await ctx.http("GET", "/v1/users", { token: bOwner });
     expect(JSON.stringify(bUsers.body)).not.toContain(email);

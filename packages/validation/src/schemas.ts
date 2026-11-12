@@ -7,7 +7,7 @@ const slug = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "not a UUID");
 
 export const schemas = {
-  workflowNote: z.object({ note: z.string().max(2000) }),
+  workflowNote: z.object({ note: z.string().max(2000) }).strict(),
   notificationSettings: z
     .object({
       quietStart: z.string().max(5).nullable().optional(),
@@ -27,31 +27,31 @@ export const schemas = {
     startsAt: z.iso.datetime(),
     endsAt: z.iso.datetime(),
     workflowKey: z.string().regex(/^[a-z][a-z0-9_]{1,62}$/).optional(),
-  }),
+  }).strict(),
   login: z.object({
     tenantSlug: z.string().min(1).max(63),
     email: z.string().min(1).max(254),
     password: z.string().min(1).max(256),
     totpCode: z.string().max(12).optional(),
     recoveryCode: z.string().max(32).optional(),
-  }),
-  activate: z.object({ tenantSlug: z.string().min(1).max(63), token: z.string().min(10).max(200), password: z.string().min(1).max(256) }),
-  refresh: z.object({ refreshToken: z.string().min(1).max(2048) }),
-  mfaVerify: z.object({ code: z.string().min(1).max(12) }),
+  }).strict(),
+  activate: z.object({ tenantSlug: z.string().min(1).max(63), token: z.string().min(10).max(200), password: z.string().min(1).max(256) }).strict(),
+  refresh: z.object({ refreshToken: z.string().min(1).max(2048) }).strict(),
+  mfaVerify: z.object({ code: z.string().min(1).max(12) }).strict(),
   inviteUser: z.object({
     email,
     displayName: z.string().trim().min(1).max(200),
     roleKeys: z.array(z.string().min(1).max(64)).min(1).max(10),
-  }),
-  setRoles: z.object({ roleKeys: z.array(z.string().min(1).max(64)).min(1).max(10) }),
+  }).strict(),
+  setRoles: z.object({ roleKeys: z.array(z.string().min(1).max(64)).min(1).max(10) }).strict(),
   createTenant: z.object({
     name: z.string().trim().min(1).max(200),
     slug,
     seatLimit: z.number().int().min(1).max(100000),
     ownerEmail: email,
     ownerName: z.string().trim().min(1).max(200),
-  }),
-  patchTenant: z.object({ status: z.enum(["active", "suspended"]) }),
+  }).strict(),
+  patchTenant: z.object({ status: z.enum(["active", "suspended"]) }).strict(),
 };
 
 /** Parse untrusted input, turning any problem into a 400 DomainError. */

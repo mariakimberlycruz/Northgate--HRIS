@@ -13,6 +13,7 @@ import { DocumentsController } from "./controllers/documents.controller.js";
 import { AttendanceController } from "./controllers/attendance.controller.js";
 import { LeaveController } from "./controllers/leave.controller.js";
 import { PayrollController } from "./controllers/payroll.controller.js";
+import { authRateLimiter, bodyLimits, rejectNulBytes, securityHeaders, type HttpOptions } from "./security.js";
 import { PayrollOutputsController } from "./controllers/payroll-outputs.controller.js";
 import { ReportingController } from "./controllers/reporting.controller.js";
 import { PortalController } from "./controllers/portal.controller.js";
@@ -60,10 +61,18 @@ export class AppModule {
   }
 }
 
-export async function createApp(services: Services): Promise<INestApplication> {
-  // JSON bodies carry CSV imports and base64 documents (10 MB of file is about 14 MB of text)
+export async function createApp(services: Services, http: HttpOptions = {}): Promise<INestApplication> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule.register(services), { logger: ["error", "warn"], bodyParser: false });
+  // the edge's defences come first, in this order: headers on everything, then the size of the body (before it is read), then the
+  // rate limit on the unauthenticated endpoints
+  app.disable("x-powered-by");
+  app.set("trust proxy", http.trustProxyHops ?? 0);
+  app.use(securityHeaders);
+  app.use(bodyLimits);
+  if (http.authRateLimit) app.use(authRateLimiter(http.authRateLimit, services.clock));
+  // JSON bodies carry CSV imports and base64 documents (10 MB of file is about 14 MB of text); bodyLimits keeps the big ones to a few routes
   app.useBodyParser("json", { limit: "16mb" });
+  app.use(rejectNulBytes);
   app.useGlobalFilters(new ErrorFilter());
   app.enableShutdownHooks();
   await app.init();

@@ -26,3 +26,7 @@ secrets/
 *.tsbuildinfo
 .vitest-cache/
 .turbo/
+
+# load-test state of the fake company (development only)
+outputs/.load-state.json
+outputs/.load-secrets.json

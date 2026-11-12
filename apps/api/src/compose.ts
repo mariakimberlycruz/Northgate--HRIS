@@ -1,4 +1,4 @@
-import { createKms, type EmailAdapter, type KmsProvider, type ScanAdapter, type StorageAdapter } from "@northgate/platform-adapters";
+import { createKms, type EmailAdapter, type KmsAdapter, type KmsProvider, type ScanAdapter, type StorageAdapter } from "@northgate/platform-adapters";
 import { AuditChainVerifier, SensitiveReader } from "@northgate/platform-audit";
 import { Db, systemClock, type Clock } from "@northgate/platform-db";
 import { DocumentService } from "@northgate/platform-documents";
@@ -24,6 +24,7 @@ import {
 import { buildOpenApi } from "./openapi.js";
 
 export { createApp } from "./app.js";
+export { DEFAULT_AUTH_LIMITS, type HttpOptions } from "./security.js";
 
 export interface ServicesOptions {
   appUrl: string;
@@ -53,6 +54,7 @@ export interface Services {
   db: Db;
   clock: Clock;
   cipher: FieldCipher;
+  kms: KmsAdapter;
   sensitive: SensitiveReader;
   chain: AuditChainVerifier;
   outbox: OutboxService;
@@ -109,6 +111,7 @@ export function buildServices(o: ServicesOptions): Services {
     db,
     clock,
     cipher,
+    kms,
     sensitive,
     chain: new AuditChainVerifier(db, clock),
     outbox,

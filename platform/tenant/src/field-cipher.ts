@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from "node:crypto";
 import type { KmsAdapter } from "@northgate/platform-adapters";
-import { newId, type Db, type Tx } from "@northgate/platform-db";
+import { newId, recordAudit, type Db, type Tx } from "@northgate/platform-db";
 
 /** Looks up a tenant's wrapped data keys. Versioned so keys can rotate without re-encrypting old data. */
 export interface DataKeyStore {
@@ -120,4 +120,20 @@ export async function createTenantDataKey(tx: Tx, kms: KmsAdapter, tenantId: str
     tenantId,
     Buffer.from(await FieldCipher.newWrappedKey(kms)),
   ]);
+}
+
+/**
+ * Adds the next data key version for a tenant. New writes use it at once; everything already stored keeps its version byte and still
+ * decrypts, so nothing is re-encrypted and nothing stops. The change and its audit row commit together (call inside the tenant's own
+ * transaction). The version is one byte in the blob, so a tenant can have at most 255 versions.
+ */
+export async function rotateTenantDataKey(tx: Tx, kms: KmsAdapter, tenantId: string, actorUserId: string | null, now: Date): Promise<{ from: number; to: number }> {
+  const rows = await tx.query(`SELECT max(key_version) AS v FROM tenant_data_key WHERE deleted_at IS NULL`);
+  const from = Number(rows[0]?.["v"] ?? 0);
+  if (from < 1) throw new Error("Tenant has no data key to rotate");
+  if (from >= 255) throw new Error("Tenant already has the maximum number of data key versions");
+  const to = from + 1;
+  await tx.query(`INSERT INTO tenant_data_key (id, tenant_id, key_version, wrapped_key) VALUES ($1,$2,$3,$4)`, [newId(), tenantId, to, Buffer.from(await FieldCipher.newWrappedKey(kms))]);
+  await recordAudit(tx, { tenantId, actorUserId, action: "tenant.data_key_rotated", entity: "tenant_data_key", entityId: tenantId, before: { keyVersion: from }, after: { keyVersion: to }, occurredAt: now });
+  return { from, to };
 }

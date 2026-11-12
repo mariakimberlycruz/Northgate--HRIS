@@ -1,0 +1,28 @@
+# Continuous WAL archiving for the local Postgres, so a restore can stop at any moment (point-in-time recovery, BRS 7.3).
+# Use it on top of the normal file:
+#   docker compose -f docker-compose.yml -f infra/backup/docker-compose.pitr.yml up -d postgres
+# A full segment is archived as soon as it fills, and a part-filled one every 5 minutes (archive_timeout), so the most that can be lost
+# on a crash is about 5 minutes of work plus the time it takes to copy: inside the 15-minute RPO. In the cloud the provider's own
+# PITR does this (Azure Database for PostgreSQL, Amazon RDS); this file is the Docker Compose fallback's version of it.
+services:
+  walinit:
+    image: alpine:3.20
+    command: ["sh", "-c", "chown -R 999:999 /wal && chmod 700 /wal"]
+    volumes: ["walarchive:/wal"]
+  postgres:
+    depends_on:
+      walinit: { condition: service_completed_successfully }
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=300
+      - -c
+      - archive_command=test ! -f /wal/%f && cp %p /wal/%f
+    volumes:
+      - walarchive:/wal
+volumes:
+  walarchive:

@@ -1,0 +1,131 @@
+{
+  "when": "2026-11-12T14:56:28.069Z",
+  "users": 100,
+  "hrUsers": 3,
+  "seconds": 91,
+  "thinkTimeMs": 500,
+  "requests": 16332,
+  "requestsPerSecond": 178.5,
+  "all": {
+    "requests": 16332,
+    "p50": 30,
+    "p95": 176,
+    "p99": 342,
+    "max": 1876
+  },
+  "users_only": {
+    "requests": 16204,
+    "p50": 30,
+    "p95": 172,
+    "p99": 340,
+    "max": 1876
+  },
+  "byEndpoint": {
+    "GET /v1/me": {
+      "requests": 2727,
+      "p50": 23,
+      "p95": 123,
+      "p99": 311,
+      "max": 1013
+    },
+    "GET announcements": {
+      "requests": 925,
+      "p50": 21,
+      "p95": 136,
+      "p99": 524,
+      "max": 951
+    },
+    "GET directory (search)": {
+      "requests": 2599,
+      "p50": 44,
+      "p95": 151,
+      "p99": 332,
+      "max": 1044
+    },
+    "GET leave balance": {
+      "requests": 2640,
+      "p50": 27,
+      "p95": 126,
+      "p99": 309,
+      "max": 1026
+    },
+    "GET leave calendar": {
+      "requests": 891,
+      "p50": 24,
+      "p95": 122,
+      "p99": 277,
+      "max": 974
+    },
+    "GET my leave requests": {
+      "requests": 1797,
+      "p50": 24,
+      "p95": 136,
+      "p99": 308,
+      "max": 964
+    },
+    "GET notifications": {
+      "requests": 1845,
+      "p50": 19,
+      "p95": 127,
+      "p99": 304,
+      "max": 947
+    },
+    "GET payslips": {
+      "requests": 1870,
+      "p50": 19,
+      "p95": 121,
+      "p99": 311,
+      "max": 994
+    },
+    "HR: dashboard": {
+      "requests": 20,
+      "p50": 19,
+      "p95": 1076,
+      "p99": 1076,
+      "max": 1076
+    },
+    "HR: employee list": {
+      "requests": 37,
+      "p50": 187,
+      "p95": 308,
+      "p99": 320,
+      "max": 320
+    },
+    "HR: headcount report": {
+      "requests": 30,
+      "p50": 59,
+      "p95": 141,
+      "p99": 157,
+      "max": 157
+    },
+    "HR: roster report": {
+      "requests": 41,
+      "p50": 56,
+      "p95": 339,
+      "p99": 1124,
+      "max": 1124
+    },
+    "POST leave request": {
+      "requests": 910,
+      "p50": 112,
+      "p95": 350,
+      "p99": 829,
+      "max": 1876
+    }
+  },
+  "statusCounts": {
+    "200": 15422,
+    "201": 881,
+    "409": 24,
+    "422": 5
+  },
+  "serverErrors": 0,
+  "sampleErrors": [],
+  "signIn": {
+    "n": 100,
+    "p50": 74,
+    "p95": 93
+  },
+  "budgetP95Ms": 800,
+  "passed": true
+}

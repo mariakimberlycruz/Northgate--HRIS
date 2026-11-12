@@ -1,0 +1,39 @@
+{
+  "when": "2026-11-12T14:54:47.168Z",
+  "people": 500,
+  "computeSeconds": 15.7,
+  "computeResult": {
+    "computed": 500,
+    "skipped": 0,
+    "errors": 0
+  },
+  "computeStatus": 200,
+  "recomputeSeconds": 6,
+  "recomputeResult": {
+    "computed": 0,
+    "skipped": 500,
+    "errors": 0
+  },
+  "byStatus": {
+    "computed": 500
+  },
+  "sampleErrors": [],
+  "lockStatus": 200,
+  "approveStatus": 200,
+  "payslips": {
+    "seconds": 7.3,
+    "result": {
+      "generated": 500,
+      "unchanged": 0
+    }
+  },
+  "verify": {
+    "seconds": 3.7,
+    "employees": 500,
+    "matched": 500,
+    "mismatches": 0
+  },
+  "totalSeconds": 33,
+  "budgetSeconds": 600,
+  "passed": true
+}

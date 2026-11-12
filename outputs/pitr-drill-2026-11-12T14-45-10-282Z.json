@@ -1,0 +1,33 @@
+{
+  "when": "2026-11-12T14:45:10.279Z",
+  "passed": true,
+  "targetTimeUtc": "2026-11-12 14:45:03.435298",
+  "restoredNotes": [
+    "before the target time"
+  ],
+  "archiveTimeoutSeconds": 300,
+  "secondsSinceLastArchivedSegment": 4,
+  "totalSeconds": 12.6,
+  "steps": [
+    {
+      "at": 1.2,
+      "step": "archiving is on; marker table ready"
+    },
+    {
+      "at": 4.2,
+      "step": "base backup taken (pg_basebackup)"
+    },
+    {
+      "at": 7.3,
+      "step": "target time 2026-11-12 14:45:03.435298 UTC; WAL archived up to 000000010000000000000047.00000028.backup (0 failures)"
+    },
+    {
+      "at": 9.8,
+      "step": "base backup unpacked and recovery settings written"
+    },
+    {
+      "at": 12.6,
+      "step": "rebuilt database is up and out of recovery"
+    }
+  ]
+}

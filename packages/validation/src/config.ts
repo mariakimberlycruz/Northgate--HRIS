@@ -33,6 +33,8 @@ export interface AppConfig {
   clamavPort: number | undefined;
   appBaseUrl: string;
   otelEndpoint: string | undefined;
+  /** How many reverse proxies sit in front of the api (0 = none), so the client address and its rate limit are read correctly. */
+  trustProxyHops: number;
 }
 
 type Env = Record<string, string | undefined>;
@@ -78,7 +80,9 @@ export function loadConfig(env: Env = process.env): AppConfig {
     clamavPort: env["CLAMAV_PORT"] ? Number(env["CLAMAV_PORT"]) : undefined,
     appBaseUrl: required("APP_BASE_URL"),
     otelEndpoint: env["OTEL_EXPORTER_OTLP_ENDPOINT"] || undefined,
+    trustProxyHops: env["TRUST_PROXY_HOPS"] ? Number(env["TRUST_PROXY_HOPS"]) : 0,
   };
+  if (!Number.isInteger(cfg.trustProxyHops) || cfg.trustProxyHops < 0 || cfg.trustProxyHops > 5) errors.push("TRUST_PROXY_HOPS must be a whole number from 0 to 5");
 
   if (cfg.emailProvider === "smtp") {
     if (!cfg.smtpUrl) errors.push("SMTP_URL is required when EMAIL_PROVIDER=smtp");

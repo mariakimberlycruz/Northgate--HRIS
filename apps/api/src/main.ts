@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import { createScanner, createSecrets, createStorage } from "@northgate/platform-adapters";
 import { loadConfig } from "@northgate/validation";
-import { buildServices, createApp } from "./compose.js";
+import { buildServices, createApp, DEFAULT_AUTH_LIMITS } from "./compose.js";
 
 async function bootstrap(): Promise<void> {
   const config = loadConfig(); // fail fast on bad environment
@@ -30,7 +30,7 @@ async function bootstrap(): Promise<void> {
     kmsMasterKey: Buffer.from(await secrets.get("KMS_LOCAL_MASTER_KEY"), "base64"),
     kmsProvider: config.kmsProvider,
   });
-  const app = await createApp(services);
+  const app = await createApp(services, { authRateLimit: DEFAULT_AUTH_LIMITS, trustProxyHops: config.trustProxyHops });
   const port = Number(process.env["PORT"] ?? 3000);
   await app.listen(port, "0.0.0.0");
   console.log(JSON.stringify({ level: "info", role: "api", msg: "listening", port }));

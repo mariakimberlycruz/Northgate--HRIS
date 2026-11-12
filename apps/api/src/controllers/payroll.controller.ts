@@ -145,6 +145,14 @@ export class PayrollController {
     return this.s.payroll.listRunEmployees(principal.tenantId, principal, id);
   }
 
+  /** Works a locked run out again from its own data and compares it with what was stored (the recompute check). */
+  @Post("runs/:id/verify")
+  @HttpCode(200)
+  async verify(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.verifyLocked(principal.tenantId, principal, id);
+  }
+
   @Get("runs/:id/lines")
   async lines(@Param("id") id: string, @Query("employeeId") employeeId: string | undefined, @Req() req: HttpRequest) {
     const { principal } = authOf(req);

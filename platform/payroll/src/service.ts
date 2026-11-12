@@ -700,6 +700,98 @@ export class PayrollService {
   }
 
   /** One person's pay. Returns what happened; a problem with this person is recorded on them and does not stop anyone else. */
+  /**
+   * Works a locked run out again from the data it used and compares every line and total with what was stored (BRS AC-32's "recompute
+   * check"). It writes nothing. Rules come from the run's own snapshot (the versions it used), adjustments and loan installments from
+   * what it applied, attendance from the days it locked. Use it after a restore, or whenever the stored result is in doubt. A person's
+   * salary is read through the sensitive reader, so it needs the salary field right and is logged.
+   */
+  async verifyLocked(tenantId: string, principal: Principal, runId: string): Promise<{ runId: string; status: string; employees: number; matched: number; mismatches: Array<{ employeeId: string; field: string; stored: string; recomputed: string }> }> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const run = await this.loadRun(tx, runId);
+      this.need(principal, tenantId, "payroll.read");
+      if (!this.isFrozen(run)) throw fail(409, "run_not_locked", `Only a locked run can be verified; this one is ${run["status"]}.`);
+      const group = await this.groupRow(tx, run["pay_group_id"]);
+
+      const snap = (run["rule_snapshot"] ?? {}) as Record<string, { ruleVersionId: string; version: number; packVersion: string | null; ruleKey: string }>;
+      const rules: ComponentRule[] = [];
+      for (const [code, s] of Object.entries(snap)) {
+        const [c] = await tx.query(`SELECT * FROM pay_component WHERE code = $1 AND deleted_at IS NULL`, [code]);
+        const [v] = await tx.query(`SELECT body FROM rule_version WHERE id = $1`, [s.ruleVersionId]);
+        if (!c || !v) throw fail(409, "snapshot_unreadable", `The rule or component for ${code} is no longer there, so the run cannot be checked.`);
+        rules.push({ code, name: c["name"], kind: c["kind"], ruleKey: s.ruleKey, versionId: s.ruleVersionId, version: s.version, packVersion: s.packVersion, body: v["body"] as RuleBody, taxable: c["taxable"], preTax: c["pre_tax"], sortOrder: c["sort_order"], applyWhen: c["apply_when"], monthlyBasis: c["monthly_basis"] });
+      }
+      rules.sort((a, b) => a.sortOrder - b.sortOrder || (a.code < b.code ? -1 : 1));
+      const allowanceComps = (await tx.query(`SELECT code, name, taxable, sort_order FROM pay_component WHERE source = 'allowance' AND deleted_at IS NULL AND created_at <= $1 ORDER BY sort_order, code`, [run["computed_at"] ?? this.d.clock.now()])).map(
+        (a): AllowanceComp => ({ code: a["code"], name: a["name"], taxable: a["taxable"], sortOrder: a["sort_order"] }),
+      );
+
+      const people = await tx.query(`SELECT * FROM payroll_run_employee WHERE run_id = $1 AND status = 'computed' ORDER BY employee_id`, [runId]);
+      const out = { runId, status: run["status"] as string, employees: people.length, matched: 0, mismatches: [] as Array<{ employeeId: string; field: string; stored: string; recomputed: string }> };
+      const diff = (employeeId: string, field: string, stored: unknown, recomputed: unknown) => out.mismatches.push({ employeeId, field, stored: String(stored), recomputed: String(recomputed) });
+
+      for (const re of people) {
+        const employeeId: string = re["employee_id"];
+        const before = out.mismatches.length;
+        const [emp] = await tx.query(`SELECT *, to_char(date_hired,'YYYY-MM-DD') AS hired_s, to_char(separated_on,'YYYY-MM-DD') AS sep_s FROM employee WHERE id = $1`, [employeeId]);
+        if (!emp) {
+          diff(employeeId, "employee", "present", "missing");
+          continue;
+        }
+        const from: string = emp["hired_s"] > run["ps"] ? emp["hired_s"] : run["ps"];
+        const lastEmployed: string = emp["sep_s"] ? addDays(emp["sep_s"], -1) : run["pe"];
+        const to: string = lastEmployed < run["pe"] ? lastEmployed : run["pe"];
+        const days = await this.d.attendance.daysInPeriod(tx, employeeId, from, to);
+        const comps = await tx.query(
+          `SELECT * FROM employee_compensation WHERE employee_id = $1 AND deleted_at IS NULL AND daterange(effective_from, effective_to, '[]') && daterange($2::date, $3::date, '[]') ORDER BY effective_from`,
+          [employeeId, run["ps"], run["pe"]],
+        );
+        if (comps.length !== 1) {
+          diff(employeeId, "compensation", "one record covers the period", `${comps.length} records`);
+          continue;
+        }
+        const comp = comps[0]!;
+        const adjustments = await tx.query(`SELECT *, to_char(effective_date,'YYYY-MM-DD') AS eff_s FROM payroll_adjustment WHERE employee_id = $1 AND applied_run_id = $2 ORDER BY effective_date, created_at, id`, [employeeId, runId]);
+        const installments = await tx.query(
+          `SELECT i.*, l.description AS loan_description, l.priority, l.installments AS n_total, to_char(i.due_date,'YYYY-MM-DD') AS due_s FROM loan_installment i JOIN loan l ON l.id = i.loan_id WHERE l.employee_id = $1 AND i.run_id = $2 ORDER BY i.due_date, i.seq`,
+          [employeeId, runId],
+        );
+        const [ytdRow] = await tx.query(
+          `SELECT COALESCE(SUM(CASE WHEN l.taxable THEN l.amount ELSE 0 END) - SUM(CASE WHEN l.pre_tax THEN l.amount ELSE 0 END), 0) AS taxable,
+                  COALESCE(SUM(CASE WHEN l.kind = 'tax' THEN l.amount ELSE 0 END), 0) AS tax
+             FROM payroll_line l JOIN payroll_run r ON r.id = l.run_id
+            WHERE l.employee_id = $1 AND r.status IN ('locked', 'paid', 'posted') AND r.period_end >= date_trunc('year', $2::date) AND r.period_end < $2::date AND r.id <> $3`,
+          [employeeId, run["ps"], runId],
+        );
+        const ytd = { taxable: new Decimal(ytdRow?.["taxable"] ?? 0).toFixed(4), tax: new Decimal(ytdRow?.["tax"] ?? 0).toFixed(4) };
+        const secret = await this.d.sensitive.read(tx, { principal, reason: `verify payroll run ${runId}` }, { entity: "employee", entityId: employeeId }, [
+          { key: "salary", blob: comp["basic_rate_enc"], aad: `employee_compensation.basic_rate_enc.${comp["id"]}` },
+        ]);
+        let r2;
+        try {
+          r2 = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, secret["salary"]!, ytd);
+        } catch (e) {
+          if (!(e instanceof EmployeeProblem)) throw e;
+          diff(employeeId, "recompute", "computed", e.message);
+          continue;
+        }
+        const stored = await tx.query(`SELECT component_code, kind, amount FROM payroll_line WHERE run_employee_id = $1 ORDER BY seq`, [re["id"]]);
+        if (stored.length !== r2.lines.length) diff(employeeId, "line_count", stored.length, r2.lines.length);
+        for (let i = 0; i < Math.min(stored.length, r2.lines.length); i++) {
+          const s = stored[i]!;
+          const l = r2.lines[i]!;
+          if (s["component_code"] !== l.code || s["kind"] !== l.kind || !new Decimal(s["amount"]).eq(l.amount)) diff(employeeId, `line ${i + 1} ${s["component_code"]}`, `${s["kind"]} ${new Decimal(s["amount"]).toFixed(2)}`, `${l.kind} ${l.amount.toFixed(2)}`);
+        }
+        for (const [field, a, b] of [["gross", re["gross"], r2.gross], ["total_deductions", re["total_deductions"], r2.deductions], ["net", re["net"], r2.net], ["employer_cost", re["employer_cost"], r2.employer]] as const) {
+          if (!new Decimal(a).eq(b)) diff(employeeId, field, new Decimal(a).toFixed(2), new Decimal(b).toFixed(2));
+        }
+        if (out.mismatches.length === before) out.matched++;
+      }
+      await recordAudit(tx, { tenantId, action: "payroll_run.verify", entity: "payroll_run", entityId: runId, actorUserId: principal.userId, after: { employees: out.employees, matched: out.matched, mismatches: out.mismatches.length }, occurredAt: this.d.clock.now() });
+      return out;
+    });
+  }
+
   private async computeEmployee(tx: Tx, tenantId: string, principal: Principal, run: Row, group: Row, rules: ComponentRule[], allowanceComps: AllowanceComp[], employeeId: string): Promise<"computed" | "skipped" | "errors"> {
     const [rowRes] = await tx.query(`SELECT * FROM payroll_run_employee WHERE run_id = $1 AND employee_id = $2 FOR UPDATE`, [run["id"], employeeId]);
     if (!rowRes || rowRes["status"] === "excluded") return "skipped";
