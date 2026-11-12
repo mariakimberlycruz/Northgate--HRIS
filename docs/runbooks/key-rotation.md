@@ -40,7 +40,7 @@ Companies manage their own: revoke an API key or OAuth client (`POST /v1/integra
 
 ## 5. People
 
-A person can end their own sessions (`POST /v1/auth/revoke-all`, `DELETE /v1/sessions/:id`) and use recovery codes if the device is lost. **Gap:** the API controllers have no administrator call to reset someone's password, reset their two-factor enrolment or disable them (the services can; a support person would need database-level help, which must go through the bastion and be audited). Build these before a pilot (listed in progress.md).
+A person can end their own sessions (`POST /v1/auth/revoke-all`, `DELETE /v1/sessions/:id`) and use recovery codes if the device is lost. An administrator with `user.manage` (an owner for anyone holding a privileged role) can, for another person: `POST /v1/users/:id/disable` (ends every session, refuses sign-in), `/revoke-sessions` (ends sessions only), `/reset-mfa` (removes the authenticator and recovery codes, ends sessions; the person enrols again at next sign-in), `/reset-password` (removes the password, ends sessions, returns a one-time link to choose a new one; until e-mail is wired in (D41) pass it on by a safe channel, never in chat). Each is audited (`user.disabled`, `user.sessions_revoked`, `user.mfa_reset`, `user.password_reset`) and none can be used on your own account. **Not built:** re-enabling a disabled account.
 
 ## 6. Infrastructure secrets
 

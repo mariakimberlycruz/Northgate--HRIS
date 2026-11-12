@@ -1,5 +1,6 @@
 import { DomainError, notFound } from "@northgate/validation";
 import { newId, recordSecurityEvent, type Clock, type Db, type Tx } from "@northgate/platform-db";
+import { revokeSessionsInTx } from "./sessions.js";
 import { OWNER_ONLY_ROLES } from "./rbac.js";
 import { randomToken, sha256Hex } from "./tokens.js";
 
@@ -185,6 +186,89 @@ export class UserService {
         tenantId, eventType: `user.${status}`, occurredAt: this.clock.now(), entity: "app_user", entityId: userId,
       });
       return rows[0]["status"] as string;
+    });
+  }
+
+  // ------------------------------------------------------------------------------------------------ administrator controls
+  // For a compromised or departing user (security review O6). Each one locks the person's row, refuses the administrator's own account
+  // (they have their own sign-out), refuses a person with a privileged role unless the administrator is an owner, ends the person's
+  // sessions where the control makes the old ones unsafe, and commits the audit entry (ids and the action only, never a token) with the change.
+
+  private async lockTarget(tx: Tx, userId: string, actor: Actor, allowed: ReadonlyArray<string>): Promise<{ status: string }> {
+    const row = (await tx.query(`SELECT id, status FROM app_user WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [userId]))[0];
+    if (!row) throw notFound("User");
+    if (userId === actor.userId) throw new DomainError(409, "cannot_act_on_self", "Use your own sign-out and password settings for your own account.");
+    const roles = (await roleKeysForUsers(tx, [userId])).get(userId) ?? [];
+    if (roles.some((k) => OWNER_ONLY_ROLES.has(k)) && !actor.roles.includes("owner")) {
+      throw new DomainError(403, "role_escalation", "Only a tenant owner can manage a person who holds a privileged role.");
+    }
+    if (!allowed.includes(row["status"])) throw new DomainError(409, "wrong_user_state", `This is not possible for a person who is ${row["status"]}.`);
+    return { status: row["status"] as string };
+  }
+
+  private async audited(tx: Tx, tenantId: string, actor: Actor, action: string, userId: string, after: Record<string, unknown>): Promise<void> {
+    const now = this.clock.now();
+    // a security event IS an audit row (hash-chained); it carries ids and counts only
+    await recordSecurityEvent(tx, { tenantId, eventType: action, occurredAt: now, actorUserId: actor.userId, entity: "app_user", entityId: userId, details: after });
+  }
+
+  /** Disables the account (a person who has left, or whose account is compromised). Every session ends now; sign-in is refused. */
+  async disable(tenantId: string, userId: string, actor: Actor): Promise<{ status: "disabled"; revoked: number }> {
+    return this.db.withTenant(tenantId, async (tx) => {
+      const t = await this.lockTarget(tx, userId, actor, ["active", "disabled", "invited"]);
+      const now = this.clock.now();
+      if (t.status !== "disabled") await tx.query(`UPDATE app_user SET status = 'disabled', updated_by = $2 WHERE id = $1`, [userId, actor.userId]);
+      const revoked = (await revokeSessionsInTx(tx, { userId }, "user_disabled", now)).length;
+      await this.audited(tx, tenantId, actor, "user.disabled", userId, { status: "disabled", sessionsEnded: revoked });
+      return { status: "disabled" as const, revoked };
+    });
+  }
+
+  /** Ends every session of the person without touching the account (a lost phone, a shared computer). */
+  async revokeSessions(tenantId: string, userId: string, actor: Actor): Promise<{ revoked: number }> {
+    return this.db.withTenant(tenantId, async (tx) => {
+      await this.lockTarget(tx, userId, actor, ["active", "disabled", "invited"]);
+      const revoked = (await revokeSessionsInTx(tx, { userId }, "admin_revoked", this.clock.now())).length;
+      await this.audited(tx, tenantId, actor, "user.sessions_revoked", userId, { sessionsEnded: revoked });
+      return { revoked };
+    });
+  }
+
+  /** Removes the person's authenticator and recovery codes and ends their sessions. At the next sign-in they enrol again. */
+  async resetMfa(tenantId: string, userId: string, actor: Actor): Promise<{ reset: true; revoked: number }> {
+    return this.db.withTenant(tenantId, async (tx) => {
+      await this.lockTarget(tx, userId, actor, ["active"]);
+      const now = this.clock.now();
+      await tx.query(
+        `UPDATE app_user SET totp_secret_enc = NULL, totp_pending_secret_enc = NULL, totp_last_step = NULL, mfa_enrolled_at = NULL, updated_by = $2 WHERE id = $1`,
+        [userId, actor.userId],
+      );
+      await tx.query(`UPDATE recovery_code SET deleted_at = $2 WHERE user_id = $1 AND deleted_at IS NULL`, [userId, now]);
+      const revoked = (await revokeSessionsInTx(tx, { userId }, "mfa_reset", now)).length;
+      await this.audited(tx, tenantId, actor, "user.mfa_reset", userId, { sessionsEnded: revoked });
+      return { reset: true as const, revoked };
+    });
+  }
+
+  /**
+   * Removes the password, ends the sessions and returns a one-time link to choose a new one (the same kind of link as an invitation;
+   * until e-mail is wired in, D41, it goes to the administrator, who passes it to the person by a safe channel). The old password stops
+   * working at once.
+   */
+  async resetPassword(tenantId: string, userId: string, actor: Actor): Promise<{ inviteToken: string; expiresAt: Date; revoked: number }> {
+    return this.db.withTenant(tenantId, async (tx) => {
+      await this.lockTarget(tx, userId, actor, ["active"]);
+      const now = this.clock.now();
+      const token = randomToken(32);
+      const expiresAt = new Date(now.getTime() + INVITE_TTL_MS);
+      await tx.query(
+        `UPDATE app_user SET password_hash = NULL, status = 'invited', invite_token_hash = $2, invite_expires_at = $3,
+                failed_login_count = 0, locked_until = NULL, updated_by = $4 WHERE id = $1`,
+        [userId, sha256Hex(token), expiresAt, actor.userId],
+      );
+      const revoked = (await revokeSessionsInTx(tx, { userId }, "password_reset", now)).length;
+      await this.audited(tx, tenantId, actor, "user.password_reset", userId, { sessionsEnded: revoked, linkExpires: expiresAt.toISOString() });
+      return { inviteToken: token, expiresAt, revoked };
     });
   }
 }

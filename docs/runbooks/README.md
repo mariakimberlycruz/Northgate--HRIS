@@ -13,4 +13,6 @@ Written 2026-11-12 (Block 14). **Status: drafts for the owner's review.** What c
 | [incident-and-breach.md](incident-and-breach.md) | Something went wrong, especially a possible personal data breach |
 | [load-test.md](load-test.md) | Repeating the AC-33 load test |
 
+Block 14b added administrator controls for a compromised user (see key-rotation.md section 5).
+
 Conventions: commands are run from the project folder. `docker compose` here means the local stack in `docker-compose.yml`. Fake credentials in that file are for development only; **nothing in these runbooks contains a real secret**, and real ones are never put in the repo, chat, tickets or logs.

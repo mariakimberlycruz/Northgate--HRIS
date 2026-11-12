@@ -39,7 +39,7 @@ Method: reading the code, then writing a probe for each concern as an automated 
 | S15 | `pnpm audit`: 1 moderate (`minimatch`, a dev-time dependency of the linter, GHSA-g3hv-75wg-m249), 0 high or critical. | Low | **Accepted.** Not in the runtime image. Re-check at each block. |
 | S16 | GitHub Actions has never run (no remote). The pipeline file exists and is the same commands run locally. | Medium | **Open (O5).** First push will show whether it passes. No secret scanning or static analysis step yet beyond `pnpm audit` and lint. |
 | S17 | Third-party penetration test (BRS 7.5). | Medium | **Not done by instruction (O1).** What was done instead: the in-house probes above. They are not a substitute. |
-| S19 | No administrator controls in the API for a compromised or departing user: reset a password, reset two-factor enrolment, disable an account, or end one person's sessions (the services can; the controllers do not expose them; a person can end only their own sessions). Found while writing the incident runbook. | Medium | **Open (O6).** Build before a pilot. Containment today is coarse: revoke an integration client, suspend the company, or change the signing secret (ends every session). |
+| S19 | No administrator controls in the API for a compromised or departing user: reset a password, reset two-factor enrolment, disable an account, or end one person's sessions (the services can; the controllers do not expose them; a person can end only their own sessions). Found while writing the incident runbook. | Medium | **Fixed in Block 14b.** `POST /v1/users/:id/disable`, `/revoke-sessions`, `/reset-mfa`, `/reset-password`: need `user.manage`, only an owner may act on a person with a privileged role, never on yourself, audited, tested (`tests/integration/user-admin-controls.test.ts`, AC-01 covers the new paths). Re-enabling a disabled account is not built. |
 | S18 | Per-address limits behind a shared office address: many staff behind one NAT share one sign-in budget of 20 a minute. | Low | **Accepted.** Configurable in code (`DEFAULT_AUTH_LIMITS`); not yet an environment setting. |
 
 ## 3. Probes that passed (no defect found)
@@ -67,8 +67,8 @@ Browser-side issues in `apps/web` beyond what is in AC-34; denial of service at 
 | O3 | Rate limits at the edge or in Redis for more than one API replica. | Running more than one API replica |
 | O4 | Content-Security-Policy and headers on the web host. | Hosting the web app |
 | O5 | First push so GitHub Actions runs; add secret scanning. | When a remote is added |
-| O6 | Administrator calls to disable a user, reset password and two-factor, and end a person's sessions (S19). | A pilot |
+| O6 | ~~Administrator calls~~ Built in Block 14b (S19). Left: re-enabling a disabled account. | |
 
 ## 6. Verdict
 
-For the development stack: the auth layer and HTTP edge hold up against everything probed, and every defect found was fixed with a test. **Not ready for a production go-live** until O2 is closed and the decisions O1, O3, O4 are made and O6 is built. Separately, no production use is allowed until a payroll specialist verifies the Country Pack (a standing rule, not a finding of this review).
+For the development stack: the auth layer and HTTP edge hold up against everything probed, and every defect found was fixed with a test. **Not ready for a production go-live** until O2 is closed and the decisions O1, O3, O4 are made are made. Separately, no production use is allowed until a payroll specialist verifies the Country Pack (a standing rule, not a finding of this review).

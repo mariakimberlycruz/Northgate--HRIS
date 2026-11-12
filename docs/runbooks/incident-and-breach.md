@@ -13,7 +13,7 @@
 ## First hour (any incident)
 
 1. **Write down the time and what was seen**, in a private incident note (not in a ticket others can see, not in chat with data in it).
-2. **Contain**: revoke API keys or OAuth clients (`POST /v1/integration/clients/:id/revoke`), suspend the company (`PATCH /v1/platform/tenants/:id`, status), or change the JWT signing secret to end **every** session (key-rotation.md, section 2). There is no administrator call to end one person's sessions or disable one account yet (a gap, see key-rotation.md section 5). Stopping the `api` service is acceptable if data is leaving.
+2. **Contain**: revoke API keys or OAuth clients (`POST /v1/integration/clients/:id/revoke`), suspend the company (`PATCH /v1/platform/tenants/:id`, status), or change the JWT signing secret to end **every** session (key-rotation.md, section 2). For one person: `POST /v1/users/:id/disable`, `/revoke-sessions`, `/reset-mfa` or `/reset-password` (key-rotation.md section 5). Stopping the `api` service is acceptable if data is leaving.
 3. **Preserve evidence**: do not delete logs; export the audit log for the window; keep the database backup from before and after.
 4. **Look in the right places**: `audit_log` (hash-chained: the worker's audit-chain verification shows if rows were altered), `access_log` (every read of salary, bank and government numbers: who, which fields, reason), `security_event` (sign-ins, failures, lockouts, token reuse), outbox and webhook delivery logs.
 
