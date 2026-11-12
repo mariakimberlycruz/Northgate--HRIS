@@ -344,3 +344,4 @@
 - 2026-11-12 owner review of Block 14 decisions: D110 (cloud KMS) to be built in Block 15 with the cloud account; D114 (third-party pen test) decided later, before the pilot; D113 (privacy tooling) later, before real data; the owner said yes to building the administrator controls (O6) now. D108, D109, D111 and D112 were put to the owner as accept-as-is but not yet answered; they stay unreviewed.
 - Done: `disable`, `revoke-sessions`, `reset-mfa`, `reset-password` for users (D115), audited, tested first (`tests/integration/user-admin-controls.test.ts`, 7 tests) and included in AC-01. Runbooks and the security review (S19 fixed) updated.
 - A defect found by my own test: a malformed id in the path gave a 500; it is now a 404. Not built: re-enabling a disabled account.
+- 2026-11-12: owner accepted D108, D109, D111 and D112 as-is. All of D108 to D115 except D115 (built after the review, not yet put to the owner) are now reviewed.
