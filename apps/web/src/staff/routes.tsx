@@ -3,6 +3,9 @@ import { AttendancePage, RequestsPage, ShiftsPage } from "./attendance";
 import { WorkflowsPage, WorkflowViewPage } from "./approvals";
 import { BalancesPage, CalendarPage, LeaveSetupPage } from "./leave";
 import { ImportPage, OrgPage } from "./org";
+import { BreakdownPage, OutputsPage, RunPage, RunsPage, VariancePage } from "./payroll";
+import { OutputsHubPage, ParallelPage } from "./payroll-outputs";
+import { AdjustmentsPage, ComponentsPage, GroupsPage, LoansPage, OpeningYtdPage } from "./payroll-setup";
 import { EmployeeListPage, EmployeeNewPage, EmployeeProfilePage } from "./people";
 
 // The staff routes, by section. Each sub-block adds its own.
@@ -30,4 +33,20 @@ const time: RouteDef[] = [
 ];
 
 
-export const STAFF_ROUTES: RouteDef[] = [...people, ...time];
+const pay = staffCan("payroll.read");
+const payroll: RouteDef[] = [
+  { pattern: "/payroll", label: "Pay runs", section: "payroll", menu: true, gate: pay, render: ({ me }) => <RunsPage me={me} /> },
+  { pattern: "/payroll/runs/:id", label: "Pay run", section: "payroll", gate: pay, render: ({ me, params }) => <RunPage me={me} id={params["id"]!} /> },
+  { pattern: "/payroll/runs/:id/outputs", label: "Run outputs", section: "payroll", gate: pay, render: ({ me, params }) => <OutputsPage me={me} id={params["id"]!} /> },
+  { pattern: "/payroll/runs/:id/variance", label: "Variance", section: "payroll", gate: pay, render: ({ me, params }) => <VariancePage me={me} id={params["id"]!} /> },
+  { pattern: "/payroll/runs/:id/people/:eid", label: "Pay breakdown", section: "payroll", gate: pay, render: ({ me, params }) => <BreakdownPage me={me} id={params["id"]!} employeeId={params["eid"]!} /> },
+  { pattern: "/payroll/groups", label: "Pay groups", section: "payroll", menu: true, gate: pay, render: ({ me }) => <GroupsPage me={me} /> },
+  { pattern: "/payroll/components", label: "Components", section: "payroll", menu: true, gate: pay, render: ({ me }) => <ComponentsPage me={me} /> },
+  { pattern: "/payroll/loans", label: "Loans", section: "payroll", menu: true, gate: pay, render: ({ me }) => <LoansPage me={me} /> },
+  { pattern: "/payroll/adjustments", label: "Adjustments", section: "payroll", menu: true, gate: pay, render: ({ me }) => <AdjustmentsPage me={me} /> },
+  { pattern: "/payroll/opening-ytd", label: "Opening year to date", section: "payroll", menu: true, gate: pay, render: ({ me }) => <OpeningYtdPage me={me} /> },
+  { pattern: "/payroll/outputs", label: "Statutory and bank outputs", section: "payroll", menu: true, gate: pay, render: ({ me }) => <OutputsHubPage me={me} /> },
+  { pattern: "/payroll/parallel", label: "Parallel run", section: "payroll", menu: true, gate: pay, render: ({ me }) => <ParallelPage me={me} /> },
+];
+
+export const STAFF_ROUTES: RouteDef[] = [...people, ...time, ...payroll];

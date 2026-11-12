@@ -200,6 +200,7 @@ describe("colour contrast from the stylesheet (WCAG 1.4.3 and 1.4.11)", () => {
     ["body text", vars["ink"]!, "#ffffff"], ["muted text", vars["muted"]!, "#ffffff"], ["muted on the soft background", vars["muted"]!, vars["soft"]!], ["brand text and links", vars["brand"]!, "#ffffff"],
     ["header and primary button", vars["brand-ink"]!, vars["brand"]!], ["success note", vars["ok-ink"]!, vars["ok-bg"]!], ["error note", vars["err-ink"]!, vars["err-bg"]!], ["navigation text", vars["ink"]!, vars["soft"]!],
     ["approved badge", "#065f46", "#ecfdf5"], ["pending badge", "#92400e", "#fffbeb"], ["declined badge", "#991b1b", "#fef2f2"], ["hovered button", vars["brand"]!, "#eff6ff"], ["primary button, hovered", "#ffffff", "#1e3a8a"],
+    ["unverified-rules banner", "#78350f", "#fffbeb"], ["information banner", "#1e3a8a", "#eff6ff"], ["subnav link", vars["brand"]!, "#ffffff"], ["subnav link, current", vars["brand-ink"]!, vars["brand"]!],
   ];
   for (const [what, fg, bg] of text) it(`${what} is at least 4.5:1`, () => expect(ratio(fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5));
   const nonText: Array<[string, string, string]> = [["input and card borders", vars["line"]!, "#ffffff"], ["focus ring", vars["focus"]!, "#ffffff"], ["focus ring on the blue header", "#ffffff", vars["brand"]!]];

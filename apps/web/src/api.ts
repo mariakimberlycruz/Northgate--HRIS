@@ -7,6 +7,7 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly details?: unknown,
   ) {
     super(message);
   }
@@ -57,16 +58,18 @@ async function raw(method: string, path: string, body?: unknown, token?: string 
 
 async function fail(res: Response): Promise<never> {
   let code = "error";
+  let details: unknown;
   let message = "Something went wrong. Please try again.";
   try {
-    const j = (await res.json()) as { code?: string; message?: string };
+    const j = (await res.json()) as { code?: string; message?: string; details?: unknown };
     code = j.code ?? code;
     message = j.message ?? message;
+    details = j.details;
   } catch {
     /* not JSON */
   }
   if (res.status === 429) message = "Too many requests. Please wait a moment and try again.";
-  throw new ApiError(res.status, code, message);
+  throw new ApiError(res.status, code, message, details);
 }
 
 async function refresh(): Promise<boolean> {
