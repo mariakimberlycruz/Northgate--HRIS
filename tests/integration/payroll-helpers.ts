@@ -76,14 +76,15 @@ export async function publishPayRules(ctx: TestContext, W: AttWorld): Promise<Re
  * Three people in one semi-monthly pay group, paid monthly, daily and hourly, with a week and a half of punches, for the
  * period 1 to 15 March 2025 (Mon 3 March is the first working day; 1, 2, 8, 9 and 15 March are rest days).
  */
-export async function payrollWorld(ctx: TestContext, label = "pay", opts: { rules?: boolean } = {}): Promise<PayrollWorld> {
+export async function payrollWorld(ctx: TestContext, label = "pay", opts: { rules?: boolean; banks?: boolean } = {}): Promise<PayrollWorld> {
   const W = await attWorld(ctx, label);
   const T = W.T.tenantId;
-  const emp3 = await W.person("employee", { managerEmployeeId: W.mgr.empId });
+  // the hourly person has government numbers on file (the others do not), so remittance and BIR data can be checked against a real read
+  const emp3 = await W.person("employee", { managerEmployeeId: W.mgr.empId, sssNo: "33-1234567-8", philhealthNo: "12-345678901-2", pagibigNo: "1234-5678-9012", tin: "123-456-789" });
   const comp = (over: Record<string, unknown>) => ({ effectiveFrom: "2024-02-01", dailyRateFactor: 261, isMinimumWageEarner: false, reason: "Hire", ...over });
   const payroll = W.S.payroll.principal;
-  await ctx.services.employees.setCompensation(T, payroll, W.emp.empId, comp({ payBasis: "monthly", basicRate: "26100", allowances: [{ component: "RICE", amount: "1500" }] }));
-  await ctx.services.employees.setCompensation(T, payroll, W.emp2.empId, comp({ payBasis: "daily", basicRate: "1200" }));
+  await ctx.services.employees.setCompensation(T, payroll, W.emp.empId, comp({ payBasis: "monthly", basicRate: "26100", allowances: [{ component: "RICE", amount: "1500" }], ...(opts.banks ? { bankAccount: "1000200030001" } : {}) }));
+  await ctx.services.employees.setCompensation(T, payroll, W.emp2.empId, comp({ payBasis: "daily", basicRate: "1200", ...(opts.banks ? { bankAccount: "4000500060002" } : {}) }));
   await ctx.services.employees.setCompensation(T, payroll, emp3.empId, comp({ payBasis: "hourly", basicRate: "150" }));
 
   const A = ctx.services.attendance;

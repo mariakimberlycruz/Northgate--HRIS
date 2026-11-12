@@ -13,6 +13,7 @@ import { DocumentsController } from "./controllers/documents.controller.js";
 import { AttendanceController } from "./controllers/attendance.controller.js";
 import { LeaveController } from "./controllers/leave.controller.js";
 import { PayrollController } from "./controllers/payroll.controller.js";
+import { PayrollOutputsController } from "./controllers/payroll-outputs.controller.js";
 import { PlatformRulesController, RulesController } from "./controllers/rules.controller.js";
 import { EmployeesController } from "./controllers/employees.controller.js";
 import { NotificationsController } from "./controllers/notifications.controller.js";
@@ -42,6 +43,7 @@ export class AppModule {
         LeaveController,
         AttendanceController,
         PayrollController,
+        PayrollOutputsController,
         PlatformRulesController,
       ],
       providers: [

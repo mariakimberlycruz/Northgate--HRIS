@@ -61,6 +61,7 @@ export const PERMISSIONS = [
   "payroll.prepare",
   "payroll.approve",
   "payroll.manage",
+  "payslip.read",
 ] as const;
 const KNOWN = new Set<string>(PERMISSIONS);
 // rules.verify belongs to the platform: the vendor's payroll specialist verifies statutory rules for every tenant
@@ -184,6 +185,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "attendance.read", scope: "own" },
       { permission: "attendance.punch", scope: "own" },
       { permission: "attendance.request", scope: "own" },
+      { permission: "payslip.read", scope: "own" },
     ],
   },
   employee: {
@@ -200,6 +202,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "attendance.read", scope: "own" },
       { permission: "attendance.punch", scope: "own" },
       { permission: "attendance.request", scope: "own" },
+      { permission: "payslip.read", scope: "own" },
     ],
   },
   auditor: {

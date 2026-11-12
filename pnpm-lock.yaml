@@ -541,6 +541,9 @@ importers:
 
   platform/payroll:
     dependencies:
+      '@northgate/platform-adapters':
+        specifier: workspace:*
+        version: link:../adapters
       '@northgate/platform-attendance':
         specifier: workspace:*
         version: link:../attendance

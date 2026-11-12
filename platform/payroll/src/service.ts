@@ -8,7 +8,7 @@ import { businessDate } from "@northgate/platform-hr";
 import { authorize, type Principal } from "@northgate/platform-identity";
 import { ExpressionError, runRule, type RuleBody, type RuleService } from "@northgate/platform-rules";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
-import { addDays, buildLoanSchedule, deferToKeepNetPositive, employedFraction, periodDays, periodsPerMonth, round2, workPay, type Deduction } from "./calc.js";
+import { addDays, addMonths, buildLoanSchedule, deferToKeepNetPositive, employedFraction, periodDays, periodsPerMonth, round2, workPay, type Deduction } from "./calc.js";
 
 type Row = Record<string, any>;
 const fail = (status: number, code: string, message: string, details?: unknown) => new DomainError(status, code, message, details);
@@ -43,11 +43,14 @@ const NUMBER_VARIABLES = [
   "ot_minutes_ordinary", "ot_minutes_rest_day", "ot_minutes_regular_holiday", "ot_minutes_special_nonworking",
   "worked_minutes_rest_day", "worked_minutes_regular_holiday", "worked_minutes_special_nonworking",
   "gross", "taxable_income", "pre_tax_deductions",
+  // Block 12 (D92): what the statutory rules need. The monthly figures are the person's full monthly pay (not pro-rated, not
+  // reduced by absences); the year-to-date figures come from this person's locked, paid or posted runs earlier in the same year.
+  "monthly_compensation", "monthly_basic_salary", "periods_per_month", "ytd_taxable_income", "tax_withheld_ytd", "annual_taxable_income",
 ] as const;
 const BOOLEAN_VARIABLES = ["is_minimum_wage_earner"] as const;
 const KNOWN = new Set<string>([...NUMBER_VARIABLES, ...BOOLEAN_VARIABLES]);
 /** Not yet known when earnings are worked out. */
-const TOTALS = new Set(["gross", "taxable_income", "pre_tax_deductions"]);
+const TOTALS = new Set(["gross", "taxable_income", "pre_tax_deductions", "annual_taxable_income"]);
 const RESERVED_CODES = new Set(["BASIC", "ABSENCE", "LATE", "UNDERTIME", "LOAN", "ADJ"]);
 
 const MONEY_RE = /^-?\d{1,14}(\.\d{1,4})?$/;
@@ -59,6 +62,13 @@ const componentInput = z
   .object({
     code: z.string().regex(/^[A-Z][A-Z0-9_]{0,15}$/), name: z.string().trim().min(1).max(100), kind: z.enum(["earning", "deduction", "employer_contribution", "tax"]),
     source: z.enum(["rule", "allowance"]), ruleKey: z.string().max(80).optional(), taxable: z.boolean().optional(), preTax: z.boolean().optional(), sortOrder: z.number().int().min(0).max(10000).optional(),
+    // when the component applies (a year-end adjustment replaces the ordinary withholding in the last period of the year or at separation)
+    applyWhen: z.enum(["always", "year_end", "not_year_end"]).optional(),
+    // a monthly figure (a contribution) in a semi-monthly group: all of it, split equally over the periods, or all in the last period of the month
+    monthlyBasis: z.enum(["whole", "split", "last_period"]).optional(),
+    // which agency a deduction, employer contribution or tax is remitted to, and what part of it this is (for the remittance files)
+    remitAgency: z.enum(["sss", "philhealth", "pagibig", "bir"]).optional(),
+    remitPart: z.enum(["employee", "employer", "ec", "tax"]).optional(),
   })
   .strict();
 const runInput = z.object({ payGroupId: z.string(), periodStart: z.string(), periodEnd: z.string(), payDate: z.string() }).strict();
@@ -234,6 +244,8 @@ interface ComponentRule {
   taxable: boolean;
   preTax: boolean;
   sortOrder: number;
+  applyWhen: "always" | "year_end" | "not_year_end";
+  monthlyBasis: "whole" | "split" | "last_period";
 }
 
 /**
@@ -316,6 +328,10 @@ export class PayrollService {
     if (v.source === "allowance" && v.kind !== "earning") throw fail(400, "validation_error", "Invalid request: an allowance is an earning.");
     if ((v.source === "rule") !== (v.ruleKey !== undefined)) throw fail(400, "validation_error", "Invalid request: a rule component needs ruleKey, an allowance does not take one.");
     if (v.preTax && v.kind !== "deduction") throw fail(400, "validation_error", "Invalid request: only a deduction can be pre-tax.");
+    if ((v.remitAgency === undefined) !== (v.remitPart === undefined)) throw fail(400, "validation_error", "Invalid request: remitAgency and remitPart go together.");
+    if (v.remitPart !== undefined && !((v.remitPart === "employee" && v.kind === "deduction") || ((v.remitPart === "employer" || v.remitPart === "ec") && v.kind === "employer_contribution") || (v.remitPart === "tax" && v.kind === "tax"))) {
+      throw fail(400, "validation_error", "Invalid request: an employee part is a deduction, an employer or EC part an employer contribution, a tax part a tax.");
+    }
     return this.d.db.withTenant(tenantId, async (tx) => {
       if ((await tx.query(`SELECT 1 FROM pay_component WHERE code = $1 AND deleted_at IS NULL`, [v.code])).length > 0) throw fail(409, "duplicate_code", "A pay component with that code already exists.");
       if (v.ruleKey !== undefined) {
@@ -326,8 +342,8 @@ export class PayrollService {
       }
       const id = newId();
       await tx.query(
-        `INSERT INTO pay_component (id, tenant_id, code, name, kind, source, rule_key, taxable, pre_tax, sort_order, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [id, tenantId, v.code, v.name, v.kind, v.source, v.ruleKey ?? null, v.kind === "earning" ? v.taxable ?? true : false, v.preTax ?? false, v.sortOrder ?? 100, principal.userId],
+        `INSERT INTO pay_component (id, tenant_id, code, name, kind, source, rule_key, taxable, pre_tax, sort_order, apply_when, monthly_basis, remit_agency, remit_part, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+        [id, tenantId, v.code, v.name, v.kind, v.source, v.ruleKey ?? null, v.kind === "earning" ? v.taxable ?? true : false, v.preTax ?? false, v.sortOrder ?? 100, v.applyWhen ?? "always", v.monthlyBasis ?? "whole", v.remitAgency ?? null, v.remitPart ?? null, principal.userId],
       );
       await recordAudit(tx, { tenantId, action: "pay_component.create", entity: "pay_component", entityId: id, actorUserId: principal.userId, after: { code: v.code, kind: v.kind, ruleKey: v.ruleKey ?? null }, occurredAt: this.d.clock.now() });
       return { id };
@@ -346,7 +362,7 @@ export class PayrollService {
     this.need(principal, tenantId, "payroll.read", "payroll.manage");
     const rows = await this.d.db.withTenant(tenantId, (tx) => tx.query(`SELECT * FROM pay_component WHERE deleted_at IS NULL ORDER BY kind, sort_order, code`));
     return {
-      items: rows.map((r) => ({ id: r["id"], code: r["code"], name: r["name"], kind: r["kind"], source: r["source"], ruleKey: r["rule_key"], taxable: r["taxable"], preTax: r["pre_tax"], sortOrder: r["sort_order"], active: r["active"] })),
+      items: rows.map((r) => ({ id: r["id"], code: r["code"], name: r["name"], kind: r["kind"], source: r["source"], ruleKey: r["rule_key"], taxable: r["taxable"], preTax: r["pre_tax"], sortOrder: r["sort_order"], active: r["active"], applyWhen: r["apply_when"], monthlyBasis: r["monthly_basis"], remitAgency: r["remit_agency"], remitPart: r["remit_part"] })),
     };
   }
 
@@ -385,7 +401,7 @@ export class PayrollService {
         throw e;
       }
       this.checkVariables(c["rule_key"], v.body, c["kind"]);
-      out.push({ code: c["code"], name: c["name"], kind: c["kind"], ruleKey: c["rule_key"], versionId: v.id, version: v.version, packVersion: v.packVersion, body: v.body, taxable: c["taxable"], preTax: c["pre_tax"], sortOrder: c["sort_order"] });
+      out.push({ code: c["code"], name: c["name"], kind: c["kind"], ruleKey: c["rule_key"], versionId: v.id, version: v.version, packVersion: v.packVersion, body: v.body, taxable: c["taxable"], preTax: c["pre_tax"], sortOrder: c["sort_order"], applyWhen: c["apply_when"], monthlyBasis: c["monthly_basis"] });
     }
     return out;
   }
@@ -719,7 +735,18 @@ export class PayrollService {
         [employeeId, run["pe"]],
       );
 
+      // this person's year to date, from locked, paid or posted runs earlier in the same calendar year (D92)
+      const [ytdRow] = await tx.query(
+        `SELECT COALESCE(SUM(CASE WHEN l.taxable THEN l.amount ELSE 0 END) - SUM(CASE WHEN l.pre_tax THEN l.amount ELSE 0 END), 0) AS taxable,
+                COALESCE(SUM(CASE WHEN l.kind = 'tax' THEN l.amount ELSE 0 END), 0) AS tax
+           FROM payroll_line l JOIN payroll_run r ON r.id = l.run_id
+          WHERE l.employee_id = $1 AND r.status IN ('locked', 'paid', 'posted') AND r.period_end >= date_trunc('year', $2::date) AND r.period_end < $2::date`,
+        [employeeId, run["ps"]],
+      );
+      const ytd = { taxable: new Decimal(ytdRow?.["taxable"] ?? 0).toFixed(4), tax: new Decimal(ytdRow?.["tax"] ?? 0).toFixed(4) };
+
       const hash = sha(JSON.stringify({
+        ytd,
         ps: run["ps"], pe: run["pe"], pd: run["pd"], hpd: String(group["hours_per_day"]), freq: group["frequency"], hired: emp["hired_s"], sep: emp["sep_s"],
         comp: [comp["id"], comp["version"], comp["pay_basis"], comp["daily_rate_factor"], comp["is_minimum_wage_earner"], comp["allowances"]],
         days: days.map((x) => [x["workDate"], x["status"], x["dayType"], x["scheduledMinutes"], x["workedMinutes"], x["lateMinutes"], x["undertimeMinutes"], x["otMinutesApproved"], x["ndMinutes"]]),
@@ -733,7 +760,7 @@ export class PayrollService {
         { key: "salary", blob: comp["basic_rate_enc"], aad: `employee_compensation.basic_rate_enc.${comp["id"]}` },
       ]);
 
-      const out = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, secret["salary"]!);
+      const out = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, secret["salary"]!, ytd);
       await tx.query(`DELETE FROM payroll_line WHERE run_employee_id = $1`, [rowRes["id"]]);
       let seq = 0;
       for (const l of out.lines) {
@@ -761,7 +788,7 @@ export class PayrollService {
   }
 
   /** The pipeline for one person, in memory: attendance, basic pay, earnings, gross, contributions, tax, other deductions, net. */
-  private work(run: Row, group: Row, rules: ComponentRule[], allowanceComps: AllowanceComp[], emp: Row, comp: Row, days: Array<Record<string, any>>, adjustments: Row[], installments: Row[], salary: string) {
+  private work(run: Row, group: Row, allRules: ComponentRule[], allowanceComps: AllowanceComp[], emp: Row, comp: Row, days: Array<Record<string, any>>, adjustments: Row[], installments: Row[], salary: string, ytd: { taxable: string; tax: string }) {
     type Line = {
       code: string; description: string; kind: string; amount: Decimal; quantity?: Decimal | undefined; rate?: Decimal | undefined; taxable: boolean; preTax: boolean;
       formulaRef?: string | undefined; ruleVersionId?: string | undefined; refType?: string | undefined; refId?: string | undefined;
@@ -784,7 +811,15 @@ export class PayrollService {
       payBasis, rate: salary, factor: comp["daily_rate_factor"], hoursPerDay: group["hours_per_day"], periodsPerMonth: periodsPerMonth(group["frequency"]), fraction, daysPresent, daysLeave, regularMinutes,
     });
 
+    const ppm = periodsPerMonth(group["frequency"]);
+    const monthlyPay = payBasis === "monthly" ? new Decimal(salary) : payBasis === "daily" ? wp.dailyRate.times(comp["daily_rate_factor"]).div(12) : wp.hourlyRate.times(group["hours_per_day"]).times(comp["daily_rate_factor"]).div(12);
+    // the last period of a month ends on its last day; the year ends on 31 December; a separation inside the period also closes the year for this person
+    const lastDayOfMonth = addDays(addMonths(periodEnd.slice(0, 7) + "-01", 1), -1) === periodEnd;
+    const yearEnd = (periodEnd.slice(5) === "12-31") || (emp["sep_s"] !== null && emp["sep_s"] >= periodStart && emp["sep_s"] <= periodEnd);
+    const rules = allRules.filter((r) => r.applyWhen === "always" || (r.applyWhen === "year_end") === yearEnd);
+
     const vars: Record<string, string | boolean> = {
+      monthly_compensation: monthlyPay.toFixed(4), monthly_basic_salary: monthlyPay.toFixed(4), periods_per_month: String(ppm), ytd_taxable_income: ytd.taxable, tax_withheld_ytd: ytd.tax, annual_taxable_income: "0",
       basic_period: wp.basic.toFixed(4), daily_rate: wp.dailyRate.toFixed(4), hourly_rate: wp.hourlyRate.toFixed(4), minute_rate: wp.minuteRate.toFixed(4), hours_per_day: String(group["hours_per_day"]),
       period_days: String(periodDays(periodStart, periodEnd)), days_present: String(daysPresent), days_absent: String(daysAbsent), days_leave: String(daysLeave),
       unworked_regular_holidays: String(days.filter((x) => x["status"] === "holiday" && x["dayType"] === "regular_holiday").length),
@@ -815,7 +850,10 @@ export class PayrollService {
       try {
         const res = runRule(r.body, inputs);
         if (typeof res.value !== "string" || !/^-?\d+(\.\d+)?$/.test(res.value)) throw new EmployeeProblem(`Rule "${r.ruleKey}" did not give a number.`);
-        return new Decimal(res.value);
+        const value = new Decimal(res.value);
+        if (r.monthlyBasis === "split") return round2(value.div(ppm));
+        if (r.monthlyBasis === "last_period") return lastDayOfMonth ? value : new Decimal(0);
+        return value;
       } catch (e) {
         if (e instanceof EmployeeProblem) throw e;
         if (e instanceof ExpressionError || e instanceof DomainError) throw new EmployeeProblem(`Rule "${r.ruleKey}" could not be worked out: ${e.message}`);
@@ -865,11 +903,12 @@ export class PayrollService {
       vars["gross"] = gross.toFixed(4);
       vars["taxable_income"] = taxable.toFixed(4);
       vars["pre_tax_deductions"] = preTaxTotal.toFixed(4);
+      vars["annual_taxable_income"] = new Decimal(ytd.taxable).plus(taxable).toFixed(4);
     };
     refresh();
     const nonNegative = (r: ComponentRule): Decimal => {
       const v = evalRule(r);
-      if (v.isNegative()) throw new EmployeeProblem(`Rule "${r.ruleKey}" gave a negative amount.`);
+      if (v.isNegative() && r.kind !== "tax") throw new EmployeeProblem(`Rule "${r.ruleKey}" gave a negative amount.`);
       return v;
     };
 

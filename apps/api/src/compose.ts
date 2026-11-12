@@ -4,7 +4,7 @@ import { Db, systemClock, type Clock } from "@northgate/platform-db";
 import { DocumentService } from "@northgate/platform-documents";
 import { AttendanceService } from "@northgate/platform-attendance";
 import { LeaveService } from "@northgate/platform-leave";
-import { PayrollService } from "@northgate/platform-payroll";
+import { PayrollOutputsService, PayrollService } from "@northgate/platform-payroll";
 import { CountryPackService, RuleService } from "@northgate/platform-rules";
 import { EmployeeImportService, EmployeeService, OrgService, PgOrgResolver, pgActiveSeatCounter } from "@northgate/platform-hr";
 import { AccessService, AuthService, ProvisioningService, RoleService, SessionService, TokenService, UserService } from "@northgate/platform-identity";
@@ -59,6 +59,7 @@ export interface Services {
   leave: LeaveService;
   attendance: AttendanceService;
   payroll: PayrollService;
+  payrollOutputs: PayrollOutputsService;
   countryPacks: CountryPackService;
   tenants: TenantService;
   seats: SeatService;
@@ -110,6 +111,7 @@ export function buildServices(o: ServicesOptions): Services {
     leave: new LeaveService({ db, clock, workflow, rules }),
     attendance,
     payroll: new PayrollService({ db, clock, sensitive, rules, attendance }),
+    payrollOutputs: new PayrollOutputsService({ db, clock, sensitive, cipher, storage: o.storage ?? null }),
     countryPacks: new CountryPackService(db, clock),
     tenants,
     seats,

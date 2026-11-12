@@ -90,6 +90,13 @@ beforeAll(async () => {
   for (const p of ["", "/compute", "/review", "/approve", "/lock", "/pay", "/post", "/void", "/exclude", "/include", "/employees", "/lines"]) targets[`/v1/payroll/runs/{id}${p}`] = bRun.id;
   targets["/v1/payroll/adjustments/{id}/cancel"] = bAdj.id;
   for (const p of ["", "/cancel"]) targets[`/v1/payroll/loans/{id}${p}`] = bLoan.id;
+  // Block 12: outputs of a run, a parallel-run import, and downloads (tenant B has no output to point at yet, so an import's id stands in: it is B's, and A must not see it)
+  const bImport = await ctx.services.payrollOutputs.importParallel(B.tenantId, bOfficer, { payGroupId: bGroup.id, periodStart: "2025-03-01", periodEnd: "2025-03-15", label: "B import", csv: ["employee_no,component_code,amount", "B1,BASIC,1.00"].join(String.fromCharCode(10)) });
+  for (const p of ["/outputs", "/payslips", "/register", "/bank-file", "/journal", "/variance"]) targets[`/v1/payroll/runs/{id}${p}`] = bRun.id;
+  targets["/v1/payroll/outputs/{id}/download"] = bImport.id;
+  targets["/v1/payroll/parallel-imports/{id}/compare"] = bImport.id;
+  targets["/v1/payroll/groups/{id}/convergence"] = bGroup.id;
+  targets["/v1/me/payslips/{id}/download"] = bImport.id;
   targets["/v1/org/positions/{id}"] = bPos;
   targets["/v1/org/departments/{id}"] = bDept;
   for (const p of ["", "/versions", "/download-link"]) targets[`/v1/documents/{id}${p}`] = bDoc.id;
@@ -135,7 +142,7 @@ describe("AC-01 tenant isolation at the API layer", () => {
         checked++;
       }
     }
-    expect(checked).toBeGreaterThanOrEqual(66);
+    expect(checked).toBeGreaterThanOrEqual(76);
   });
 
   it("left tenant B's data untouched by those attempts", async () => {

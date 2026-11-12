@@ -13,6 +13,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@northgate/platform-adapters": "workspace:*",
     "@northgate/platform-attendance": "workspace:*",
     "@northgate/platform-audit": "workspace:*",
     "@northgate/platform-db": "workspace:*",

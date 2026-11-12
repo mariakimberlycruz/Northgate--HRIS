@@ -126,3 +126,15 @@ Also: attendance days gain their lock from payroll (D84). Audit actions added: `
 
 ## Block 11 (Philippine Country Pack v1): no migration
 No table changed. The pack is data: `platform/country-packs/ph/v1/manifest.json`, installed into a tenant through the existing platform endpoint into `rule_set` and `rule_version` (origin `platform_pack`, verification `unverified`). Sources are in `inputs/SOURCES.md`; rules and sources are listed in `outputs/country-pack-ph-v1-rules.md`.
+
+## Migration 0010 (Block 12, payroll outputs and statutory wiring)
+| Table | Purpose | Notes |
+|---|---|---|
+| pay_component (new columns) | How a component behaves in a run and where it is remitted | `apply_when` always, year_end or not_year_end (a year-end adjustment replaces ordinary withholding in the period that ends 31 December, or in the period of a separation); `monthly_basis` whole, split (equal share per period, rounded half up) or last_period (all of it in the period that ends on the last day of the month); `remit_agency` sss, philhealth, pagibig or bir with `remit_part` employee, employer, ec or tax (CHECKs tie the part to the component kind) |
+| payroll_output | A generated output of a run | kind payslip, register, bank_file, journal, remittance, bir_data, parallel_comparison; `storage_key` points at the encrypted object, `sha256` is the hash of the plain content; append-only for every role (a trigger blocks UPDATE and DELETE); a trigger refuses any kind but parallel_comparison unless the run is locked, paid or posted; payslips carry `employee_id` |
+| bank_file_template | A bank's file layout, uploaded by the tenant as JSON | code unique per tenant; layout validated by the application (delimited or fixed width, columns, header, trailer) |
+| journal_mapping | The account each component posts to | code (a component code, or NET_PAY), `account`, `counter_account` (required for employer contributions) |
+| parallel_import | The customer's current payroll results for a period | one row per file; the same file twice for the same group and period is refused by a unique index on the hash |
+| parallel_import_row | One person and component of an import | employee_no, component_code, amount (NUMERIC(18,4)) |
+
+Also: permission `payslip.read` (own scope: Employee and Manager). Payroll variable catalogue gains `monthly_compensation`, `monthly_basic_salary`, `periods_per_month`, `ytd_taxable_income`, `tax_withheld_ytd` and `annual_taxable_income`. Audit actions added: `bank_file_template.create`, `journal_mapping.set`, `parallel_import.create`, and `payroll_output.<kind>` for each generated output.
