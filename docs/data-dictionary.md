@@ -138,3 +138,19 @@ No table changed. The pack is data: `platform/country-packs/ph/v1/manifest.json`
 | parallel_import_row | One person and component of an import | employee_no, component_code, amount (NUMERIC(18,4)) |
 
 Also: permission `payslip.read` (own scope: Employee and Manager). Payroll variable catalogue gains `monthly_compensation`, `monthly_basic_salary`, `periods_per_month`, `ytd_taxable_income`, `tax_withheld_ytd` and `annual_taxable_income`. Audit actions added: `bank_file_template.create`, `journal_mapping.set`, `parallel_import.create`, and `payroll_output.<kind>` for each generated output.
+
+## Migration 0011 (Block 13, reporting, portal and integration)
+| Table | Purpose | Notes |
+|---|---|---|
+| saved_report | A report with its parameters | owner, name unique per owner (case-insensitive), `shared` lets others who may run that report use it |
+| report_schedule | A saved report run on a schedule | daily, weekly or monthly; `next_run_at` (06:00 Manila the next day to start); runs as the person who scheduled it, with their permissions at run time; `last_error` records a failure |
+| report_export | A generated CSV or PDF | encrypted in object storage, `sha256` of the plain content, owner only; insert-only |
+| announcement | A notice for the portal | audience all or managers, `publish_at`, `expires_at`; soft-deleted |
+| api_client | An integration client | `key_prefix` (public part of the key), `secret_hash` (SHA-256 of a 256-bit random secret; the secret is shown once), `scopes`, `rate_limit_per_minute`, status active or revoked, `expires_at`, `last_used_at` |
+| api_client_token | A token from the OAuth2 client-credentials grant | only the hash; one hour; deleted when the client is revoked (the one table where a row is deleted: housekeeping of expired tokens) |
+| webhook_endpoint | A webhook target | `url`, `secret_enc` (the signing secret, encrypted with the tenant key), `topics` (audit action names, prefixes like `employee.*`, or `*`), active |
+| webhook_delivery | One event to one endpoint | `event_id` is the audit row it came from; unique per endpoint; status pending, delivered or failed; attempts and next attempt; `payload` is a thin event |
+| webhook_attempt | The log of each attempt | HTTP status, error, duration; insert-only |
+| webhook_cursor | How far the webhook sweep has read a tenant's audit log | one row per tenant |
+
+Also: permissions `report.read`, `report.manage`, `directory.read`, `announcement.manage`, `integration.manage`. Audit actions added: `report.run`, `report.denied`, `report.export`, `saved_report.create`, `saved_report.delete`, `report_schedule.create`, `report_schedule.active`, `announcement.create`, `.update`, `.delete`, `api_client.create`, `.revoke`, `webhook_endpoint.create`, `.active`, `.delete`, `webhook_delivery.redeliver`.

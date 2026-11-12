@@ -3,6 +3,7 @@ import pg from "pg";
 import * as OTPAuth from "otpauth";
 import { SignJWT } from "jose";
 import type { INestApplication } from "@nestjs/common";
+import type { WebhookTransport } from "@northgate/platform-integration";
 import { buildServices, createApp, type Services } from "../../apps/api/src/compose";
 import type { ActiveSeatCounter } from "@northgate/platform-tenant";
 import { FakeScanner, FakeStorage } from "./fakes";
@@ -87,7 +88,7 @@ export interface TestContext {
   close(): Promise<void>;
 }
 
-export async function createTestContext(opts: { seatCounter?: ActiveSeatCounter } = {}): Promise<TestContext> {
+export async function createTestContext(opts: { seatCounter?: ActiveSeatCounter; webhookTransport?: WebhookTransport } = {}): Promise<TestContext> {
   const clock = new FakeClock();
   const storage = new FakeStorage();
   const scanner = new FakeScanner();
@@ -102,6 +103,9 @@ export async function createTestContext(opts: { seatCounter?: ActiveSeatCounter 
     kmsMasterKey: randomBytes(32),
     clock,
     ...(opts.seatCounter ? { seatCounter: opts.seatCounter } : {}),
+    ...(opts.webhookTransport ? { webhookTransport: opts.webhookTransport } : {}),
+    allowLocalWebhookTargets: true,
+    webhookLagMs: 0,
   });
   const app = await createApp(services);
   await app.listen(0, "127.0.0.1");

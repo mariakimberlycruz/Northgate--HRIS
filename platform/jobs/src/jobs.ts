@@ -13,6 +13,8 @@ export interface JobDeps {
   roles: { syncAllTenants(): Promise<unknown> };
   leave: { sweepAll(): Promise<unknown> };
   attendance: { sweepAll(): Promise<unknown> };
+  reporting: { sweepAll(): Promise<unknown> };
+  integration: { sweepAll(): Promise<unknown> };
 }
 
 export interface JobDefinition {
@@ -39,6 +41,10 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   { name: "leave.daily", cron: "30 1 * * *", tz: "Asia/Manila" },
   // attendance: consume recompute requests, then compute yesterday and today (01:45 Manila time); a day is only written when its inputs changed
   { name: "attendance.daily", cron: "45 1 * * *", tz: "Asia/Manila" },
+  // scheduled reports that have come due (every 15 minutes); each runs as the person who scheduled it
+  { name: "reports.scheduled", everyMs: 15 * 60_000 },
+  // webhooks: queue deliveries for new audit events and send what is due, with back-off (every 10 seconds)
+  { name: "webhooks.sweep", everyMs: 10_000 },
   // BRS C5: alert when the dead-letter queue exceeds 100
   { name: "outbox.dlq_check", everyMs: 5 * 60_000 },
   // nightly audit-chain verification (AC-28), 02:17 Manila time
@@ -54,6 +60,8 @@ const HANDLERS: Record<string, (d: JobDeps) => Promise<unknown>> = {
   "roles.sync_defaults": (d) => d.roles.syncAllTenants(),
   "leave.daily": (d) => d.leave.sweepAll(),
   "attendance.daily": (d) => d.attendance.sweepAll(),
+  "reports.scheduled": (d) => d.reporting.sweepAll(),
+  "webhooks.sweep": (d) => d.integration.sweepAll(),
   "outbox.dlq_check": async (d) => {
     const s = await d.outbox.stats();
     if (s.alert) throw new Error(`outbox dead-letter queue is over its threshold: ${s.dead} dead, ${s.pending} pending`);

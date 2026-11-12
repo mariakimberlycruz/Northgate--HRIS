@@ -4,7 +4,10 @@ import { Db, systemClock, type Clock } from "@northgate/platform-db";
 import { DocumentService } from "@northgate/platform-documents";
 import { AttendanceService } from "@northgate/platform-attendance";
 import { LeaveService } from "@northgate/platform-leave";
+import { IntegrationService, type WebhookTransport } from "@northgate/platform-integration";
 import { PayrollOutputsService, PayrollService } from "@northgate/platform-payroll";
+import { PortalService } from "@northgate/platform-portal";
+import { ReportingService } from "@northgate/platform-reporting";
 import { CountryPackService, RuleService } from "@northgate/platform-rules";
 import { EmployeeImportService, EmployeeService, OrgService, PgOrgResolver, pgActiveSeatCounter } from "@northgate/platform-hr";
 import { AccessService, AuthService, ProvisioningService, RoleService, SessionService, TokenService, UserService } from "@northgate/platform-identity";
@@ -40,6 +43,10 @@ export interface ServicesOptions {
   /** Only the worker sends mail; the api uses the service for the notification centre and settings. */
   email?: EmailAdapter;
   accessTtlSeconds?: number;
+  /** Webhook delivery: a fake in tests; real HTTP otherwise. Local and plain-http targets are for development only. */
+  webhookTransport?: WebhookTransport;
+  allowLocalWebhookTargets?: boolean;
+  webhookLagMs?: number;
 }
 
 export interface Services {
@@ -60,6 +67,9 @@ export interface Services {
   attendance: AttendanceService;
   payroll: PayrollService;
   payrollOutputs: PayrollOutputsService;
+  reporting: ReportingService;
+  portal: PortalService;
+  integration: IntegrationService;
   countryPacks: CountryPackService;
   tenants: TenantService;
   seats: SeatService;
@@ -94,6 +104,7 @@ export function buildServices(o: ServicesOptions): Services {
   const workflow = new WorkflowService(db, clock, outbox, o.orgResolver ?? new PgOrgResolver(clock));
   const attendance = new AttendanceService({ db, clock, workflow });
   const employees = new EmployeeService({ db, clock, cipher, outbox, seats, sensitive });
+  const access = new AccessService(db, clock);
   return {
     db,
     clock,
@@ -112,12 +123,15 @@ export function buildServices(o: ServicesOptions): Services {
     attendance,
     payroll: new PayrollService({ db, clock, sensitive, rules, attendance }),
     payrollOutputs: new PayrollOutputsService({ db, clock, sensitive, cipher, storage: o.storage ?? null }),
+    reporting: new ReportingService({ db, clock, sensitive, cipher, storage: o.storage ?? null, loadPrincipal: (t, u) => access.loadPrincipal(t, u) }),
+    portal: new PortalService({ db, clock }),
+    integration: new IntegrationService({ db, clock, cipher, ...(o.webhookTransport ? { transport: o.webhookTransport } : {}), allowLocalTargets: o.allowLocalWebhookTargets ?? false, ...(o.webhookLagMs !== undefined ? { lagMs: o.webhookLagMs } : {}) }),
     countryPacks: new CountryPackService(db, clock),
     tenants,
     seats,
     tokens,
     auth: new AuthService(db, tenants, tokens, cipher, clock),
-    access: new AccessService(db, clock),
+    access,
     users,
     roles: new RoleService(db),
     sessions: new SessionService(db, clock),

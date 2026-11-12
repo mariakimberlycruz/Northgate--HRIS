@@ -17,6 +17,9 @@ export default defineConfig({
       "@northgate/platform-leave": src("./platform/leave/src/index.ts"),
       "@northgate/platform-attendance": src("./platform/attendance/src/index.ts"),
       "@northgate/platform-payroll": src("./platform/payroll/src/index.ts"),
+      "@northgate/platform-reporting": src("./platform/reporting/src/index.ts"),
+      "@northgate/platform-portal": src("./platform/portal/src/index.ts"),
+      "@northgate/platform-integration": src("./platform/integration/src/index.ts"),
       "@northgate/platform-notifications": src("./platform/notifications/src/index.ts"),
       "@northgate/platform-hr": src("./platform/hr/src/index.ts"),
       "@northgate/platform-documents": src("./platform/documents/src/index.ts"),
@@ -25,7 +28,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["tests/**/*.test.ts", "apps/**/*.test.ts", "packages/**/*.test.ts", "platform/**/*.test.ts"],
+    include: ["tests/**/*.test.ts", "apps/**/*.test.ts", "apps/**/*.test.tsx", "packages/**/*.test.ts", "platform/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/dist/**"],
     globalSetup: ["./tests/integration/global-setup.ts"],
     testTimeout: 30_000,

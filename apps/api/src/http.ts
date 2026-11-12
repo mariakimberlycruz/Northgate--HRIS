@@ -67,6 +67,13 @@ export class AuthGuard implements CanActivate {
     const match = raw?.match(/^Bearer\s+(\S+)$/i);
     if (!match) throw new DomainError(401, "unauthenticated", "Authentication is required.");
 
+    // an integration client: an API key or a token from the OAuth2 client-credentials grant, limited to the scopes it was given
+    if (/^ng[kt]_/.test(match[1]!)) {
+      const c = await this.s.integration.authenticate(match[1]!);
+      req.auth = { claims: { sub: c.clientId, tenantId: c.tenantId } as unknown as AccessClaims, principal: c.principal, sessionId: c.clientId, scope: "full" };
+      return true;
+    }
+
     const claims = await this.s.tokens.verifyAccess(match[1]!);
     let access;
     try {

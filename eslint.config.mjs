@@ -36,7 +36,7 @@ export default tseslint.config(
   },
   {
     // Database rows and JSON response bodies are untyped at these boundaries until a typed data layer exists.
-    files: ["platform/db/**", "platform/identity/**", "platform/tenant/**", "platform/workflow/**", "platform/notifications/**", "platform/hr/**", "platform/documents/**", "platform/rules/**", "platform/leave/**", "platform/attendance/**", "platform/payroll/**", "tests/**"],
+    files: ["platform/db/**", "platform/identity/**", "platform/tenant/**", "platform/workflow/**", "platform/notifications/**", "platform/hr/**", "platform/documents/**", "platform/rules/**", "platform/leave/**", "platform/attendance/**", "platform/payroll/**", "platform/reporting/**", "platform/portal/**", "platform/integration/**", "tests/**"],
     rules: { "@typescript-eslint/no-explicit-any": "off" },
   },
 );

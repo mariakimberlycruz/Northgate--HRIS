@@ -1,12 +1,14 @@
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
-import { createEmail } from "@northgate/platform-adapters";
-import { AuditChainVerifier } from "@northgate/platform-audit";
+import { createEmail, createKms, createSecrets, createStorage } from "@northgate/platform-adapters";
+import { AuditChainVerifier, SensitiveReader } from "@northgate/platform-audit";
 import { Db, systemClock } from "@northgate/platform-db";
+import { IntegrationService } from "@northgate/platform-integration";
+import { ReportingService } from "@northgate/platform-reporting";
 import { DocumentService } from "@northgate/platform-documents";
 import { HrSweeper, PgOrgResolver, pgActiveSeatCounter } from "@northgate/platform-hr";
-import { RoleService } from "@northgate/platform-identity";
-import { SeatService } from "@northgate/platform-tenant";
+import { AccessService, RoleService } from "@northgate/platform-identity";
+import { FieldCipher, PgDataKeyStore, SeatService } from "@northgate/platform-tenant";
 import { AttendanceService } from "@northgate/platform-attendance";
 import { LeaveService } from "@northgate/platform-leave";
 import { RuleService } from "@northgate/platform-rules";
@@ -19,6 +21,22 @@ const cfg = loadConfig();
 if (!cfg.databaseWorkerUrl) throw new Error("DATABASE_WORKER_URL is required for the worker role");
 
 const db = new Db({ appUrl: cfg.databaseUrl, workerUrl: cfg.databaseWorkerUrl });
+// From Block 13 the worker holds the encryption key and object storage: scheduled reports are stored encrypted, and a webhook's signing
+// secret is kept encrypted. Block 14's security review should weigh this against the earlier "worker holds no key material" posture (D100).
+const secrets = createSecrets(cfg.secretsProvider);
+const cipher = new FieldCipher(createKms(cfg.kmsProvider, { localMasterKey: Buffer.from(await secrets.get("KMS_LOCAL_MASTER_KEY"), "base64") }), new PgDataKeyStore(db));
+const storage =
+  cfg.storageProvider === "s3"
+    ? createStorage("s3", {
+        ...(cfg.storageBucket ? { bucket: cfg.storageBucket } : {}),
+        ...(cfg.storageEndpoint ? { endpoint: cfg.storageEndpoint } : {}),
+        region: cfg.storageRegion,
+        accessKeyId: await secrets.get("STORAGE_ACCESS_KEY_ID"),
+        secretAccessKey: await secrets.get("STORAGE_SECRET_ACCESS_KEY"),
+      })
+    : createStorage(cfg.storageProvider);
+await storage.ensureReady();
+const access = new AccessService(db, systemClock);
 const connection = new Redis(cfg.redisUrl, { maxRetriesPerRequest: null });
 
 // Outbox handlers are registered here as their blocks arrive; an unhandled topic retries and dead-letters visibly
@@ -46,6 +64,8 @@ const deps = {
   hr: new HrSweeper(db, systemClock, new SeatService(db, pgActiveSeatCounter, systemClock)),
   documents: new DocumentService({ db, clock: systemClock, cipher: null, outbox, storage: null, scanner: null, secret: "unused" }),
   roles: new RoleService(db),
+  reporting: new ReportingService({ db, clock: systemClock, sensitive: new SensitiveReader(db, cipher, systemClock), cipher, storage, loadPrincipal: (t, u) => access.loadPrincipal(t, u) }),
+  integration: new IntegrationService({ db, clock: systemClock, cipher, allowLocalTargets: process.env["WEBHOOK_ALLOW_LOCAL_TARGETS"] === "true" }),
 };
 
 const log = (level: string, msg: string, extra: Record<string, unknown> = {}) =>
@@ -56,7 +76,7 @@ const worker = new Worker(
   async (job) => {
     const result = await runJob(job.name, deps);
     // the frequent jobs (outbox dispatch every 5 s, SLA sweep every minute, digest every 15 minutes) only log when they did something
-    const quiet = job.name === "outbox.dispatch" || job.name === "workflow.sla_sweep" || job.name === "notification.digest";
+    const quiet = job.name === "outbox.dispatch" || job.name === "workflow.sla_sweep" || job.name === "notification.digest" || job.name === "webhooks.sweep" || job.name === "reports.scheduled";
     const did = typeof result === "object" && result !== null && Object.entries(result).some(([k, v]) => k !== "tenants" && typeof v === "number" && v > 0);
     if (!quiet || did) log("info", "job done", { job: job.name, result });
     return result;

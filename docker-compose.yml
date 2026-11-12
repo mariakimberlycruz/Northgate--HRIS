@@ -77,6 +77,8 @@ services:
       <<: *app-env
       ROLE: worker
       DATABASE_WORKER_URL: postgres://northgate_worker:northgate_worker_dev@postgres:5432/northgate
+      # Block 13: scheduled reports and webhook secrets are stored encrypted, so the worker now holds the (fake, dev-only) key too
+      KMS_LOCAL_MASTER_KEY: ZGV2LW9ubHktZmFrZS1rbXMtbWFzdGVyLWtleS0zMmI=
   scheduler:
     <<: *app
     environment: { <<: *app-env, ROLE: scheduler }

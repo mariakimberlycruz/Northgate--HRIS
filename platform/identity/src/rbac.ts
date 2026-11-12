@@ -62,6 +62,11 @@ export const PERMISSIONS = [
   "payroll.approve",
   "payroll.manage",
   "payslip.read",
+  "report.read",
+  "report.manage",
+  "directory.read",
+  "announcement.manage",
+  "integration.manage",
 ] as const;
 const KNOWN = new Set<string>(PERMISSIONS);
 // rules.verify belongs to the platform: the vendor's payroll specialist verifies statutory rules for every tenant
@@ -112,6 +117,11 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "attendance.manage", scope: "tenant" },
       { permission: "payroll.read", scope: "tenant" },
       { permission: "payroll.manage", scope: "tenant" },
+      { permission: "report.read", scope: "tenant" },
+      { permission: "report.manage", scope: "tenant" },
+      { permission: "directory.read", scope: "tenant" },
+      { permission: "announcement.manage", scope: "tenant" },
+      { permission: "integration.manage", scope: "tenant" },
     ],
   },
   hr_admin: {
@@ -135,6 +145,10 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "leave.manage", scope: "company" },
       { permission: "attendance.read", scope: "company" },
       { permission: "attendance.manage", scope: "company" },
+      { permission: "report.read", scope: "company" },
+      { permission: "report.manage", scope: "company" },
+      { permission: "directory.read", scope: "tenant" },
+      { permission: "announcement.manage", scope: "company" },
     ],
   },
   payroll_officer: {
@@ -153,6 +167,9 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "payroll.read", scope: "company" },
       { permission: "payroll.prepare", scope: "company" },
       { permission: "payroll.manage", scope: "company" },
+      { permission: "report.read", scope: "company" },
+      { permission: "report.manage", scope: "company" },
+      { permission: "directory.read", scope: "tenant" },
     ],
   },
   payroll_approver: {
@@ -167,6 +184,8 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "rules.publish", scope: "company" },
       { permission: "payroll.read", scope: "company" },
       { permission: "payroll.approve", scope: "company" },
+      { permission: "report.read", scope: "company" },
+      { permission: "directory.read", scope: "tenant" },
     ],
   },
   manager: {
@@ -186,6 +205,8 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "attendance.punch", scope: "own" },
       { permission: "attendance.request", scope: "own" },
       { permission: "payslip.read", scope: "own" },
+      { permission: "report.read", scope: "team" },
+      { permission: "directory.read", scope: "tenant" },
     ],
   },
   employee: {
@@ -203,6 +224,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "attendance.punch", scope: "own" },
       { permission: "attendance.request", scope: "own" },
       { permission: "payslip.read", scope: "own" },
+      { permission: "directory.read", scope: "tenant" },
     ],
   },
   auditor: {
@@ -216,6 +238,8 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "rules.read", scope: "company" },
       { permission: "leave.read", scope: "company" },
       { permission: "attendance.read", scope: "company" },
+      { permission: "report.read", scope: "company" },
+      { permission: "directory.read", scope: "tenant" },
     ],
   },
   integration_client: { name: "Integration Client", privileged: false, grants: [] },

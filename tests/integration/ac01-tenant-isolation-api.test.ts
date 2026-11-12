@@ -97,6 +97,21 @@ beforeAll(async () => {
   targets["/v1/payroll/parallel-imports/{id}/compare"] = bImport.id;
   targets["/v1/payroll/groups/{id}/convergence"] = bGroup.id;
   targets["/v1/me/payslips/{id}/download"] = bImport.id;
+  // Block 13: saved and scheduled reports, exports, announcements, API clients and webhooks that belong to tenant B
+  const bSaved = await ctx.services.reporting.saveReport(B.tenantId, bOwnerP, { name: "B headcount", reportKey: "headcount", shared: true });
+  const bSchedule = await ctx.services.reporting.schedule(B.tenantId, bOwnerP, { savedReportId: bSaved.id, frequency: "daily" });
+  const bExport = await ctx.services.reporting.exportReport(B.tenantId, bOwnerP, "headcount", { format: "csv" });
+  const bAnn = await ctx.services.portal.createAnnouncement(B.tenantId, bOwnerP, { title: "B notice", body: "B only" });
+  const bClient = await ctx.services.integration.createClient(B.tenantId, bOwnerP, { name: "B client", scopes: ["employees:read"] });
+  const bHook = await ctx.services.integration.createEndpoint(B.tenantId, bOwnerP, { name: "B hook", url: "http://localhost:9/b", topics: ["employee.*"] });
+  for (const p of ["run", "export"]) targets[`/v1/reports/{id}/${p}`] = bSaved.id; // a report's id is its key; B's saved-report id is no key of ours
+  for (const p of ["/run", ""]) targets[`/v1/reports/saved/{id}${p}`] = bSaved.id;
+  targets["/v1/reports/schedules/{id}"] = bSchedule.id;
+  targets["/v1/reports/exports/{id}/download"] = bExport.id;
+  targets["/v1/announcements/{id}"] = bAnn.id;
+  targets["/v1/integration/clients/{id}/revoke"] = bClient.id;
+  targets["/v1/integration/webhooks/{id}"] = bHook.id;
+  targets["/v1/integration/deliveries/{id}/redeliver"] = bHook.id;
   targets["/v1/org/positions/{id}"] = bPos;
   targets["/v1/org/departments/{id}"] = bDept;
   for (const p of ["", "/versions", "/download-link"]) targets[`/v1/documents/{id}${p}`] = bDoc.id;
@@ -142,7 +157,7 @@ describe("AC-01 tenant isolation at the API layer", () => {
         checked++;
       }
     }
-    expect(checked).toBeGreaterThanOrEqual(76);
+    expect(checked).toBeGreaterThanOrEqual(90);
   });
 
   it("left tenant B's data untouched by those attempts", async () => {

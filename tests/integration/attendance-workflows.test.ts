@@ -137,8 +137,10 @@ describe("the daily job", () => {
     expect((await A().runDaily(t.T.tenantId, "2025-03-04")).requests).toBe(0);
   });
 
+  // The sweep walks every customer tenant in the database, and the suite creates tenants as it goes (more with each block), so this
+  // takes as long as the whole run has made it: a generous limit, not a performance claim.
   it("only walks active customer tenants, and reports problems by failing", async () => {
     const r = await A().sweepAll();
     expect(r.tenants).toBeGreaterThan(0);
-  });
+  }, 180_000);
 });
