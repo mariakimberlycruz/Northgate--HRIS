@@ -143,6 +143,14 @@ services:
       - ./infra/mockcloud/local-kms-seed.yaml:/init/seed.yaml:ro
     ports: ["4599:8080"]
 
+  # An Azure Blob storage emulator (free; FAKE published development account and key) so the Azure storage adapter is built and tested with no
+  # Azure account. Off by default: docker compose --profile mockcloud up -d azurite   (see infra/mockcloud/docker-compose.azure-storage.yml)
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite
+    profiles: ["mockcloud"]
+    command: azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --skipApiVersionCheck --loose
+    ports: ["10000:10000"]
+
 volumes:
   pgdata:
   seaweeddata:

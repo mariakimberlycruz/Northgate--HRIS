@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { createScanner, createSecrets, createStorage, kmsOptionsFromEnv } from "@northgate/platform-adapters";
+import { createScanner, createSecrets, createStorageFromSettings, kmsOptionsFromEnv } from "@northgate/platform-adapters";
 import { loadConfig } from "@northgate/validation";
 import { buildServices, createApp, DEFAULT_AUTH_LIMITS } from "./compose.js";
 
@@ -8,16 +8,10 @@ async function bootstrap(): Promise<void> {
   if (!config.databasePlatformUrl) throw new Error("DATABASE_PLATFORM_URL is required for the api role");
   const secrets = createSecrets(config.secretsProvider);
 
-  const storage =
-    config.storageProvider === "s3"
-      ? createStorage("s3", {
-          ...(config.storageBucket ? { bucket: config.storageBucket } : {}),
-          ...(config.storageEndpoint ? { endpoint: config.storageEndpoint } : {}),
-          region: config.storageRegion,
-          accessKeyId: await secrets.get("STORAGE_ACCESS_KEY_ID"),
-          secretAccessKey: await secrets.get("STORAGE_SECRET_ACCESS_KEY"),
-        })
-      : createStorage(config.storageProvider); // azure: not implemented yet, fails here at start-up rather than at first upload
+  const storage = await createStorageFromSettings(
+    { provider: config.storageProvider, bucket: config.storageBucket, endpoint: config.storageEndpoint, region: config.storageRegion, azureAccount: config.storageAzureAccount },
+    (n) => secrets.get(n),
+  );
   await storage.ensureReady();
   const scanner = createScanner(config.scanProvider, { ...(config.clamavHost ? { host: config.clamavHost } : {}), ...(config.clamavPort ? { port: config.clamavPort } : {}) });
 

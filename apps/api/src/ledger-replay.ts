@@ -1,5 +1,5 @@
 import { pathToFileURL } from "node:url";
-import { createSecrets, createStorage, kmsOptionsFromEnv } from "@northgate/platform-adapters";
+import { createSecrets, createStorageFromSettings, kmsOptionsFromEnv } from "@northgate/platform-adapters";
 import { loadConfig } from "@northgate/validation";
 import { buildServices, type Services } from "./compose.js";
 
@@ -37,14 +37,10 @@ async function main(): Promise<void> {
   const config = loadConfig();
   if (!config.databasePlatformUrl) throw new Error("DATABASE_PLATFORM_URL is required");
   const secrets = createSecrets(config.secretsProvider);
-  if (config.storageProvider !== "s3") throw new Error("The erasure ledger lives in object storage: set STORAGE_PROVIDER");
-  const storage = createStorage("s3", {
-    ...(config.storageBucket ? { bucket: config.storageBucket } : {}),
-    ...(config.storageEndpoint ? { endpoint: config.storageEndpoint } : {}),
-    region: config.storageRegion,
-    accessKeyId: await secrets.get("STORAGE_ACCESS_KEY_ID"),
-    secretAccessKey: await secrets.get("STORAGE_SECRET_ACCESS_KEY"),
-  });
+  const storage = await createStorageFromSettings(
+    { provider: config.storageProvider, bucket: config.storageBucket, endpoint: config.storageEndpoint, region: config.storageRegion, azureAccount: config.storageAzureAccount },
+    (n) => secrets.get(n),
+  );
   await storage.ensureReady();
   const services = buildServices({
     storage,

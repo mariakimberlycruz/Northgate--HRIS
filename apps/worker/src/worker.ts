@@ -1,6 +1,6 @@
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
-import { createEmail, createKms, createSecrets, createStorage, kmsOptionsFromEnv } from "@northgate/platform-adapters";
+import { createEmail, createKms, createSecrets, createStorageFromSettings, kmsOptionsFromEnv } from "@northgate/platform-adapters";
 import { AuditChainVerifier, SensitiveReader } from "@northgate/platform-audit";
 import { Db, systemClock } from "@northgate/platform-db";
 import { IntegrationService } from "@northgate/platform-integration";
@@ -25,16 +25,10 @@ const db = new Db({ appUrl: cfg.databaseUrl, workerUrl: cfg.databaseWorkerUrl })
 // secret is kept encrypted. Block 14's security review should weigh this against the earlier "worker holds no key material" posture (D100).
 const secrets = createSecrets(cfg.secretsProvider);
 const cipher = new FieldCipher(createKms(cfg.kmsProvider, kmsOptionsFromEnv(cfg.kmsProvider, process.env, cfg.kmsProvider === "local" ? await secrets.get("KMS_LOCAL_MASTER_KEY") : undefined)), new PgDataKeyStore(db));
-const storage =
-  cfg.storageProvider === "s3"
-    ? createStorage("s3", {
-        ...(cfg.storageBucket ? { bucket: cfg.storageBucket } : {}),
-        ...(cfg.storageEndpoint ? { endpoint: cfg.storageEndpoint } : {}),
-        region: cfg.storageRegion,
-        accessKeyId: await secrets.get("STORAGE_ACCESS_KEY_ID"),
-        secretAccessKey: await secrets.get("STORAGE_SECRET_ACCESS_KEY"),
-      })
-    : createStorage(cfg.storageProvider);
+const storage = await createStorageFromSettings(
+  { provider: cfg.storageProvider, bucket: cfg.storageBucket, endpoint: cfg.storageEndpoint, region: cfg.storageRegion, azureAccount: cfg.storageAzureAccount },
+  (n) => secrets.get(n),
+);
 await storage.ensureReady();
 const access = new AccessService(db, systemClock);
 const connection = new Redis(cfg.redisUrl, { maxRetriesPerRequest: null });

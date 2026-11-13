@@ -426,3 +426,9 @@
 - Tests first (`privacy-files-kinds.test.ts`, 10): removal and counts, 410 on a removed file, a failed delete retried, a real payslip under a payroll hold untouched, other payroll outputs untouched, the report-exports class end to end, the ledger replaying it.
 - NOT done / not tested: an export of someone else's that contains the person; provider-side copies; a payslip under a real aged run (the aged payslips are synthetic rows).
 - MISTAKES: none found in this item beyond the usual: I had to extend my own class-list tests (seven classes now) and rename the table I created in the previous round, which touched four test files.
+
+## Remaining gaps, item 3: the Azure Blob storage adapter (2026-11-14)
+- `@azure/storage-blob` added (MIT, free) to the adapters package; `createStorage("azure", ...)` works with the same rules as S3; the api, worker and restore tool share one function that builds the store (D161). Azurite in the compose `mockcloud` profile plus an override file for the whole stack.
+- Tested: unit tests with a fake Azure client, config tests, 3 live tests against Azurite, and the privacy path end to end on Azurite (a stored document removed by an erasure, the ledger written and read back).
+- NOT done / not tested: real Azure (versioning and soft delete are unrun; managed identity not built); the whole docker stack on the Azure override (not rebuilt in this round).
+- MISTAKES: two older tests asserted that Azure was "not implemented"; they were true when written and are now updated, which is a change to earlier test expectations, listed here.

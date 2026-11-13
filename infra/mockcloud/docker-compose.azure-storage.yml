@@ -1,0 +1,20 @@
+# Runs the whole stack with documents, payslips, exports and the erasure ledger in AZURE BLOB STORAGE (the Azurite emulator) instead of SeaweedFS.
+# No Azure account is involved: the account name and key below are Azurite's published development ones (fake, public).
+#   docker compose --profile mockcloud up -d azurite
+#   docker compose -f docker-compose.yml -f infra/mockcloud/docker-compose.azure-storage.yml up -d api worker scheduler
+# Files already stored in SeaweedFS are not copied over: use a fresh database, or copy them first (docs/runbooks/storage-switch.md).
+x-azure-storage-mock: &azure-storage-mock
+  STORAGE_PROVIDER: azure
+  STORAGE_AZURE_ACCOUNT: devstoreaccount1
+  STORAGE_AZURE_ACCOUNT_KEY: Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
+  STORAGE_ENDPOINT: http://azurite:10000/devstoreaccount1
+  STORAGE_BUCKET: northgate-documents
+services:
+  api:
+    environment: *azure-storage-mock
+    depends_on: { azurite: { condition: service_started } }
+  worker:
+    environment: *azure-storage-mock
+    depends_on: { azurite: { condition: service_started } }
+  scheduler:
+    environment: *azure-storage-mock

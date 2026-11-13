@@ -192,3 +192,7 @@ Also: `purge_run.ledger_entry_id` (the ledger entry a replay applied; a replay i
 
 `document_file_removal` was renamed **`stored_file_removal`** and now tracks the removal of any stored file: `file_kind` (document, payslip, report_export) and `source_id` (the document version, the payroll output or the report export; unique per kind), with `document_id`, `document_version_id` and `employee_id` empty where they do not apply (a constraint ties the two document columns to the kind). A new retention class, **report_exports**, is allowed in `purge_run` and `retention_policy`. Payroll outputs and report exports are never edited or deleted: like document versions, they stay and the removal is recorded beside them; a download of a removed payslip or export answers 410 `file_removed`.
 
+## Azure Blob storage (D161): no migration
+
+`STORAGE_PROVIDER=azure` is implemented (it was a stub that failed at start-up). New settings: `STORAGE_AZURE_ACCOUNT` and the secret `STORAGE_AZURE_ACCOUNT_KEY`; the container is `STORAGE_BUCKET`. `StorageAdapter.list` exists for both providers. See docs/runbooks/storage-switch.md.
+

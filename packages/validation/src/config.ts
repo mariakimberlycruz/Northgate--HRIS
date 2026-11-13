@@ -26,6 +26,8 @@ export interface AppConfig {
   /** Required when STORAGE_PROVIDER=s3. Credentials come from the SecretsAdapter, never from here. */
   storageBucket: string | undefined;
   storageEndpoint: string | undefined;
+  /** Required when STORAGE_PROVIDER=azure (the key is the secret STORAGE_AZURE_ACCOUNT_KEY; the container is STORAGE_BUCKET). */
+  storageAzureAccount: string | undefined;
   storageRegion: string;
   /** Virus scanning of uploaded documents. `none` accepts files unscanned and records that. */
   scanProvider: (typeof SCAN)[number];
@@ -74,6 +76,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     smsProvider: oneOf("SMS_PROVIDER", SMS),
     storageBucket: env["STORAGE_BUCKET"] || undefined,
     storageEndpoint: env["STORAGE_ENDPOINT"] || undefined,
+    storageAzureAccount: env["STORAGE_AZURE_ACCOUNT"] || undefined,
     storageRegion: env["STORAGE_REGION"] || "us-east-1",
     scanProvider: oneOf("SCAN_PROVIDER", SCAN),
     clamavHost: env["CLAMAV_HOST"] || undefined,
@@ -96,7 +99,8 @@ export function loadConfig(env: Env = process.env): AppConfig {
     for (const n of ["AZURE_KEY_VAULT_URL", "AZURE_KEY_NAME"]) if (!env[n]) errors.push(`${n} is required when KMS_PROVIDER=azure-key-vault`);
   }
 
-  if (cfg.storageProvider === "s3" && !cfg.storageBucket) errors.push("STORAGE_BUCKET is required when STORAGE_PROVIDER=s3");
+  if ((cfg.storageProvider === "s3" || cfg.storageProvider === "azure") && !cfg.storageBucket) errors.push(`STORAGE_BUCKET is required when STORAGE_PROVIDER=${cfg.storageProvider}`);
+  if (cfg.storageProvider === "azure" && !cfg.storageAzureAccount) errors.push("STORAGE_AZURE_ACCOUNT is required when STORAGE_PROVIDER=azure");
   if (cfg.scanProvider === "clamav") {
     if (!cfg.clamavHost) errors.push("CLAMAV_HOST is required when SCAN_PROVIDER=clamav");
     if (cfg.clamavPort === undefined || !Number.isInteger(cfg.clamavPort) || cfg.clamavPort < 1 || cfg.clamavPort > 65535) errors.push("CLAMAV_PORT must be a port number when SCAN_PROVIDER=clamav");

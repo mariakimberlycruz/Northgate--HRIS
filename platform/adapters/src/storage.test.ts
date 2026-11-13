@@ -168,8 +168,8 @@ describe("s3 storage adapter", () => {
     for (const bad of ["", "../x", "/abs", "a\\b", "x".repeat(1025)]) await expect(storage.list(bad), JSON.stringify(bad)).rejects.toThrow(/prefix|key/i);
   });
 
-  it("needs a bucket, and azure is still not implemented", () => {
+  it("needs a bucket, and a provider that does not exist is not implemented", () => {
     expect(() => createStorage("s3", {})).toThrow(/STORAGE_BUCKET/);
-    expect(() => createStorage("azure")).toThrow(/not implemented/i);
+    expect(() => createStorage("gcs" as never)).toThrow(/not implemented/i);
   });
 });

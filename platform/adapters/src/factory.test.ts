@@ -14,7 +14,8 @@ describe("adapter factories", () => {
   });
 
   it("unimplemented providers fail at construction, not silently", () => {
-    expect(() => createStorage("azure")).toThrow(/not implemented/i);
+    expect(() => createStorage("azure")).toThrow(/STORAGE_BUCKET/); // azure is implemented now: it fails at construction for want of its settings
+    expect(() => createStorage("gcs" as never)).toThrow(/not implemented/i);
     expect(() => createKms("aws" as never)).toThrow(/not supported/i); // a provider name that does not exist; the real cloud ones are tested in tests/integration/kms-cloud.test.ts
   });
 

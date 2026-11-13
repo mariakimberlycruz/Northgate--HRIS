@@ -32,6 +32,14 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...valid, KMS_PROVIDER: "azure-key-vault", AZURE_KEY_VAULT_URL: "https://v.vault.azure.net", AZURE_KEY_NAME: "k" })).not.toThrow();
   });
 
+  it("azure blob storage needs a container and an account name; the key comes from the secrets provider, never from here", () => {
+    expect(() => loadConfig({ ...valid, STORAGE_PROVIDER: "azure" })).toThrow(/STORAGE_AZURE_ACCOUNT/);
+    const { STORAGE_BUCKET: _bucket, ...noBucket } = valid;
+    expect(() => loadConfig({ ...noBucket, STORAGE_PROVIDER: "azure", STORAGE_AZURE_ACCOUNT: "acct" })).toThrow(/STORAGE_BUCKET/);
+    const cfg = loadConfig({ ...valid, STORAGE_PROVIDER: "azure", STORAGE_AZURE_ACCOUNT: "acct", STORAGE_ENDPOINT: "http://azurite:10000/devstoreaccount1" });
+    expect(cfg).toMatchObject({ storageProvider: "azure", storageAzureAccount: "acct", storageEndpoint: "http://azurite:10000/devstoreaccount1", storageBucket: "northgate-documents" });
+  });
+
   it("lists every missing variable in one error", () => {
     expect(() => loadConfig({})).toThrow(/DATABASE_URL.*REDIS_URL|REDIS_URL.*DATABASE_URL/s);
   });
