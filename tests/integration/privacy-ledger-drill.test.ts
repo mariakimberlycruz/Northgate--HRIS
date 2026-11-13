@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ensureLoginRoles, runMigrations } from "@northgate/platform-db";
 import { buildServices, type Services } from "../../apps/api/src/compose";
 import { replayLedger } from "../../apps/api/src/ledger-replay";
+import { prepareDatabase } from "./demo-helpers";
 import { FakeScanner, FakeStorage } from "./fakes";
 import { APP_PW, FakeClock, PASSWORD, PLATFORM_PW, WORKER_PW, testUrls, urlFor } from "./harness";
 import { compensationInput, employeeInput, SSS } from "./hr-helpers";
@@ -50,8 +50,7 @@ beforeAll(async () => {
   maint = new pg.Client({ connectionString: testUrls.adminMaintenance });
   await maint.connect();
   await maint.query(`CREATE DATABASE ${LIVE}`);
-  await runMigrations(urlFor(ADMIN_USER, ADMIN_PW, LIVE));
-  await ensureLoginRoles(urlFor(ADMIN_USER, ADMIN_PW, LIVE), { appPassword: APP_PW, platformPassword: PLATFORM_PW, workerPassword: WORKER_PW });
+  await prepareDatabase(urlFor(ADMIN_USER, ADMIN_PW, LIVE), { appPassword: APP_PW, platformPassword: PLATFORM_PW, workerPassword: WORKER_PW });
   admin = adminPool(LIVE);
 }, 120_000);
 

@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ensureLoginRoles, runMigrations } from "@northgate/platform-db";
 import { buildServices, type Services } from "../../apps/api/src/compose";
 import { DEMO_PLATFORM_SLUG, DEMO_SLUG, cleanupDemo, loadPackManifest, seedDemo, type DemoSummary } from "../../apps/api/src/demo";
+import { prepareDatabase } from "./demo-helpers";
 import { FakeScanner, FakeStorage } from "./fakes";
 import { APP_PW, FakeClock, PASSWORD, PLATFORM_PW, WORKER_PW, testUrls, urlFor } from "./harness";
 
@@ -31,8 +31,7 @@ beforeAll(async () => {
   maint = new pg.Client({ connectionString: testUrls.adminMaintenance });
   await maint.connect();
   await maint.query(`CREATE DATABASE ${DB}`);
-  await runMigrations(ADMIN_URL);
-  await ensureLoginRoles(ADMIN_URL, { appPassword: APP_PW, platformPassword: PLATFORM_PW, workerPassword: WORKER_PW });
+  await prepareDatabase(ADMIN_URL, { appPassword: APP_PW, platformPassword: PLATFORM_PW, workerPassword: WORKER_PW });
   admin = new pg.Pool({ connectionString: ADMIN_URL, max: 2 });
   s = buildServices({
     appUrl: urlFor("northgate_app", APP_PW, DB), platformUrl: urlFor("northgate_platform", PLATFORM_PW, DB), workerUrl: urlFor("northgate_worker", WORKER_PW, DB),

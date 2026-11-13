@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ensureLoginRoles, runMigrations } from "@northgate/platform-db";
 import { buildServices, type Services } from "../../apps/api/src/compose";
-import { DEMO_PLATFORM_SLUG, DEMO_SLUG, DemoCleanupRefused, assertLocalDatabase, cleanupDemo, isPrivateAddress, loadPackManifest, seedDemo } from "../../apps/api/src/demo";
+import { DEMO_PLATFORM_SLUG, DEMO_SLUG, DemoCleanupRefused, assertLocalDatabase, cleanupDemo, isPrivateAddress, loadPackManifest, seedDemo, type DemoSummary } from "../../apps/api/src/demo";
+import { fingerprint, lockDemoPayroll, lockedRuns, prepareDatabase } from "./demo-helpers";
 import { FakeScanner, FakeStorage } from "./fakes";
 import { APP_PW, FakeClock, PASSWORD, PLATFORM_PW, WORKER_PW, testUrls, urlFor } from "./harness";
 
@@ -18,6 +18,7 @@ const store = new FakeStorage();
 let maint: pg.Client;
 let admin: pg.Pool;
 let s: Services;
+let demoSummary: DemoSummary; // the summary of the demo as last seeded
 const q = async (sql: string, params: unknown[] = []) => (await admin.query(sql, params)).rows;
 
 /** Row counts of every table in the database: the proof that a refused cleanup changed nothing. */
@@ -48,8 +49,7 @@ beforeAll(async () => {
   maint = new pg.Client({ connectionString: testUrls.adminMaintenance });
   await maint.connect();
   await maint.query(`CREATE DATABASE ${DB}`);
-  await runMigrations(ADMIN_URL);
-  await ensureLoginRoles(ADMIN_URL, { appPassword: APP_PW, platformPassword: PLATFORM_PW, workerPassword: WORKER_PW });
+  await prepareDatabase(ADMIN_URL, { appPassword: APP_PW, platformPassword: PLATFORM_PW, workerPassword: WORKER_PW });
   admin = new pg.Pool({ connectionString: ADMIN_URL, max: 3 });
   s = buildServices({
     appUrl: urlFor("northgate_app", APP_PW, DB), platformUrl: urlFor("northgate_platform", PLATFORM_PW, DB), workerUrl: urlFor("northgate_worker", WORKER_PW, DB),
@@ -74,7 +74,7 @@ const refused = async (run: () => Promise<unknown>, words: RegExp) => {
 
 describe("the demo company is marked as demo, and the mark cannot be added or removed afterwards", () => {
   it("the seed marks both companies; no other company is marked", async () => {
-    await seedDemo(s, { manifest: loadPackManifest(), password: PASSWORD });
+    demoSummary = await seedDemo(s, { manifest: loadPackManifest(), password: PASSWORD });
     expect((await q(`SELECT slug FROM tenant WHERE is_demo ORDER BY slug`)).map((r) => r.slug)).toEqual([DEMO_SLUG, DEMO_PLATFORM_SLUG].sort());
     expect((await q(`SELECT count(*)::int AS n FROM tenant WHERE NOT is_demo`))[0].n).toBe(0);
   }, 120_000);
@@ -132,7 +132,7 @@ describe("refuses a company that is not the demo", () => {
   }, 120_000);
 
   it("a demo company whose mark has been removed is not removed", async () => {
-    await seedDemo(s, { manifest: loadPackManifest(), password: PASSWORD });
+    demoSummary = await seedDemo(s, { manifest: loadPackManifest(), password: PASSWORD });
     await asOwner(`UPDATE tenant SET is_demo = false WHERE slug = $1`, [DEMO_PLATFORM_SLUG]);
     await refused(() => cleanupDemo({ adminUrl: ADMIN_URL, storage: store }), /not marked as demo/);
     expect((await demoIds()).length).toBe(2);
@@ -156,27 +156,42 @@ describe("refuses a company that is not the demo", () => {
 });
 
 describe("a check that fails after the guards are switched off rolls everything back", () => {
+  beforeAll(async () => {
+    // real data that could be damaged: both demo companies, a locked payroll run, an audit trail, and a real company beside them
+    expect((await demoIds()).length, "both demo companies are loaded").toBe(2);
+    expect(await lockDemoPayroll(s, q, demoSummary)).toBeGreaterThan(0);
+  }, 240_000);
+  /** Both of the hook cases: refused, and the audit log and every payroll table are the same rows, with the locked run still locked. */
+  const untouched = async (run: () => Promise<unknown>, words: RegExp) => {
+    const before = { fp: await fingerprint(q), locked: await lockedRuns(q), census: await census() };
+    expect(before.locked).toBeGreaterThan(0);
+    expect(before.fp["audit_log"]!.rows).toBeGreaterThan(100);
+    expect(before.fp["payroll_line"]!.rows).toBeGreaterThan(50);
+    expect((await demoIds()).length, "both demo companies are present").toBe(2);
+    await expect(run()).rejects.toThrow(DemoCleanupRefused);
+    await expect(run()).rejects.toThrow(words); // refused for THIS reason, not some earlier check
+    expect(await fingerprint(q), "the same rows, not just the same number").toEqual(before.fp);
+    expect(await lockedRuns(q)).toBe(before.locked);
+    expect(await census()).toEqual(before.census);
+  };
   it("a company that stops being marked while the cleanup is running: nothing is deleted and the guards are still on", async () => {
-    const before = await census();
     const flip = async (c: pg.ClientBase) => {
       await c.query(`UPDATE tenant SET is_demo = false WHERE slug = $1`, [DEMO_SLUG]); // in the cleanup's own transaction, after the first checks
     };
-    await expect(cleanupDemo({ adminUrl: ADMIN_URL, storage: store, afterBypass: flip })).rejects.toThrow(DemoCleanupRefused);
-    expect(await census(), "everything rolled back, including the change made inside the transaction").toEqual(before);
-    expect((await q(`SELECT is_demo FROM tenant WHERE slug = $1`, [DEMO_SLUG]))[0].is_demo).toBe(true);
+    await untouched(() => cleanupDemo({ adminUrl: ADMIN_URL, storage: store, afterBypass: flip }), /not marked as demo/);
+    expect((await q(`SELECT is_demo FROM tenant WHERE slug = $1`, [DEMO_SLUG]))[0].is_demo, "the change made inside the transaction was rolled back too").toBe(true);
     // the bypass is not left on: an ordinary connection of the owner role is still stopped by the audit log's guard
     const [id] = await demoIds();
+    const audit = (await fingerprint(q))["audit_log"];
     await expect(q(`DELETE FROM audit_log WHERE tenant_id = $1`, [id])).rejects.toThrow();
-    expect((await census())["audit_log"]).toBe(before["audit_log"]);
+    expect((await fingerprint(q))["audit_log"]).toEqual(audit);
   });
 
   it("a delete that would remove a company that is not in the list: refused after the deletes ran, and rolled back", async () => {
-    const before = await census();
     const alsoDeleteAnother = async (c: pg.ClientBase) => {
       await c.query(`DELETE FROM tenant WHERE slug = 'other-real-co'`); // a stray statement inside the transaction, as a bug might make
     };
-    await expect(cleanupDemo({ adminUrl: ADMIN_URL, storage: store, afterDelete: alsoDeleteAnother })).rejects.toThrow(DemoCleanupRefused);
-    expect(await census()).toEqual(before);
+    await untouched(() => cleanupDemo({ adminUrl: ADMIN_URL, storage: store, afterDelete: alsoDeleteAnother }), /would have removed 3 companies instead of 2/);
     expect((await q(`SELECT count(*)::int AS n FROM tenant WHERE slug = 'other-real-co'`))[0].n).toBe(1);
   });
 

@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ensureLoginRoles, runMigrations } from "@northgate/platform-db";
 import { buildServices, type Services } from "../../apps/api/src/compose";
 import { DEMO_PLATFORM_SLUG, DEMO_SLUG, DemoCleanupRefused, cleanupDemo, loadPackManifest, parseCleanupArgs, seedDemo, type DemoSummary } from "../../apps/api/src/demo";
+import { fingerprint as fingerprintOf, lockedRuns as lockedRunsOf, lockDemoPayroll, prepareDatabase } from "./demo-helpers";
 import { FakeScanner, FakeStorage } from "./fakes";
 import { APP_PW, FakeClock, PASSWORD, PLATFORM_PW, WORKER_PW, testUrls, urlFor } from "./harness";
 
@@ -23,17 +23,8 @@ let summary: DemoSummary;
 let realCompany: string;
 const q = async (sql: string, params: unknown[] = []) => (await admin.query(sql, params)).rows;
 
-const TABLES = ["audit_log", "payroll_run", "payroll_run_employee", "payroll_line", "payroll_output"];
-/** Row count and a checksum over every column of every row, per table: identical before and after means nothing was touched, not merely recounted. */
-const fingerprint = async (): Promise<Record<string, { rows: number; sum: string | null }>> => {
-  const out: Record<string, { rows: number; sum: string | null }> = {};
-  for (const t of TABLES) {
-    const r = (await q(`SELECT count(*)::int AS n, md5(string_agg(x::text, '|' ORDER BY x.id)) AS sum FROM "${t}" x`))[0];
-    out[t] = { rows: r.n, sum: r.sum };
-  }
-  return out;
-};
-const lockedRuns = async () => (await q(`SELECT count(*)::int AS n FROM payroll_run WHERE status = 'locked'`))[0].n as number;
+const fingerprint = () => fingerprintOf(q);
+const lockedRuns = () => lockedRunsOf(q);
 const census = async (): Promise<Record<string, number>> => {
   const out: Record<string, number> = {};
   for (const t of (await q(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1`)).map((r) => r.table_name as string)) out[t] = (await q(`SELECT count(*)::int AS n FROM "${t}"`))[0].n;
@@ -50,12 +41,6 @@ const asOwner = async (sql: string, params: unknown[] = []) => {
     c.release();
   }
 };
-const principalOf = async (email: string) => {
-  const t = (await q(`SELECT id FROM tenant WHERE slug = $1`, [DEMO_SLUG]))[0].id as string;
-  const u = (await q(`SELECT id FROM app_user WHERE tenant_id = $1 AND lower(email) = lower($2)`, [t, email]))[0].id as string;
-  return { tenantId: t, principal: await s.access.loadPrincipal(t, u) };
-};
-
 /** Runs one refusal and proves the audit log and the locked payroll are byte-for-byte what they were. */
 const refusedAndUntouched = async (run: () => Promise<unknown>, words: RegExp) => {
   const before = { fp: await fingerprint(), locked: await lockedRuns(), census: await census() };
@@ -75,8 +60,7 @@ beforeAll(async () => {
   maint = new pg.Client({ connectionString: testUrls.adminMaintenance });
   await maint.connect();
   await maint.query(`CREATE DATABASE ${DB}`);
-  await runMigrations(ADMIN_URL);
-  await ensureLoginRoles(ADMIN_URL, { appPassword: APP_PW, platformPassword: PLATFORM_PW, workerPassword: WORKER_PW });
+  await prepareDatabase(ADMIN_URL, { appPassword: APP_PW, platformPassword: PLATFORM_PW, workerPassword: WORKER_PW });
   admin = new pg.Pool({ connectionString: ADMIN_URL, max: 3 });
   s = buildServices({
     appUrl: urlFor("northgate_app", APP_PW, DB), platformUrl: urlFor("northgate_platform", PLATFORM_PW, DB), workerUrl: urlFor("northgate_worker", WORKER_PW, DB),
@@ -84,14 +68,7 @@ beforeAll(async () => {
   });
   summary = await seedDemo(s, { manifest: loadPackManifest(), password: PASSWORD });
   // a locked payroll run, as the demo's own payroll officer and approver would make it
-  const officer = await principalOf(summary.accounts.find((a) => a.role === "payroll_officer")!.email);
-  const approver = await principalOf(summary.accounts.find((a) => a.role === "payroll_approver")!.email);
-  const group = (await q(`SELECT id FROM pay_group WHERE tenant_id = $1`, [officer.tenantId]))[0].id as string;
-  const run = await s.payroll.createRun(officer.tenantId, officer.principal, { payGroupId: group, periodStart: summary.payPeriod.start, periodEnd: summary.payPeriod.end, payDate: summary.payPeriod.pay });
-  await s.payroll.compute(officer.tenantId, officer.principal, run.id, {});
-  await s.payroll.review(officer.tenantId, officer.principal, run.id, {});
-  await s.payroll.approve(officer.tenantId, approver.principal, run.id);
-  await s.payroll.lock(officer.tenantId, approver.principal, run.id);
+  expect(await lockDemoPayroll(s, q, summary)).toBeGreaterThan(0);
   // a real company beside the demo, with its own people and audit entries
   realCompany = (await s.provisioning.provisionTenant({ name: "A real company (fake)", slug: "real-co-evidence", seatLimit: 5, ownerEmail: "o@real-co-evidence.test", ownerName: "O" })).tenantId;
 }, 240_000);
@@ -132,6 +109,15 @@ describe("the three D167 refusals leave the audit log and the locked payroll exa
       /not marked as demo/,
     );
     expect((await q(`SELECT is_demo FROM tenant WHERE slug = $1`, [DEMO_PLATFORM_SLUG]))[0].is_demo).toBe(true);
+  });
+
+  it("a stray delete inside the transaction (a company that is not in the list is removed too), found after the deletes ran", async () => {
+    await refusedAndUntouched(
+      () => cleanupDemo({ adminUrl: ADMIN_URL, storage: store, afterDelete: async (c) => { await c.query(`DELETE FROM tenant WHERE id = $1`, [realCompany]); } }),
+      /would have removed 3 companies instead of 2/,
+    );
+    expect((await q(`SELECT count(*)::int AS n FROM tenant WHERE id = $1`, [realCompany]))[0].n, "the real company is still there").toBe(1);
+    expect((await q(`SELECT count(*)::int AS n FROM tenant WHERE slug = ANY($1)`, [[DEMO_SLUG, DEMO_PLATFORM_SLUG]]))[0].n, "and so are both demo companies").toBe(2);
   });
 
   it("afterwards the locked payroll is still protected: even the owner role cannot change or delete a locked run's lines", async () => {
