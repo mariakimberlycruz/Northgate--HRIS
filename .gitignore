@@ -30,3 +30,6 @@ secrets/
 # load-test state of the fake company (development only)
 outputs/.load-state.json
 outputs/.load-secrets.json
+
+# Saved output of full test runs (kept when a run fails; never committed)
+logs/

@@ -40,21 +40,32 @@ export async function lockDemoPayroll(s: Services, q: Query, summary: DemoSummar
   return lockedRuns(q);
 }
 
+/** How many times in all (the first try included) a step is attempted when two test files set up database roles at the same moment. */
+export const ROLE_SETUP_ATTEMPTS = 6;
+
 /**
- * Migrates a new throwaway database and gives the application roles their passwords. Roles belong to the whole database SERVER, not to one database,
- * so two test files doing this at the same moment can collide ("tuple concurrently updated", or a role created twice). Several files make throwaway
- * databases and the test runner runs files in parallel, so this tries again, a few times, on exactly those errors and no others.
+ * Runs a database set-up step again, up to ROLE_SETUP_ATTEMPTS times in all, ONLY when PostgreSQL says "tuple concurrently updated": that is what two
+ * test files get when they both change the roles of the database SERVER at the same moment (roles are not part of any one database). Nothing else is
+ * retried, so a real failure (a migration that fails, a permission error, a role or relation that really exists, a deadlock) is thrown at once. After
+ * the last attempt the ORIGINAL error is thrown unchanged. Between attempts it waits a short, slightly random time so the two files stop colliding.
  */
-export async function prepareDatabase(adminUrl: string, passwords: { appPassword: string; platformPassword: string; workerPassword: string }): Promise<void> {
+export async function retryOnConcurrentRoleUpdate<T>(step: () => Promise<T>, o: { sleep?: (ms: number) => Promise<void> } = {}): Promise<T> {
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   for (let attempt = 1; ; attempt++) {
     try {
-      await runMigrations(adminUrl);
-      await ensureLoginRoles(adminUrl, passwords);
-      return;
+      return await step();
     } catch (e) {
-      const m = e instanceof Error ? e.message : String(e);
-      if (attempt >= 6 || !/tuple concurrently updated|already exists|deadlock detected/i.test(m)) throw e;
-      await new Promise((r) => setTimeout(r, 150 * attempt + Math.floor(Math.random() * 200)));
+      const collision = e instanceof Error && e.message === "tuple concurrently updated";
+      if (!collision || attempt >= ROLE_SETUP_ATTEMPTS) throw e;
+      await sleep(150 * attempt + Math.floor(Math.random() * 200));
     }
   }
+}
+
+/** Migrates a new throwaway database and gives the application roles their passwords (see retryOnConcurrentRoleUpdate for what is, and is not, retried). */
+export async function prepareDatabase(adminUrl: string, passwords: { appPassword: string; platformPassword: string; workerPassword: string }): Promise<void> {
+  await retryOnConcurrentRoleUpdate(async () => {
+    await runMigrations(adminUrl);
+    await ensureLoginRoles(adminUrl, passwords);
+  });
 }
