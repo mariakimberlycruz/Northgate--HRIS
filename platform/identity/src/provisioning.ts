@@ -11,6 +11,8 @@ export interface ProvisionInput {
   ownerEmail: string;
   ownerName: string;
   kind?: TenantKind;
+  /** Only the demo seed sets this (D166): the company is marked as the demo company for good. */
+  demo?: boolean;
 }
 
 /**
@@ -28,7 +30,7 @@ export class ProvisioningService {
 
   async provisionTenant(input: ProvisionInput, actorUserId?: string): Promise<{ tenantId: string; inviteToken: string }> {
     const kind = input.kind ?? "customer";
-    const tenantId = await this.tenants.create({ name: input.name, slug: input.slug, seatLimit: input.seatLimit, kind });
+    const tenantId = await this.tenants.create({ name: input.name, slug: input.slug, seatLimit: input.seatLimit, kind, ...(input.demo ? { demo: true } : {}) });
     try {
       const { inviteToken } = await this.db.withTenant(tenantId, async (tx) => {
         await createTenantDataKey(tx, this.kms, tenantId);
@@ -53,7 +55,7 @@ export class ProvisioningService {
   }
 
   /** Creates the vendor's own platform tenant and its first Super Admin. Idempotency is the caller's concern. */
-  async bootstrapPlatform(input: { slug: string; adminEmail: string; adminName: string }): Promise<{ tenantId: string; inviteToken: string }> {
+  async bootstrapPlatform(input: { slug: string; adminEmail: string; adminName: string; demo?: boolean }): Promise<{ tenantId: string; inviteToken: string }> {
     return this.provisionTenant({
       name: "Platform",
       slug: input.slug,
@@ -61,6 +63,7 @@ export class ProvisioningService {
       ownerEmail: input.adminEmail,
       ownerName: input.adminName,
       kind: "platform",
+      ...(input.demo ? { demo: true } : {}),
     });
   }
 }

@@ -135,7 +135,7 @@ export async function seedDemo(services: Services, o: { manifest: unknown; passw
   const activate = async (slug: string, token: string) => services.auth.activate({ tenantSlug: slug, token, password });
 
   // ---- the platform (only to publish the Country Pack: two people are needed, and a third to verify it) ----
-  const plat = await services.provisioning.bootstrapPlatform({ slug: DEMO_PLATFORM_SLUG, adminEmail: `root1@${DOMAIN}`, adminName: "Demo Platform Admin One" });
+  const plat = await services.provisioning.bootstrapPlatform({ slug: DEMO_PLATFORM_SLUG, adminEmail: `root1@${DOMAIN}`, adminName: "Demo Platform Admin One", demo: true });
   await activate(DEMO_PLATFORM_SLUG, plat.inviteToken);
   const extra: DemoAccount[] = [{ role: "platform_super_admin", name: "Demo Platform Admin One", email: `root1@${DOMAIN}` }];
   for (const [prefix, role, name] of [["root2", "platform_super_admin", "Demo Platform Admin Two"], ["specialist", "payroll_specialist", "Demo Payroll Specialist"]] as const) {
@@ -147,7 +147,7 @@ export async function seedDemo(services: Services, o: { manifest: unknown; passw
   const root2 = await principal(plat.tenantId, `root2@${DOMAIN}`);
 
   // ---- the company and its sign-ins ----
-  const company = await services.provisioning.provisionTenant({ name: "Acme Demo Corporation", slug: DEMO_SLUG, seatLimit: 50, ownerEmail: `owner@${DOMAIN}`, ownerName: "Olivia Santos" });
+  const company = await services.provisioning.provisionTenant({ name: "Acme Demo Corporation", slug: DEMO_SLUG, seatLimit: 50, ownerEmail: `owner@${DOMAIN}`, ownerName: "Olivia Santos", demo: true });
   const T = company.tenantId;
   await activate(DEMO_SLUG, company.inviteToken);
   const owner = await principal(T, `owner@${DOMAIN}`);
@@ -267,18 +267,94 @@ export async function seedDemo(services: Services, o: { manifest: unknown; passw
   return { company: DEMO_SLUG, platform: DEMO_PLATFORM_SLUG, password, accounts: [...accounts, ...extra], employees: PEOPLE.length, payPeriod: period, pendingLeave: { employee: "Ana Reyes", start, end } };
 }
 
+/** Thrown when the cleanup will not run: nothing has been changed. Loud on purpose. */
+export class DemoCleanupRefused extends Error {
+  constructor(reason: string) {
+    super(`Demo cleanup REFUSED, nothing was changed: ${reason}`);
+    this.name = "DemoCleanupRefused";
+  }
+}
+
+/** The addresses a database on this machine, or in this machine's own container network, answers from: loopback and the private ranges. */
+export function isPrivateAddress(address: string): boolean {
+  const a = address.trim().toLowerCase();
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
+  if (v4) {
+    const [x, y] = [Number(v4[1]), Number(v4[2])];
+    if ([x, y, Number(v4[3]), Number(v4[4])].some((n) => n > 255)) return false;
+    return x === 127 || x === 10 || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168);
+  }
+  if (a === "::1") return true;
+  return /^f[cd][0-9a-f]{2}:[0-9a-f:]*$/.test(a); // fc00::/7, the private IPv6 range
+}
+
+/**
+ * The cleanup runs only against a database on this machine: localhost, a loopback address, a *.localhost name, or a one-word host name such as the
+ * compose service ("postgres"). Anything with a dot in its name (every real server) or any other address is refused. Called before connecting.
+ */
+export function assertLocalDatabase(connectionString: string): void {
+  let host: string;
+  try {
+    host = new URL(connectionString).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  } catch {
+    throw new DemoCleanupRefused("the database address could not be read, so it cannot be shown to be on this machine");
+  }
+  const loopback = host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+  const oneWord = /^[a-z][a-z0-9-]*$/.test(host); // a compose service name; real servers have dots in their names
+  if (!loopback && !oneWord) throw new DemoCleanupRefused(`the database host "${host || "(none)"}" is not on this machine (only localhost, a loopback address or a one-word compose host name is accepted)`);
+}
+
+const EXPECTED: Record<string, string> = { [DEMO_SLUG]: "customer", [DEMO_PLATFORM_SLUG]: "platform" };
+
+interface TenantRow {
+  id: string;
+  slug: string;
+  kind: string;
+  is_demo: boolean;
+}
+/** Every check that says "these are the demo companies and nothing else". Throws DemoCleanupRefused. */
+function assertDemoOnly(rows: TenantRow[], wanted: string[] | undefined): void {
+  for (const r of rows) {
+    if (!r.is_demo) throw new DemoCleanupRefused(`the company "${r.slug}" (${r.id}) is not marked as demo`);
+    if (EXPECTED[r.slug] !== r.kind) throw new DemoCleanupRefused(`the company "${r.slug}" (${r.id}) has the wrong kind (${r.kind}) for a demo company`);
+  }
+  if (wanted) {
+    const known = new Set(rows.map((r) => r.id));
+    for (const id of wanted) if (!known.has(id)) throw new DemoCleanupRefused(`${JSON.stringify(id)} is not one of the two demo companies`);
+  }
+}
+
 /**
  * Removes the demo companies: every row of theirs in every table that carries a company id, then the companies, then their stored files.
  * Runs as the database OWNER role (DATABASE_ADMIN_URL) because the guards that protect real data (immutable audit, locked payroll, purge rules) are
- * deliberately out of reach of the application roles; with them switched off for this one transaction nothing else can be touched, because
- * every statement names the two demo company ids.
+ * deliberately out of reach of the application roles. That makes this the most dangerous code in the project, so it refuses unless ALL hold (D166):
+ *   - the database is on this machine (checked from the address in the connection string before connecting, and again from the address the server
+ *     really answers from);
+ *   - every company it would remove is one of exactly two, by company code AND kind, AND was created marked as demo (the mark cannot be added later);
+ *   - any company id it is asked to remove (`companyIds`) is one of those two;
+ *   - the same checks hold again inside the transaction, with the guards already switched off and the companies locked, and after the deletes
+ *     (no company other than the demo's has gone).
+ * A failed check throws DemoCleanupRefused, rolls the whole transaction back (the guard bypass is local to it and ends with it) and changes nothing,
+ * stored files included: they are removed only after the commit.
+ * `afterBypass` and `afterDelete` are test seams: they run inside the transaction so a test can make a check fail at that point.
  */
-export async function cleanupDemo(o: { adminUrl: string; storage: StorageAdapter | null }): Promise<{ companies: number; rows: number; files: number }> {
+export async function cleanupDemo(o: {
+  adminUrl: string;
+  storage: StorageAdapter | null;
+  companyIds?: string[];
+  afterBypass?: (client: pg.ClientBase) => Promise<void>;
+  afterDelete?: (client: pg.ClientBase) => Promise<void>;
+}): Promise<{ companies: number; rows: number; files: number }> {
+  assertLocalDatabase(o.adminUrl);
   const client = new pg.Client({ connectionString: o.adminUrl });
   await client.connect();
   try {
-    const t = await client.query<{ id: string }>(`SELECT id FROM tenant WHERE slug = ANY($1)`, [[DEMO_SLUG, DEMO_PLATFORM_SLUG]]);
-    const ids = t.rows.map((r) => r.id);
+    const addr = (await client.query<{ a: string | null }>(`SELECT host(inet_server_addr()) AS a`)).rows[0]?.a ?? null;
+    if (addr !== null && !isPrivateAddress(addr)) throw new DemoCleanupRefused(`the database answers from ${addr}, which is not a loopback or private address`);
+
+    const found = await client.query<TenantRow>(`SELECT id, slug, kind, is_demo FROM tenant WHERE slug = ANY($1)`, [[DEMO_SLUG, DEMO_PLATFORM_SLUG]]);
+    assertDemoOnly(found.rows, o.companyIds);
+    const ids = o.companyIds ?? found.rows.map((r) => r.id);
     if (ids.length === 0) return { companies: 0, rows: 0, files: 0 };
     const tables = await client.query<{ table_name: string }>(
       `SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
@@ -288,10 +364,19 @@ export async function cleanupDemo(o: { adminUrl: string; storage: StorageAdapter
     await client.query("BEGIN");
     try {
       await client.query("SET LOCAL session_replication_role = replica");
+      if (o.afterBypass) await o.afterBypass(client);
+      // the same checks again, now that the guards are off, with the companies locked so nothing can change them under us
+      const locked = await client.query<TenantRow>(`SELECT id, slug, kind, is_demo FROM tenant WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [ids]);
+      if (locked.rows.length !== ids.length) throw new DemoCleanupRefused("a company to be removed no longer exists as listed");
+      assertDemoOnly(locked.rows, ids);
+      const before = Number((await client.query(`SELECT count(*)::int AS n FROM tenant`)).rows[0].n);
       for (const { table_name } of tables.rows) {
         const r = await client.query(`DELETE FROM "${table_name}" WHERE tenant_id = ANY($1::uuid[])`, [ids]);
         rows += r.rowCount ?? 0;
       }
+      if (o.afterDelete) await o.afterDelete(client);
+      const after = Number((await client.query(`SELECT count(*)::int AS n FROM tenant`)).rows[0].n);
+      if (before - after !== ids.length) throw new DemoCleanupRefused(`the deletes would have removed ${before - after} companies instead of ${ids.length}`);
       await client.query("COMMIT");
     } catch (e) {
       await client.query("ROLLBACK");

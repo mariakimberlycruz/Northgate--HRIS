@@ -152,7 +152,7 @@ When you are done:
 docker compose run --rm demo cleanup
 ```
 
-It removes the demo company and the platform stand-in, every row of their data (including locked payroll, which nothing else is allowed to remove), and every stored file, and prints how many it removed. Nothing else in the system is touched. It is safe to run twice. After it, run `docker compose run --rm demo seed` again for a fresh demo.
+It removes the demo company and the platform stand-in, every row of their data (including locked payroll, which nothing else is allowed to remove), and every stored file, and prints how many it removed. Nothing else in the system is touched. It is safe to run twice. It refuses, and changes nothing, if the database is not on your own computer, or if either company is not marked as the demo (only the seed can create a company with that mark), so it cannot be turned against a real company; it says why in plain words (D167). After it, run `docker compose run --rm demo seed` again for a fresh demo.
 
 To stop the system: close the web page window (press Ctrl+C), then `docker compose down`. To wipe the whole system, including everything you stored, add `-v`: `docker compose down -v`.
 

@@ -6,7 +6,7 @@ append-only (no UPDATE/DELETE grant, plus a trigger that blocks the owner too) a
 ## Migration 0001 (Block 2)
 | Table | Purpose | Notes |
 |---|---|---|
-| tenant | Customer or platform tenant | `tenant_id = id`; `kind` customer/platform; `status`; `seat_limit`; `region` default `sg`; `password_min_length`. Platform role may read and write; app role reads only its own row |
+| tenant | Customer or platform tenant | `tenant_id = id`; `kind` customer/platform; `status`; `seat_limit`; `region` default `sg`; `password_min_length`; `is_demo` (migration 0017, D167: set only when the company is created as the demo company and never changed afterwards, enforced by a trigger). Platform role may read and write; app role reads only its own row |
 | app_user | Login identity | Unique email per tenant (case-insensitive, soft-delete aware). `password_hash` Argon2id. `totp_secret_enc`, `totp_pending_secret_enc` are field-encrypted (AES-256-GCM, per-tenant key, AAD binds table, column and row). Invite token stored as SHA-256 |
 | role, role_permission, role_field_rule, user_role | RBAC | Roles seeded per tenant. Scopes: own, team, department, company, tenant, platform. Field rules: deny wins; sensitive fields hidden by default |
 | auth_session | One row per sign-in | `scope` full or mfa_enrollment; revocable; checked on every request |

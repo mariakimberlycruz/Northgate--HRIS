@@ -49,16 +49,18 @@ export class TenantService {
   }
 
   /** Platform operations (platform database role). */
-  async create(input: { name: string; slug: string; seatLimit: number; kind: TenantKind }): Promise<string> {
+  /** `demo` marks the company as the demo company for good (D166); it cannot be set later. */
+  async create(input: { name: string; slug: string; seatLimit: number; kind: TenantKind; demo?: boolean }): Promise<string> {
     const id = newId();
     try {
       await this.db.withPlatform((tx) =>
-        tx.query(`INSERT INTO tenant (id, tenant_id, name, slug, kind, seat_limit) VALUES ($1,$1,$2,$3,$4,$5)`, [
+        tx.query(`INSERT INTO tenant (id, tenant_id, name, slug, kind, seat_limit, is_demo) VALUES ($1,$1,$2,$3,$4,$5,$6)`, [
           id,
           input.name,
           input.slug,
           input.kind,
           input.seatLimit,
+          input.demo ?? false,
         ]),
       );
     } catch (err) {
