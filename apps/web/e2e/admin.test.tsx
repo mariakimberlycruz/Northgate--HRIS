@@ -150,6 +150,22 @@ describe("users and roles", () => {
     expect([...ph.host.querySelectorAll("button")].some((b) => /Enable /.test(b.getAttribute("aria-label") ?? ""))).toBe(false);
   });
 
+  it("at the seat limit the owner is refused, the dialog says why in plain words, and the person stays disabled (D168)", async () => {
+    await ctx.admin.query(`UPDATE tenant SET seat_limit = 0 WHERE id = $1`, [T.tenantId]);
+    try {
+      const p5 = await open(T, T.owner, "#/admin/users");
+      await p5.waitFor(() => p5.text().includes("Disabled"), "a disabled person in the list");
+      await p5.click(p5.button("Enable hr_admin user"));
+      await p5.click(p5.button("Enable account"));
+      await p5.waitFor(() => /seat limit/i.test(p5.host.querySelector("[role='alert']")?.textContent ?? ""), "the seat limit message");
+      expect(p5.host.querySelector("[role='alert']")?.textContent).toMatch(/add seats|end someone/i);
+      expect((await ctx.admin.query(`SELECT status FROM app_user WHERE id = $1`, [hr.userId])).rows[0].status).toBe("disabled");
+      expect(await p5.axe()).toEqual([]);
+    } finally {
+      await ctx.admin.query(`UPDATE tenant SET seat_limit = 40 WHERE id = $1`, [T.tenantId]);
+    }
+  });
+
   it("an HR administrator may manage ordinary users but is not offered the privileged ones, and an employee has no such menu", async () => {
     const hr2 = await ctx.addUser(T, "hr_admin");
     const p2 = await open(T, hr2, "#/admin/users");

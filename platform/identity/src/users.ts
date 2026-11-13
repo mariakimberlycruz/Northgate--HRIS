@@ -44,10 +44,16 @@ const toView = (r: Record<string, any>, roles: string[]): UserView => ({
 
 const USER_COLUMNS = `id, email, display_name, status, mfa_enrolled_at`;
 
+/** What re-enabling an account asks of the seat rules (SeatService supplies it; identity does not depend on the tenant package's counter). */
+export interface ReEnableSeatGuard {
+  assertRoomForReEnableIn(tx: Tx, tenantId: string): Promise<void>;
+}
+
 export class UserService {
   constructor(
     private readonly db: Db,
     private readonly clock: Clock,
+    private readonly seatGuard?: ReEnableSeatGuard,
   ) {}
 
   async list(tenantId: string): Promise<UserView[]> {
@@ -278,6 +284,7 @@ export class UserService {
       if ((await tx.query(`SELECT 1 FROM employee WHERE user_id = $1 AND erased_at IS NOT NULL`, [userId])).length > 0) {
         throw new DomainError(409, "erased", "This person's record was erased, so their account cannot be brought back.");
       }
+      await this.seatGuard?.assertRoomForReEnableIn(tx, tenantId);
       const [u] = await tx.query(`SELECT password_hash IS NOT NULL AS has_password FROM app_user WHERE id = $1`, [userId]);
       const status = u!["has_password"] ? ("active" as const) : ("invited" as const);
       await tx.query(`UPDATE app_user SET status = $2, failed_login_count = 0, locked_until = NULL, updated_by = $3 WHERE id = $1`, [userId, status, actor.userId]);

@@ -109,10 +109,10 @@ export function buildServices(o: ServicesOptions): Services {
   const cipher = new FieldCipher(kms, new PgDataKeyStore(db));
   const tenants = new TenantService(db, clock);
   const tokens = new TokenService(o.jwtSecret, clock, o.accessTtlSeconds);
-  const users = new UserService(db, clock);
   const outbox = new OutboxService(db, clock);
   const sensitive = new SensitiveReader(db, cipher, clock);
   const seats = new SeatService(db, o.seatCounter ?? pgActiveSeatCounter, clock);
+  const users = new UserService(db, clock, seats);
   const rules = new RuleService(db, clock);
   const workflow = new WorkflowService(db, clock, outbox, o.orgResolver ?? new PgOrgResolver(clock));
   const attendance = new AttendanceService({ db, clock, workflow });

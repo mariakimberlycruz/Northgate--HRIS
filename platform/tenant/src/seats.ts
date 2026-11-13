@@ -54,6 +54,26 @@ export class SeatService {
     if (s.used + additional > s.limit) throw new SeatLimitExceededError(s.limit);
   }
 
+  /**
+   * For re-enabling an account (D168): refuses while the company is at or over its limit. It does not take a seat (a seat is an active employee, and
+   * an account is not one), it only declines to bring someone back while there is no room. Made in the caller's transaction, under the same
+   * per-company lock as a hire, so it is decided against the count as it really is. The platform's own company has no seats and is never refused.
+   */
+  async assertRoomForReEnableIn(tx: Tx, tenantId: string): Promise<void> {
+    await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 5))`, [`seats:${tenantId}`]);
+    const [t] = await tx.query(`SELECT kind FROM tenant WHERE id = $1`, [tenantId]);
+    if (!t) throw new DomainError(404, "not_found", "Tenant not found.");
+    if (t["kind"] === "platform") return;
+    const s = await this.statusIn(tx, tenantId);
+    if (s.used >= s.limit) {
+      throw new DomainError(
+        409,
+        "seat_limit_exceeded",
+        `This company is at its seat limit (${s.used} of ${s.limit} seats in use), so this account cannot be re-enabled yet. Ask the platform to add seats, or end someone's employment first.`,
+      );
+    }
+  }
+
   /** Blocks creating new active employees past the limit. Never blocks payroll for existing employees (C1). */
   async assertCanActivate(tenantId: string, additional = 1): Promise<void> {
     const s = await this.status(tenantId);

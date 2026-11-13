@@ -135,3 +135,4 @@ Added 2026-11-14 to the privacy screens: the officer's overview ("Needs attentio
 
 The link in an invitation opens the web app at `APP_BASE_URL` (set it to where the web app is: `http://localhost:5173` in the local stack). If the e-mail provider is not configured (`EMAIL_PROVIDER=none`), nobody can be invited and a company cannot be created: the API says so (503) before creating anything. Locally, mail goes to Mailpit (http://localhost:8025).
 
+An owner cannot re-enable an account while the company is at or over its seat limit; the dialog says so and what to do (D168).
