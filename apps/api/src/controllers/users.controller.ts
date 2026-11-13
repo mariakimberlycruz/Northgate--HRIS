@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Req } from "@nestjs/common";
 import { DomainError, forbidden, parse, schemas } from "@northgate/validation";
 import { isUuid } from "@northgate/platform-db";
-import { authorize } from "@northgate/platform-identity";
+import { authorize, INVITE_TTL_DAYS } from "@northgate/platform-identity";
 import type { Services } from "../compose.js";
 import { authOf, hasGrant, requirePermission, SERVICES, type HttpRequest } from "../http.js";
 
@@ -34,8 +34,16 @@ export class UsersController {
     const { principal } = authOf(req);
     requirePermission(principal, "user.manage", { tenantId: principal.tenantId });
     const input = parse(schemas.inviteUser, body);
-    // Interim: the activation token is returned to the inviter. Block 5 (notifications) emails it instead.
-    return this.s.users.invite(principal.tenantId, input, { userId: principal.userId, roles: principal.roles });
+    this.s.invitations.assertAvailable(); // before anything is created
+    // the link is e-mailed to the person and never returned here (D162): the answer says only whether the mail went
+    const r = await this.s.users.invite(principal.tenantId, input, { userId: principal.userId, roles: principal.roles });
+    const emailed = await this.mail("invitation", principal.tenantId, input.email, input.displayName, r.inviteToken);
+    return { userId: r.userId, emailed };
+  }
+
+  private async mail(kind: "invitation" | "password_reset", tenantId: string, to: string, displayName: string, token: string): Promise<boolean> {
+    const t = await this.s.tenants.get(tenantId);
+    return this.s.invitations.send({ kind, to, displayName, companyName: t.name, slug: t.slug, token, ttlDays: INVITE_TTL_DAYS });
   }
 
   @Put(":id/roles")
@@ -79,6 +87,28 @@ export class UsersController {
   @HttpCode(200)
   async resetPassword(@Param("id") id: string, @Req() req: HttpRequest) {
     const { principal, actor } = this.actor(req, id);
-    return this.s.users.resetPassword(principal.tenantId, id, actor);
+    this.s.invitations.assertAvailable();
+    const r = await this.s.users.resetPassword(principal.tenantId, id, actor);
+    const u = await this.s.users.get(principal.tenantId, id);
+    const emailed = await this.mail("password_reset", principal.tenantId, u.email, u.displayName, r.inviteToken);
+    return { expiresAt: r.expiresAt, revoked: r.revoked, emailed };
+  }
+
+  /** Sends a new link to someone who has not activated (the first one was lost, or the mail did not go). The old link stops working. */
+  @Post(":id/resend-invitation")
+  @HttpCode(200)
+  async resendInvitation(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal, actor } = this.actor(req, id);
+    this.s.invitations.assertAvailable();
+    const r = await this.s.users.reissueInvite(principal.tenantId, id, actor);
+    return { emailed: await this.mail("invitation", principal.tenantId, r.email, r.displayName, r.inviteToken) };
+  }
+
+  /** Brings a disabled account back. Owner only (the service decides), never yourself, never an erased person. */
+  @Post(":id/enable")
+  @HttpCode(200)
+  async enable(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal, actor } = this.actor(req, id);
+    return this.s.users.enable(principal.tenantId, id, actor);
   }
 }

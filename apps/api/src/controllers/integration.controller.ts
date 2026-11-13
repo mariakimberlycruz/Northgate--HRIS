@@ -20,6 +20,12 @@ export class IntegrationController {
     return this.s.integration.issueToken(body);
   }
 
+  @Get("integration/scopes")
+  scopes(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.integration.scopes(principal.tenantId, principal);
+  }
+
   @Get("integration/clients")
   async clients(@Req() req: HttpRequest) {
     const { principal } = authOf(req);

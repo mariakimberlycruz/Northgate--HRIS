@@ -21,7 +21,8 @@ x-app-env: &app-env
   CLAMAV_HOST: clamav
   CLAMAV_PORT: "3310"
   EMAIL_FROM: no-reply@northgate.test
-  APP_BASE_URL: http://localhost:3000
+  # where the web app is (the links in invitation and password-reset e-mails open it): pnpm --filter @northgate/web dev serves it on 5173
+  APP_BASE_URL: http://localhost:5173
 
 x-app: &app
   build:

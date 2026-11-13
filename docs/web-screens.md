@@ -125,3 +125,13 @@ Hash routes with a route table, one `<main>` region, headings that take focus on
 API added for them (all in `apps/api/src/controllers/privacy.controller.ts`, each refused by permission before anything else, and by object before the body): `/v1/privacy/people`, `/requests` (+ assign, verify-identity, notes, corrections, holds, export, erase, decision, withdraw), `/retention` (+ set, confirm), `/purge/dry-run`, `/purge/execute`, `/purge-runs`, `/consent` (+ purposes, history), `/breaches` (+ events, notify-npc, notify-subjects, file-report, close), and `/v1/me/privacy-requests`, `/v1/me/consent`, `/v1/me/data-export`.
 
 Added 2026-11-14 to the privacy screens: the officer's overview ("Needs attention", on `#/privacy` and in the retention screen), weekly-check rows in the purge log with "Review…" (anyone with `privacy.manage`) before a different person with `privacy.purge` can approve, and the consent screen's "Withdrawals waiting for a person" with "Record that it was done…". API: `GET /v1/privacy/overview`, `/file-removals`, `/consent/rules`, `/consent-actions` (+ `/:id/resolve`), `POST /v1/privacy/purge-runs/:id/review`.
+
+## Block 13b leftovers (2026-11-14, D162 to D164)
+
+| Area | Screens and calls |
+|---|---|
+| Integration (owner only) | `#/admin/integrations` (API keys: list, new key with its scopes, revoke) and `#/admin/integrations/webhooks` (endpoints: new, switch off and on, delete; recent deliveries, with "Send again" for a failed one). A key and a signing secret are shown **once**, in a dialog that holds them only while it is open. New call: `GET /v1/integration/scopes` (the scopes in words, owner only) |
+| Users and roles | **Invitations and password-reset links are e-mailed to the person and no longer shown or returned** (the screen says "Invitation e-mailed to ..." or, if the mail did not go, says so with the way forward). New: "Resend invitation" (someone who has not activated), "Enable" (an owner brings back a disabled account). New calls: `POST /v1/users/:id/resend-invitation`, `POST /v1/users/:id/enable`. Changed answers: `POST /v1/users` gives `{ userId, emailed }`, `POST /v1/users/:id/reset-password` gives `{ expiresAt, revoked, emailed }`, `POST /v1/platform/tenants` gives `{ tenantId, slug, emailed }`: none carries a token or link |
+
+The link in an invitation opens the web app at `APP_BASE_URL` (set it to where the web app is: `http://localhost:5173` in the local stack). If the e-mail provider is not configured (`EMAIL_PROVIDER=none`), nobody can be invited and a company cannot be created: the API says so (503) before creating anything. Locally, mail goes to Mailpit (http://localhost:8025).
+

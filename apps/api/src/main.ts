@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { createScanner, createSecrets, createStorageFromSettings, kmsOptionsFromEnv } from "@northgate/platform-adapters";
+import { createEmail, createScanner, createSecrets, createStorageFromSettings, kmsOptionsFromEnv } from "@northgate/platform-adapters";
 import { loadConfig } from "@northgate/validation";
 import { buildServices, createApp, DEFAULT_AUTH_LIMITS } from "./compose.js";
 
@@ -18,6 +18,8 @@ async function bootstrap(): Promise<void> {
   const services = buildServices({
     storage,
     scanner,
+    invitationMail: config.emailProvider === "smtp" ? createEmail("smtp", { smtpUrl: config.smtpUrl!, from: config.emailFrom! }) : null,
+    webBaseUrl: config.appBaseUrl,
     appUrl: config.databaseUrl,
     platformUrl: config.databasePlatformUrl,
     jwtSecret: await secrets.get("JWT_SIGNING_SECRET"),

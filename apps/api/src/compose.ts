@@ -10,7 +10,7 @@ import { PortalService } from "@northgate/platform-portal";
 import { ReportingService } from "@northgate/platform-reporting";
 import { CountryPackService, RuleService } from "@northgate/platform-rules";
 import { EmployeeImportService, EmployeeService, ErasureLedger, OrgService, PgOrgResolver, PrivacyServices, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
-import { AccessService, AuthService, ProvisioningService, RoleService, SessionService, TokenService, UserService } from "@northgate/platform-identity";
+import { AccessService, AuthService, InvitationMailer, ProvisioningService, RoleService, SessionService, TokenService, UserService } from "@northgate/platform-identity";
 import { OutboxService } from "@northgate/platform-jobs";
 import { NotificationService } from "@northgate/platform-notifications";
 import { WorkflowService, type OrgResolver } from "@northgate/platform-workflow";
@@ -45,6 +45,10 @@ export interface ServicesOptions {
   scanner?: ScanAdapter | null;
   /** Only the worker sends mail; the api uses the service for the notification centre and settings. */
   email?: EmailAdapter;
+  /** The mail server for invitations and password resets (the api sends those itself, so the link is never returned). Null or missing: nobody can be invited. */
+  invitationMail?: EmailAdapter | null;
+  /** Where the web app is, for the link in an invitation (APP_BASE_URL). */
+  webBaseUrl?: string;
   accessTtlSeconds?: number;
   /** Webhook delivery: a fake in tests; real HTTP otherwise. Local and plain-http targets are for development only. */
   webhookTransport?: WebhookTransport;
@@ -66,6 +70,7 @@ export interface Services {
   org: OrgService;
   employees: EmployeeService;
   privacy: PrivacyServices;
+  invitations: InvitationMailer;
   privacySweeper: PrivacySweeper;
   privacyLedger: ErasureLedger;
   imports: EmployeeImportService;
@@ -128,6 +133,7 @@ export function buildServices(o: ServicesOptions): Services {
     org: new OrgService(db, clock),
     employees,
     privacy,
+    invitations: new InvitationMailer(o.invitationMail ?? null, o.webBaseUrl ?? "http://localhost:5173"),
     privacyLedger: privacy.ledger,
     privacySweeper: new PrivacySweeper({ db, clock, storage: o.storage ?? null }),
     imports: new EmployeeImportService(db, clock, employees),

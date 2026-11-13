@@ -18,7 +18,8 @@ export interface Actor {
   roles: string[];
 }
 
-const INVITE_TTL_MS = 7 * 24 * 3600_000;
+export const INVITE_TTL_DAYS = 7;
+const INVITE_TTL_MS = INVITE_TTL_DAYS * 24 * 3600_000;
 
 export async function roleKeysForUsers(tx: Tx, userIds: string[]): Promise<Map<string, string[]>> {
   const map = new Map<string, string[]>();
@@ -251,9 +252,43 @@ export class UserService {
   }
 
   /**
-   * Removes the password, ends the sessions and returns a one-time link to choose a new one (the same kind of link as an invitation;
-   * until e-mail is wired in, D41, it goes to the administrator, who passes it to the person by a safe channel). The old password stops
-   * working at once.
+   * A new one-time link for someone who has not activated: the old link stops working at once. For the person to be told it is e-mailed by the
+   * caller; the token is returned here only to be put in that e-mail.
+   */
+  async reissueInvite(tenantId: string, userId: string, actor: Actor): Promise<{ inviteToken: string; email: string; displayName: string }> {
+    return this.db.withTenant(tenantId, async (tx) => {
+      await this.lockTarget(tx, userId, actor, ["invited"]);
+      const now = this.clock.now();
+      const token = randomToken(32);
+      const row = (await tx.query(`UPDATE app_user SET invite_token_hash = $2, invite_expires_at = $3, updated_by = $4 WHERE id = $1 RETURNING email, display_name`, [userId, sha256Hex(token), new Date(now.getTime() + INVITE_TTL_MS), actor.userId]))[0]!;
+      await this.audited(tx, tenantId, actor, "user.invitation_resent", userId, { linkExpires: new Date(now.getTime() + INVITE_TTL_MS).toISOString() });
+      return { inviteToken: token, email: row["email"] as string, displayName: row["display_name"] as string };
+    });
+  }
+
+  /**
+   * Brings a disabled person back. Only an owner may (it undoes a security control), never for yourself, never for someone whose record was
+   * erased (their account is closed for good). A person who had a password is active again; one who never activated is 'invited' and needs a
+   * new invitation. Their old sessions stay ended.
+   */
+  async enable(tenantId: string, userId: string, actor: Actor): Promise<{ status: "active" | "invited" }> {
+    if (!actor.roles.includes("owner")) throw new DomainError(403, "owner_only", "Only an owner can bring a disabled account back.");
+    return this.db.withTenant(tenantId, async (tx) => {
+      await this.lockTarget(tx, userId, actor, ["disabled"]);
+      if ((await tx.query(`SELECT 1 FROM employee WHERE user_id = $1 AND erased_at IS NOT NULL`, [userId])).length > 0) {
+        throw new DomainError(409, "erased", "This person's record was erased, so their account cannot be brought back.");
+      }
+      const [u] = await tx.query(`SELECT password_hash IS NOT NULL AS has_password FROM app_user WHERE id = $1`, [userId]);
+      const status = u!["has_password"] ? ("active" as const) : ("invited" as const);
+      await tx.query(`UPDATE app_user SET status = $2, failed_login_count = 0, locked_until = NULL, updated_by = $3 WHERE id = $1`, [userId, status, actor.userId]);
+      await this.audited(tx, tenantId, actor, "user.enabled", userId, { status });
+      return { status };
+    });
+  }
+
+  /**
+   * Removes the password, ends the sessions and returns a one-time link to choose a new one (the same kind of link as an invitation). The
+   * caller e-mails it to the person (D162); the old password stops working at once.
    */
   async resetPassword(tenantId: string, userId: string, actor: Actor): Promise<{ inviteToken: string; expiresAt: Date; revoked: number }> {
     return this.db.withTenant(tenantId, async (tx) => {

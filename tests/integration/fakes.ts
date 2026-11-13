@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ScanAdapter, ScanResult, StorageAdapter } from "@northgate/platform-adapters";
+import type { EmailAdapter, EmailMessage, ScanAdapter, ScanResult, StorageAdapter } from "@northgate/platform-adapters";
 
 /** In-memory object store with the same rules as the real adapter: keys are never overwritten. */
 export class FakeStorage implements StorageAdapter {
@@ -48,3 +48,31 @@ export class FakeScanner implements ScanAdapter {
     return Buffer.from(body).includes("EICAR-TEST") ? { clean: false, signature: "Fake.Malware" } : { clean: true };
   }
 }
+
+/** A mail server that keeps what it was given, and can be told to fail. Invitation and password-reset links reach people ONLY this way. */
+export class FakeEmail implements EmailAdapter {
+  readonly sent: EmailMessage[] = [];
+  /** How many sends to refuse before one works, as an unreachable mail server would. */
+  failNext = 0;
+  async send(message: EmailMessage): Promise<void> {
+    if (this.failNext > 0) {
+      this.failNext--;
+      throw new Error("mail server unavailable (test)");
+    }
+    this.sent.push(message);
+  }
+  to(address: string): EmailMessage[] {
+    return this.sent.filter((m) => m.to.toLowerCase() === address.toLowerCase());
+  }
+  /** The activation link in the newest message to an address, if there is one. */
+  linkFor(address: string): string | null {
+    const m = this.to(address).pop();
+    return m ? (/https?:\/\/\S+#\/activate\?\S+/.exec(m.text)?.[0] ?? null) : null;
+  }
+  /** The activation token in that link. */
+  tokenFor(address: string): string | null {
+    const link = this.linkFor(address);
+    return link ? new URL(link.replace("#/", "/")).searchParams.get("token") : null;
+  }
+}
+

@@ -249,15 +249,16 @@ describe("sessions and privilege", () => {
     const inv = await ctx.http("POST", "/v1/users", { token: owner, body: { email, displayName: "Weak", roleKeys: ["employee"] } });
     expect(inv.status).toBe(201);
     ctx.clock.advance(61_000);
-    const act = (password: string) => ctx.http("POST", "/v1/auth/activate", { body: { tenantSlug: T.slug, token: inv.body.inviteToken, password } });
+    const act = (password: string) => ctx.http("POST", "/v1/auth/activate", { body: { tenantSlug: T.slug, token: ctx.email.tokenFor(email)!, password } });
     expect((await act("short")).status).toBe(400);
     expect((await act("x".repeat(129))).status).toBe(400);
     expect((await act(PASSWORD)).status).toBe(204);
     ctx.clock.advance(61_000);
     expect((await act(PASSWORD)).status).toBe(400); // a used invitation is gone
-    const inv2 = await ctx.http("POST", "/v1/users", { token: owner, body: { email: `late.${Date.now()}@${T.slug}.test`, displayName: "Late", roleKeys: ["employee"] } });
+    const lateEmail = `late.${Date.now()}@${T.slug}.test`;
+    expect((await ctx.http("POST", "/v1/users", { token: owner, body: { email: lateEmail, displayName: "Late", roleKeys: ["employee"] } })).status).toBe(201);
     ctx.clock.advance(8 * 24 * 3600_000);
     ctx.clock.advance(61_000);
-    expect((await ctx.http("POST", "/v1/auth/activate", { body: { tenantSlug: T.slug, token: inv2.body.inviteToken, password: PASSWORD } })).status).toBe(400);
+    expect((await ctx.http("POST", "/v1/auth/activate", { body: { tenantSlug: T.slug, token: ctx.email.tokenFor(lateEmail)!, password: PASSWORD } })).status).toBe(400);
   });
 });

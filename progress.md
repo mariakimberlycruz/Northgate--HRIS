@@ -432,3 +432,9 @@
 - Tested: unit tests with a fake Azure client, config tests, 3 live tests against Azurite, and the privacy path end to end on Azurite (a stored document removed by an erasure, the ledger written and read back).
 - NOT done / not tested: real Azure (versioning and soft delete are unrun; managed identity not built); the whole docker stack on the Azure override (not rebuilt in this round).
 - MISTAKES: two older tests asserted that Azure was "not implemented"; they were true when written and are now updated, which is a change to earlier test expectations, listed here.
+
+## Remaining gaps, item 4: integration screens, re-enable a user, e-mailed links (2026-11-14)
+- Invitation and password-reset links are e-mailed (D162) and no longer returned by any API answer; `resend-invitation` and `enable` (owner only) added (D163); API keys and webhooks screens with one new read call for scopes (D164).
+- Tests first: `user-invitations.test.ts` (12), `integration-scopes.test.ts` (2), `apps/web/e2e/integration.test.tsx` (5), the users flow in `admin.test.tsx` updated and extended (2 new); the test harness now fails any API answer that carries a token or link, and reads links from a fake mail server; ac01 covers the new paths.
+- NOT done / not tested: sending through the outbox with retries; a platform-level resend of a new company's first owner link; a real mail server beyond Mailpit; the docker stack rebuilt with these changes (done in item 5).
+- MISTAKES: (1) my first e2e for resending forgot to confirm in the dialog; (2) one webhook test expected a page to reload when the route did not change; (3) one regex in a test expected 'once' where the screen said 'one time'. All three were my tests, not the screens.

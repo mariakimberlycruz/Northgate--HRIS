@@ -7,7 +7,13 @@ import type { WebhookTransport } from "@northgate/platform-integration";
 import { buildServices, createApp, type HttpOptions, type Services } from "../../apps/api/src/compose";
 import type { ActiveSeatCounter } from "@northgate/platform-tenant";
 import type { StorageAdapter } from "@northgate/platform-adapters";
-import { FakeScanner, FakeStorage } from "./fakes";
+import { FakeEmail, FakeScanner, FakeStorage } from "./fakes";
+
+/** No API answer may carry an activation token or link: they go to the person by e-mail and nowhere else. */
+function expect_noLink(body: unknown): void {
+  const text = JSON.stringify(body ?? {});
+  if (/inviteToken|ownerInviteToken|activationToken|resetToken|#\/activate|[?&]token=/i.test(text)) throw new Error(`an API response carried an activation token or link: ${text.slice(0, 120)}`);
+}
 
 export const TEST_DB = "northgate_test";
 // Same fake passwords as docker-compose: roles are cluster-wide, so tests must not change them.
@@ -69,6 +75,8 @@ export interface TestContext {
   /** In-memory object store and virus scanner behind the documents service. */
   storage: FakeStorage;
   scanner: FakeScanner;
+  /** The mail server behind invitations and password resets: the only place their links appear. */
+  email: FakeEmail;
   app: INestApplication;
   clock: FakeClock;
   jwtSecret: string;
@@ -89,11 +97,12 @@ export interface TestContext {
   close(): Promise<void>;
 }
 
-export async function createTestContext(opts: { seatCounter?: ActiveSeatCounter; webhookTransport?: WebhookTransport; http?: HttpOptions; storage?: StorageAdapter } = {}): Promise<TestContext> {
+export async function createTestContext(opts: { seatCounter?: ActiveSeatCounter; webhookTransport?: WebhookTransport; http?: HttpOptions; storage?: StorageAdapter; noEmail?: boolean } = {}): Promise<TestContext> {
   const clock = new FakeClock();
   // a live store (Azurite, SeaweedFS) may stand in for the fake in a test that says so; ctx.storage is then that store
   const storage = (opts.storage as FakeStorage | undefined) ?? new FakeStorage();
   const scanner = new FakeScanner();
+  const email = new FakeEmail();
   const jwtSecret = randomBytes(48).toString("base64url");
   const services = buildServices({
     appUrl: testUrls.app,
@@ -101,6 +110,8 @@ export async function createTestContext(opts: { seatCounter?: ActiveSeatCounter;
     workerUrl: testUrls.worker,
     storage,
     scanner,
+    invitationMail: opts.noEmail ? null : email,
+    webBaseUrl: "http://web.test",
     jwtSecret,
     kmsMasterKey: randomBytes(32),
     clock,
@@ -145,6 +156,7 @@ export async function createTestContext(opts: { seatCounter?: ActiveSeatCounter;
     services,
     storage,
     scanner,
+    email,
     app,
     clock,
     jwtSecret,
@@ -186,26 +198,28 @@ export async function createTestContext(opts: { seatCounter?: ActiveSeatCounter;
         body: { name: `Tenant ${slug}`, slug, seatLimit: o.seatLimit ?? 10, ownerEmail, ownerName: "Owner" },
       });
       if (created.status !== 201) throw new Error(`create tenant failed ${created.status} ${JSON.stringify(created.body)}`);
+      expect_noLink(created.body);
       const act = await http("POST", "/v1/auth/activate", {
-        body: { tenantSlug: slug, token: created.body.ownerInviteToken, password: PASSWORD },
+        body: { tenantSlug: slug, token: email.tokenFor(ownerEmail), password: PASSWORD },
       });
       if (act.status !== 204) throw new Error(`activate failed ${act.status} ${JSON.stringify(act.body)}`);
       return { tenantId: created.body.tenantId, slug, owner: { email: ownerEmail, password: PASSWORD } };
     },
 
     async addUser(tenant, roleKey) {
-      const email = `${roleKey}.${uniq()}@${tenant.slug}.test`;
+      const address = `${roleKey}.${uniq()}@${tenant.slug}.test`;
       const owner = await ctx.signIn(tenant, tenant.owner);
       const created = await http("POST", "/v1/users", {
         token: owner.accessToken,
-        body: { email, displayName: `${roleKey} user`, roleKeys: [roleKey] },
+        body: { email: address, displayName: `${roleKey} user`, roleKeys: [roleKey] },
       });
       if (created.status !== 201) throw new Error(`add user failed ${created.status} ${JSON.stringify(created.body)}`);
+      expect_noLink(created.body);
       const act = await http("POST", "/v1/auth/activate", {
-        body: { tenantSlug: tenant.slug, token: created.body.inviteToken, password: PASSWORD },
+        body: { tenantSlug: tenant.slug, token: email.tokenFor(address), password: PASSWORD },
       });
       if (act.status !== 204) throw new Error(`activate failed ${act.status} ${JSON.stringify(act.body)}`);
-      return { email, password: PASSWORD, userId: created.body.userId };
+      return { email: address, password: PASSWORD, userId: created.body.userId };
     },
 
     async platformToken() {

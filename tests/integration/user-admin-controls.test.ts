@@ -103,18 +103,21 @@ describe("reset password", () => {
     const s1 = await ctx.signIn(T, u);
     const r = await post(`/v1/users/${u.userId}/reset-password`, ownerTok);
     expect(r.status).toBe(200);
-    expect(typeof r.body.inviteToken).toBe("string");
+    expect(r.body).toMatchObject({ emailed: true, revoked: expect.any(Number) });
+    expect(JSON.stringify(r.body)).not.toMatch(/token|activate/i); // the link is e-mailed, never returned
+    const resetToken = ctx.email.tokenFor(u.email)!;
+    expect(resetToken).toBeTruthy();
     expect([401, 403]).toContain((await ctx.http("GET", "/v1/me", { token: s1.accessToken })).status);
     expect((await ctx.rawLogin(T.slug, u)).status).toBe(401); // the old password is gone
     const newPw = `${PASSWORD}-new`;
     const act = (token: string, password: string) => ctx.http("POST", "/v1/auth/activate", { body: { tenantSlug: T.slug, token, password } });
-    expect((await act(r.body.inviteToken, newPw)).status).toBe(204);
-    expect((await act(r.body.inviteToken, newPw)).status).toBe(400); // used
+    expect((await act(resetToken, newPw)).status).toBe(204);
+    expect((await act(resetToken, newPw)).status).toBe(400); // used
     expect((await ctx.rawLogin(T.slug, { email: u.email, password: newPw })).status).toBe(200);
     // the audit entry names the person and never carries the token
     const rows = await audited("user.password_reset", u.userId);
     expect(rows.length).toBe(1);
-    expect(JSON.stringify(rows[0])).not.toContain(r.body.inviteToken);
+    expect(JSON.stringify(rows[0])).not.toContain(resetToken);
   });
 
   it("a reset of a person who has not activated yet, or of a disabled one, is refused", async () => {

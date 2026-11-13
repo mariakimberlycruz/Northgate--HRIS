@@ -3,6 +3,7 @@ import { AccessLogPage, AuditPage } from "./admin-logs";
 import { DashboardPage, ReportsPage } from "./admin-reports";
 import { PlatformPackPage, RulesPage, RuleSetPage } from "./admin-rules";
 import { AnnouncementsPage, SettingsPage } from "./admin-settings";
+import { ApiKeysPage, WebhooksPage } from "./integration";
 import { UsersPage } from "./admin-users";
 import { AttendancePage, RequestsPage, ShiftsPage } from "./attendance";
 import { WorkflowsPage, WorkflowViewPage } from "./approvals";
@@ -66,6 +67,8 @@ const admin: RouteDef[] = [
   { pattern: "/admin/rules", label: "Rules and Country Pack", section: "admin", menu: true, gate: staffCan("rules.read"), render: () => <RulesPage /> },
   { pattern: "/admin/rules/:id", label: "Rule", section: "admin", gate: staffCan("rules.read"), render: ({ me, params }) => <RuleSetPage me={me} id={params["id"]!} /> },
   { pattern: "/admin/country-pack", label: "Country Pack (platform)", section: "admin", menu: true, gate: platformStaff, render: () => <PlatformPackPage /> },
+  { pattern: "/admin/integrations", label: "Integrations", section: "admin", menu: true, gate: staffCan("integration.manage"), render: () => <ApiKeysPage /> },
+  { pattern: "/admin/integrations/webhooks", label: "Webhooks", section: "admin", gate: staffCan("integration.manage"), render: () => <WebhooksPage /> },
   { pattern: "/admin/audit", label: "Audit log", section: "admin", menu: true, gate: auditRoles, render: () => <AuditPage /> },
   { pattern: "/admin/access", label: "Access log", section: "admin", menu: true, gate: auditRoles, render: () => <AccessLogPage /> },
 ];

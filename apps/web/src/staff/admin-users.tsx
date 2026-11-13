@@ -23,19 +23,16 @@ interface RoleRow {
 const PRIVILEGED = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "payroll_specialist"];
 const NOT_GRANTABLE = ["integration_client", "platform_super_admin", "payroll_specialist"];
 
-type Action = "roles" | "disable" | "sessions" | "mfa" | "password";
-
-const linkFor = (slug: string, token: string): string => `${window.location.origin}${window.location.pathname}#/activate?company=${encodeURIComponent(slug)}&token=${encodeURIComponent(token)}`;
+type Action = "roles" | "disable" | "sessions" | "mfa" | "password" | "resend" | "enable";
 
 export function UsersPage({ me }: { me: Me }) {
   const users = useLoad(() => request<{ users: UserRow[] }>("GET", "/v1/users"), []);
   const roles = useLoad(() => request<{ roles: RoleRow[] }>("GET", "/v1/roles"), []);
   const seats = useLoad(() => request<{ limit: number; used: number; available: number }>("GET", "/v1/tenant/seats").catch(() => null), []);
-  const tenant = useLoad(() => request<{ slug: string }>("GET", "/v1/tenant").catch(() => null), []);
   const [inviting, setInviting] = useState(false);
   const [target, setTarget] = useState<{ user: UserRow; action: Action } | null>(null);
-  const [link, setLink] = useState<{ title: string; text: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const isOwner = me.roles.includes("owner");
   const canManage = me.permissions.includes("user.manage");
   const roleName = (k: string) => roles.data?.roles.find((r) => r.key === k)?.name ?? statusLabel(k);
@@ -45,6 +42,7 @@ export function UsersPage({ me }: { me: Me }) {
     <>
       <PageHeading>Users and roles</PageHeading>
       <Status message={note} />
+      <ErrorNote error={problem} />
       {seats.data ? (
         <p>
           <strong>
@@ -77,8 +75,17 @@ export function UsersPage({ me }: { me: Me }) {
                 <td>
                   {u.id === me.userId ? (
                     <span className="muted">This is you</span>
+                  ) : mayAct(u) && u.status === "disabled" && isOwner ? (
+                    <button type="button" onClick={() => setTarget({ user: u, action: "enable" })} aria-label={`Enable ${u.displayName}`}>
+                      Enable
+                    </button>
                   ) : mayAct(u) && u.status !== "disabled" ? (
                     <div className="row">
+                      {u.status === "invited" ? (
+                        <button type="button" onClick={() => setTarget({ user: u, action: "resend" })} aria-label={`Resend invitation to ${u.displayName}`}>
+                          Resend invitation
+                        </button>
+                      ) : null}
                       <button type="button" onClick={() => setTarget({ user: u, action: "roles" })} aria-label={`Change roles of ${u.displayName}`}>
                         Roles
                       </button>
@@ -117,11 +124,16 @@ export function UsersPage({ me }: { me: Me }) {
         <InviteDialog
           roles={roles.data.roles.filter((r) => !NOT_GRANTABLE.includes(r.key) && (isOwner || !PRIVILEGED.includes(r.key)))}
           onClose={() => setInviting(false)}
-          onDone={(token) => {
+          onDone={(email, name, emailed) => {
             setInviting(false);
             users.reload();
             seats.reload();
-            setLink({ title: "Invitation created", text: linkFor(tenant.data?.slug ?? "", token) });
+            setProblem(null);
+            if (emailed) setNote(`Invitation e-mailed to ${email}.`);
+            else {
+              setNote(null);
+              setProblem(`${name} was invited, but the e-mail could not be sent. Use "Resend invitation" when the mail server is back.`);
+            }
           }}
         />
       ) : null}
@@ -133,24 +145,13 @@ export function UsersPage({ me }: { me: Me }) {
           user={target.user}
           action={target.action}
           onClose={() => setTarget(null)}
-          onDone={(message, token) => {
+          onDone={(message, trouble) => {
             setTarget(null);
             users.reload();
-            if (token) setLink({ title: "Password reset link", text: linkFor(tenant.data?.slug ?? "", token) });
-            else setNote(message);
+            setNote(trouble ? null : message);
+            setProblem(trouble ?? null);
           }}
         />
-      ) : null}
-      {link ? (
-        <Dialog title={link.title} onClose={() => setLink(null)}>
-          <p>Give this link to the person by a safe channel (not in a chat or an open email thread). It works once and expires in 7 days. It is shown now and not kept anywhere.</p>
-          <p>
-            <code className="wrap">{link.text}</code>
-          </p>
-          <button type="button" className="primary" onClick={() => setLink(null)}>
-            Close
-          </button>
-        </Dialog>
       ) : null}
       <Card title="Reading this page">
         <p className="muted">An owner can change anyone except themselves. An HR administrator can manage people who do not hold a privileged role (owner, HR administrator, payroll officer, payroll approver). Disabling a person ends their sessions at once and frees the seat; it cannot be undone from here.</p>
@@ -159,13 +160,13 @@ export function UsersPage({ me }: { me: Me }) {
   );
 }
 
-function InviteDialog({ roles, onClose, onDone }: { roles: RoleRow[]; onClose: () => void; onDone: (token: string) => void }) {
+function InviteDialog({ roles, onClose, onDone }: { roles: RoleRow[]; onClose: () => void; onDone: (email: string, name: string, emailed: boolean) => void }) {
   const [f, setF] = useState({ email: "", name: "" });
   const [keys, setKeys] = useState<string[]>([]);
   const act = useAction();
   return (
     <Dialog title="Invite a user" onClose={onClose}>
-      <Form label="Invite a user" onSubmit={async () => { const r = await act.run(() => request<{ inviteToken: string }>("POST", "/v1/users", { email: f.email.trim(), displayName: f.name.trim(), roleKeys: keys })); if (r) onDone(r.inviteToken); }}>
+      <Form label="Invite a user" onSubmit={async () => { const r = await act.run(() => request<{ emailed: boolean }>("POST", "/v1/users", { email: f.email.trim(), displayName: f.name.trim(), roleKeys: keys })); if (r) onDone(f.email.trim(), f.name.trim(), r.emailed); }}>
         <TextField label="Work email" type="email" value={f.email} onChange={(v) => setF({ ...f, email: v })} required autoComplete="off" />
         <TextField label="Name" value={f.name} onChange={(v) => setF({ ...f, name: v })} required autoComplete="off" />
         <fieldset>
@@ -225,10 +226,12 @@ const COPY: Record<Exclude<Action, "roles">, { title: string; confirm: string; b
   disable: { title: "Disable this account?", confirm: "Disable account", body: (n) => `${n} will be signed out everywhere at once and will not be able to sign in. Their seat is freed. This cannot be undone from this screen.`, path: "disable", done: "Account disabled." },
   sessions: { title: "End all sessions?", confirm: "End sessions", body: (n) => `${n} will be signed out of every device now. They can sign in again with their password.`, path: "revoke-sessions", done: "Sessions ended." },
   mfa: { title: "Reset two-step verification?", confirm: "Reset two-step verification", body: (n) => `${n}'s authenticator is removed and every session ends. They must set up two-step verification again when they next sign in.`, path: "reset-mfa", done: "Two-step verification reset." },
-  password: { title: "Reset password?", confirm: "Reset password", body: (n) => `${n}'s password stops working now and every session ends. You get a one-time link for them to choose a new one.`, path: "reset-password", done: "Password reset." },
+  password: { title: "Reset password?", confirm: "Reset password", body: (n) => `${n}'s password stops working now and every session ends. A one-time link to choose a new one is e-mailed to them; it is not shown here.`, path: "reset-password", done: "Reset link e-mailed" },
+  resend: { title: "Send the invitation again?", confirm: "Send invitation", body: (n) => `${n} has not set a password yet. A new link is e-mailed to them and the old one stops working.`, path: "resend-invitation", done: "Invitation e-mailed" },
+  enable: { title: "Enable this account?", confirm: "Enable account", body: (n) => `${n} will be able to sign in again with their old password (or, if they never set one, after a new invitation). Their old sessions stay ended. Only an owner can do this, and it is recorded in the audit log.`, path: "enable", done: "Account enabled" },
 };
 
-function AccountAction({ user, action, onClose, onDone }: { user: UserRow; action: Exclude<Action, "roles">; onClose: () => void; onDone: (message: string, token?: string) => void }) {
+function AccountAction({ user, action, onClose, onDone }: { user: UserRow; action: Exclude<Action, "roles">; onClose: () => void; onDone: (message: string, problem?: string) => void }) {
   const c = COPY[action];
   const act = useAction();
   return (
@@ -239,8 +242,12 @@ function AccountAction({ user, action, onClose, onDone }: { user: UserRow; actio
       error={act.error}
       onCancel={onClose}
       onConfirm={async () => {
-        const r = await act.run(() => request<{ inviteToken?: string }>("POST", `/v1/users/${user.id}/${c.path}`, {}));
-        if (r) onDone(`${c.done} (${user.displayName})`, r.inviteToken);
+        const r = await act.run(() => request<{ emailed?: boolean }>("POST", `/v1/users/${user.id}/${c.path}`, {}));
+        if (!r) return;
+        // a link goes to the person by e-mail; if the mail did not go, say so and where to go next
+        if (r.emailed === false) onDone("", `${c.done.replace(" e-mailed", "")} for ${user.displayName}, but the e-mail could not be sent. Use "Resend invitation" when the mail server is back.`);
+        else if (r.emailed === true) onDone(`${c.done} to ${user.displayName}.`);
+        else onDone(`${c.done} (${user.displayName}).`);
       }}
     >
       <p>{c.body(user.displayName)}</p>

@@ -55,12 +55,14 @@ describe("users and roles", () => {
     await p.type(p.field("Name"), "New Hire");
     await p.check(p.field("Employee"));
     await p.click(p.button("Send invitation"));
-    const code = await p.waitFor(() => p.host.querySelector("[role='dialog'] code.wrap"), "the invitation link");
-    link = code.textContent!;
-    expect(link).toMatch(/#\/activate\?company=.+&token=.+/);
-    await p.click(p.button("Close"));
+    // the link is e-mailed to the person and never shown: the screen says the e-mail went and shows no link
+    await p.waitFor(() => p.text().includes("Invitation e-mailed to new.hire@e2e-admin.test"), "the confirmation");
+    expect(p.host.querySelector("code.wrap")).toBeNull();
+    expect(p.text()).not.toMatch(/#\/activate|token=/);
     await p.waitFor(() => p.text().includes("New Hire"), "the invited person in the list");
     expect(p.text()).toMatch(/Invited/);
+    link = ctx.email.linkFor("new.hire@e2e-admin.test")!;
+    expect(link).toMatch(/#\/activate\?company=.+&token=.+/);
 
     const a = await openLogin(ctx);
     pages.push(a);
@@ -95,11 +97,13 @@ describe("users and roles", () => {
     await p.click(p.button("End sessions"));
     await p.waitFor(() => p.text().includes("Sessions ended"), "the confirmation");
 
+    // the person activated above, so they are active: reset their password; the link goes to them by e-mail, not to the screen
+    const mailsBefore = ctx.email.to("new.hire@e2e-admin.test").length;
     await p.click(p.button("Reset password of New Hire"));
     await p.click(p.button("Reset password"));
-    const reset = await p.waitFor(() => p.host.querySelector("[role='dialog'] code.wrap"), "the reset link");
-    expect(reset.textContent).toMatch(/#\/activate\?company=.+&token=.+/);
-    await p.click(p.button("Close"));
+    await p.waitFor(() => p.text().includes("Reset link e-mailed to New Hire"), "the confirmation");
+    expect(p.host.querySelector("code.wrap")).toBeNull();
+    expect(ctx.email.to("new.hire@e2e-admin.test")).toHaveLength(mailsBefore + 1);
     expect((await ctx.admin.query(`SELECT status FROM app_user WHERE tenant_id = $1 AND email = 'new.hire@e2e-admin.test'`, [T.tenantId])).rows[0].status).toBe("invited");
 
     await p.click(p.button("Disable hr_admin user"));
@@ -110,6 +114,40 @@ describe("users and roles", () => {
     await p.waitFor(() => /Disabled/.test(p.text()), "the disabled status");
     expect((await ctx.admin.query(`SELECT status FROM app_user WHERE id = $1`, [hr.userId])).rows[0].status).toBe("disabled");
     await expectAccessible(p, "Users and roles");
+  });
+
+  it("when the mail does not go, the person is still invited and 'Resend invitation' sends it again", async () => {
+    ctx.email.failNext = 1;
+    const p3 = await open(T, T.owner, "#/admin/users");
+    await p3.waitFor(() => p3.text().includes("Invite a user…"), "the page");
+    await p3.click(p3.button("Invite a user…"));
+    await p3.type(p3.field("Work email"), "late.hire@e2e-admin.test");
+    await p3.type(p3.field("Name"), "Late Hire");
+    await p3.check(p3.field("Employee"));
+    await p3.click(p3.button("Send invitation"));
+    await p3.waitFor(() => p3.host.querySelector("[role='alert']")?.textContent?.includes("could not be sent"), "the warning");
+    expect(ctx.email.to("late.hire@e2e-admin.test")).toEqual([]);
+    await p3.waitFor(() => p3.text().includes("Late Hire"), "the person in the list");
+    await expectAccessible(p3, "Users and roles");
+    await p3.click(p3.button("Resend invitation to Late Hire"));
+    await p3.click(p3.button("Send invitation"));
+    await p3.waitFor(() => p3.text().includes("Invitation e-mailed to Late Hire"), "the resent invitation");
+    expect(ctx.email.to("late.hire@e2e-admin.test")).toHaveLength(1);
+  });
+
+  it("an owner can bring a disabled person back; an HR administrator is not offered it", async () => {
+    const p4 = await open(T, T.owner, "#/admin/users");
+    await p4.waitFor(() => p4.text().includes("Disabled"), "a disabled person in the list");
+    await p4.click(p4.button("Enable hr_admin user"));
+    expect(await p4.axe()).toEqual([]);
+    await p4.click(p4.button("Enable account"));
+    await p4.waitFor(() => p4.text().includes("Account enabled"), "the confirmation");
+    expect((await ctx.admin.query(`SELECT status FROM app_user WHERE id = $1`, [hr.userId])).rows[0].status).toBe("active");
+    await ctx.http("POST", `/v1/users/${hr.userId}/disable`, { token: await tokenOf(T.owner) });
+    const hrNow = await ctx.addUser(T, "hr_admin");
+    const ph = await open(T, hrNow, "#/admin/users");
+    await ph.waitFor(() => ph.text().includes("Disabled"), "a disabled person in the list");
+    expect([...ph.host.querySelectorAll("button")].some((b) => /Enable /.test(b.getAttribute("aria-label") ?? ""))).toBe(false);
   });
 
   it("an HR administrator may manage ordinary users but is not offered the privileged ones, and an employee has no such menu", async () => {

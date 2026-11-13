@@ -11,6 +11,14 @@ const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
 const hex = (n: number): string => randomBytes(n).toString("hex");
 
 /** What each scope lets an integration client do. A client has no employee record and no sensitive-field rights, ever. */
+export const SCOPE_LABELS: Record<string, string> = {
+  "employees:read": "Read employees",
+  "employees:write": "Read and change employees",
+  "attendance:read": "Read attendance",
+  "attendance:write": "Read and change attendance",
+  "leave:read": "Read leave",
+};
+
 export const SCOPES: Record<string, Array<[string, string]>> = {
   "employees:read": [["employee.read", "tenant"]],
   "employees:write": [["employee.read", "tenant"], ["employee.manage", "tenant"]],
@@ -155,6 +163,12 @@ export class IntegrationService {
       const view = this.view(row, tenantId);
       return { ...view, secret, key: `${view.clientId}_${secret}` };
     });
+  }
+
+  /** What a key may be allowed to do, in words, for the screen that creates keys. */
+  scopes(tenantId: string, principal: Principal): { scopes: Array<{ key: string; label: string; allows: string[] }> } {
+    this.need(principal, tenantId);
+    return { scopes: Object.keys(SCOPES).map((key) => ({ key, label: SCOPE_LABELS[key] ?? key, allows: [...new Set(SCOPES[key]!.map(([permission]) => permission))] })) };
   }
 
   async listClients(tenantId: string, principal: Principal): Promise<{ items: ClientView[] }> {
