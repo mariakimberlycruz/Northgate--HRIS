@@ -83,6 +83,20 @@ services:
   scheduler:
     <<: *app
     environment: { <<: *app-env, ROLE: scheduler }
+  # One-shot, off by default: the demo company (docs/demo-walkthrough.md). docker compose run --rm demo seed | cleanup
+  # Only here does a container get the database OWNER role besides migrate, because cleanup must remove rows the application roles are not allowed to.
+  demo:
+    <<: *app
+    profiles: ["demo"]
+    restart: "no"
+    environment:
+      <<: *app-env
+      ROLE: demo
+      DEMO_ALLOWED: "1"
+      DATABASE_PLATFORM_URL: postgres://northgate_platform:northgate_platform_dev@postgres:5432/northgate
+      DATABASE_ADMIN_URL: postgres://northgate:northgate_dev@postgres:5432/northgate
+      JWT_SIGNING_SECRET: dev-only-fake-jwt-signing-secret-do-not-use-0123456789
+      KMS_LOCAL_MASTER_KEY: ZGV2LW9ubHktZmFrZS1rbXMtbWFzdGVyLWtleS0zMmI=
 
   postgres:
     image: postgres:16

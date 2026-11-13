@@ -13,9 +13,12 @@ ENV NODE_ENV=production
 WORKDIR /srv
 COPY --from=build /out/api ./api
 COPY --from=build /out/worker ./worker
+# the Country Pack manifest is data the demo seed installs (it is not code and not read by the api itself)
+COPY --from=build /app/platform/country-packs /srv/country-packs
 COPY infra/docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 USER node
 ENV ROLE=api
+ENV COUNTRY_PACK_DIR=/srv/country-packs
 EXPOSE 3000
 ENTRYPOINT ["/entrypoint.sh"]

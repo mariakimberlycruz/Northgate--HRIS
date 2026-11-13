@@ -5,7 +5,8 @@ case "${ROLE:-}" in
   migrate)   exec node /srv/api/dist/migrate.js ;;
   bootstrap-platform) exec node /srv/api/dist/bootstrap-platform.js ;;
   ledger-replay) exec node /srv/api/dist/ledger-replay.js "$@" ;;
+  demo)      exec node /srv/api/dist/demo.js "$@" ;;
   worker)    exec node /srv/worker/dist/worker.js ;;
   scheduler) exec node /srv/worker/dist/scheduler.js ;;
-  *) echo "ROLE must be api, migrate, bootstrap-platform, ledger-replay, worker or scheduler (got '${ROLE:-}')" >&2; exit 64 ;;
+  *) echo "ROLE must be api, migrate, bootstrap-platform, ledger-replay, demo, worker or scheduler (got '${ROLE:-}')" >&2; exit 64 ;;
 esac
