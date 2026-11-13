@@ -55,7 +55,7 @@ beforeAll(async () => {
   targets["/v1/rules/sets/{id}"] = bRuleSet.id;
   targets["/v1/rules/sets/{id}/versions"] = bRuleSet.id;
   for (const p of ["", "/publish", "/retire", "/verify"]) targets[`/v1/rules/versions/{id}${p}`] = bRuleVersion.id;
-  for (const p of ["/country-pack", "/country-pack/publish", "/production-mode"]) targets[`/v1/platform/tenants/{id}${p}`] = B.tenantId;
+  for (const p of ["/country-pack", "/country-pack/publish", "/production-mode", "/rules"]) targets[`/v1/platform/tenants/{id}${p}`] = B.tenantId;
   targets["/v1/platform/tenants/{id}/rule-versions/{versionId}/verify"] = B.tenantId;
   // leave objects that belong to tenant B: a request, a holiday and the employee they belong to
   const bLeaveEmp = (await ctx.services.employees.create(B.tenantId, bOwnerP, employeeInput({ userId: bUser.userId }))).id as string;

@@ -88,7 +88,7 @@ All four sub-blocks are built. The plan above is kept as written; this section s
 
 | # | Needed by | Missing |
 |---|---|---|
-| M7 | Country Pack (platform) screen | The payroll specialist cannot list companies (no `platform.tenant.manage`) and no endpoint lists a company's rule versions to platform staff, so the screen takes a pasted company id and a pasted rule version id. A `GET /v1/platform/tenants/:id/rules` for platform staff would turn both into pick-lists. |
+| M7 (added 2026-11-13, D139: `GET /v1/platform/tenants/:id/rules`; rule versions are now a pick-list; the specialist still pastes the company id) | Country Pack (platform) screen | The payroll specialist cannot list companies (no `platform.tenant.manage`) and no endpoint lists a company's rule versions to platform staff, so the screen takes a pasted company id and a pasted rule version id. A `GET /v1/platform/tenants/:id/rules` for platform staff would turn both into pick-lists. |
 
 ### Left out of 13b
 

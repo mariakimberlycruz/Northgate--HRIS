@@ -92,6 +92,13 @@ export class PlatformRulesController {
     return id;
   }
 
+  /** Read only: a company's statutory rules and versions, for platform staff and the payroll specialist. */
+  @Get("rules")
+  async rules(@Param("id") tid: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.countryPacks.listForPlatform(this.tenant(tid), principal);
+  }
+
   @Post("country-pack")
   @HttpCode(201)
   async install(@Param("id") tid: string, @Body() body: Body_, @Req() req: HttpRequest) {

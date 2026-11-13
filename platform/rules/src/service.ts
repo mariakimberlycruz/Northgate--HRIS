@@ -496,6 +496,23 @@ export class CountryPackService extends RuleCore {
     });
   }
 
+  /** For the platform's Country Pack screen: a company's statutory rules and their versions, to pick from. Read only; platform staff and the payroll specialist. */
+  async listForPlatform(tenantId: string, principal: Principal): Promise<{ tenant: { id: string; name: string; slug: string }; sets: Array<{ id: string; key: string; name: string; ruleType: string; packKey: string | null; versions: Array<{ id: string; version: number; status: string; verification: string; effectiveFrom: string; packVersion: string | null }> }> }> {
+    if (!this.isPlatform(principal, tenantId) && !authorize(principal, "rules.verify", { tenantId }).allowed) throw forbidden("Only the platform can do this.");
+    return this.db.withTenant(tenantId, async (tx) => {
+      const [t] = await tx.query(`SELECT id, name, slug FROM tenant WHERE id = $1`, [tenantId]);
+      if (!t) throw notFound("Tenant");
+      const rows = await tx.query(`${VERSION_SQL} WHERE s.origin = 'platform_pack' AND s.deleted_at IS NULL AND v.deleted_at IS NULL ORDER BY s.key, v.version DESC`);
+      const sets = new Map<string, { id: string; key: string; name: string; ruleType: string; packKey: string | null; versions: Array<{ id: string; version: number; status: string; verification: string; effectiveFrom: string; packVersion: string | null }> }>();
+      for (const r of rows) {
+        const id = r["rule_set_id"] as string;
+        if (!sets.has(id)) sets.set(id, { id, key: r["key"], name: r["set_name"], ruleType: r["rule_type"], packKey: r["pack_key"], versions: [] });
+        sets.get(id)!.versions.push({ id: r["id"], version: r["version"], status: r["status"], verification: r["verification"], effectiveFrom: r["eff_s"], packVersion: r["pack_version"] });
+      }
+      return { tenant: { id: t["id"], name: t["name"], slug: t["slug"] }, sets: [...sets.values()] };
+    });
+  }
+
   async installed(tenantId: string): Promise<Array<{ packKey: string; packVersion: string; countryCode: string; installedAt: string }>> {
     const rows = await this.db.withTenant(tenantId, (tx) => tx.query(`SELECT pack_key, pack_version, country_code, installed_at FROM tenant_country_pack WHERE deleted_at IS NULL ORDER BY installed_at, pack_version`));
     return rows.map((r) => ({ packKey: r["pack_key"], packVersion: r["pack_version"], countryCode: r["country_code"], installedAt: (r["installed_at"] as Date).toISOString() }));

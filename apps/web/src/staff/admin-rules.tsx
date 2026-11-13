@@ -170,6 +170,11 @@ interface TenantRow {
   status: string;
 }
 
+interface PackRules {
+  tenant: { id: string; name: string; slug: string };
+  sets: Array<{ id: string; key: string; name: string; versions: Array<{ id: string; version: number; status: string; verification: string; effectiveFrom: string }> }>;
+}
+
 export function PlatformPackPage() {
   const tenants = useLoad(() => request<{ tenants: TenantRow[] }>("GET", "/v1/platform/tenants"), []);
   const [company, setCompany] = useState("");
@@ -196,6 +201,11 @@ export function PlatformPackPage() {
   const key = pack.key || parsed(manifest).packKey || "";
   const version = pack.version || parsed(manifest).packVersion || "";
   const companies = (tenants.data?.tenants ?? []).filter((t) => t.kind === "customer");
+  const isId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(company.trim());
+  const rules = useLoad(() => (isId ? request<PackRules>("GET", `/v1/platform/tenants/${company.trim()}/rules`) : Promise.resolve(null)), [company, isId]);
+  const versionOptions = (rules.data?.sets ?? []).flatMap((s) =>
+    s.versions.map((v) => ({ value: v.id, label: `${s.key}, version ${v.version} (${statusLabel(v.status)}, ${v.verification}, from ${fmtDate(v.effectiveFrom)})` })),
+  );
 
   return (
     <>
@@ -203,7 +213,7 @@ export function PlatformPackPage() {
       <p className="muted">For the vendor's platform staff. A pack is installed for one company from the documents it was built from, by one administrator, and published by a different one. A payroll specialist then verifies the rules one version at a time. Nothing here types or changes a rate, bracket or ceiling.</p>
       {tenants.loading ? <Loading what="companies" /> : null}
       {tenants.error ? (
-        <TextField label="Company" value={company} onChange={setCompany} hint="Your role cannot list companies. Paste the company's id (from the company's Rules screen address or the platform administrator)." autoComplete="off" />
+        <TextField label="Company" value={company} onChange={setCompany} hint="Your role cannot list companies. Paste the company's id (ask a platform administrator); its rule versions are then listed below." autoComplete="off" />
       ) : (
         <SelectField label="Company" value={company} onChange={setCompany} options={companies.map((t) => ({ value: t.id, label: `${t.name} (${t.slug})` }))} empty="Choose a company" />
       )}
@@ -258,18 +268,21 @@ export function PlatformPackPage() {
       </Card>
 
       <Card title="Verify a rule version">
-        <p className="muted">Only the payroll specialist can verify. Paste the id of the rule version from the company's Rules screen, and say what it was checked against.</p>
+        <p className="muted">Only the payroll specialist can verify. Choose the company above, then the rule version, and say what it was checked against.</p>
+        {isId && rules.loading ? <Loading what="the company's rule versions" /> : null}
+        <ErrorNote error={isId ? rules.error : null} />
         <Form
           label="Verify a rule version"
           onSubmit={async () => {
             await verify.run(async () => {
               const r = await request<{ key: string; version: number }>("POST", `/v1/platform/tenants/${company}/rule-versions/${vid.trim()}/verify`, { note: note.trim() });
               setVerified(`Verified: ${r.key}, version ${r.version}.`);
+              rules.reload();
               return r;
             });
           }}
         >
-          <TextField label="Rule version id" value={vid} onChange={setVid} autoComplete="off" />
+          <SelectField label="Rule version" value={vid} onChange={setVid} options={versionOptions} empty={isId ? "Choose a rule version" : "Choose a company first"} />
           <TextField label="Note" value={note} onChange={setNote} hint="What it was checked against, for the record" />
           <ErrorNote error={verify.error} />
           <Status message={verified} />

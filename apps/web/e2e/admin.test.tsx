@@ -297,7 +297,10 @@ describe("rules and the Country Pack", () => {
     const ps = await open(plat, { email: P.specialist.email, password: PASSWORD }, "#/admin/country-pack");
     await ps.waitFor(() => ps.text().includes("Your role cannot list companies"), "the specialist's company field");
     await ps.type(ps.field("Company"), W.T.tenantId);
-    await ps.type(ps.field("Rule version id"), versionId);
+    // M7: once the company is named, its rule versions are a pick-list (no pasted version id)
+    await ps.waitFor(() => ps.host.querySelectorAll("select option").length > 1, "the rule version list");
+    expect(ps.text()).not.toContain("Rule version id");
+    await ps.choose(ps.field("Rule version"), versionId);
     await ps.type(ps.field("Note"), "Checked against the cited issuance (test)");
     await ps.click(ps.button("Verify rule version"));
     await ps.waitFor(() => /Verified/.test(ps.text()), "the verification result");
