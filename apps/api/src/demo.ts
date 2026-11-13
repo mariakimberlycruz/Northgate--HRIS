@@ -399,6 +399,18 @@ export async function cleanupDemo(o: {
   }
 }
 
+/** The options of `demo cleanup`: `--company <id>` (repeatable) asks to remove only those companies, and is refused unless each is a demo company. */
+export function parseCleanupArgs(args: string[]): { companyIds: string[] | undefined } {
+  const ids: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] !== "--company") throw new Error(`Unknown option "${args[i]}". Usage: demo cleanup [--company <company id>]...`);
+    const id = args[++i];
+    if (!id || id.startsWith("--")) throw new Error("--company needs a company id");
+    ids.push(id);
+  }
+  return { companyIds: ids.length > 0 ? ids : undefined };
+}
+
 async function main(): Promise<void> {
   const command = process.argv[2];
   if (command !== "seed" && command !== "cleanup") throw new Error("Usage: demo seed | demo cleanup");
@@ -416,7 +428,7 @@ async function main(): Promise<void> {
   await storage.ensureReady();
   if (command === "cleanup") {
     if (!config.databaseAdminUrl) throw new Error("DATABASE_ADMIN_URL is required to clean up (the demo's guarded rows can only be removed by the owner role)");
-    const r = await cleanupDemo({ adminUrl: config.databaseAdminUrl, storage });
+    const r = await cleanupDemo({ adminUrl: config.databaseAdminUrl, storage, ...(parseCleanupArgs(process.argv.slice(3)).companyIds ? { companyIds: parseCleanupArgs(process.argv.slice(3)).companyIds! } : {}) });
     console.log(JSON.stringify({ level: "info", role: "demo", command, ...r }));
     return;
   }
