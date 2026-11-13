@@ -150,6 +150,44 @@ export class PrivacyController {
 
   // --- consent and legal basis -----------------------------------------------------------------------------------
 
+  @Get("overview")
+  async overview(@Req() req: HttpRequest) {
+    const { principal, tenantId } = this.who(req);
+    return this.s.privacy.overview.overview(tenantId, principal);
+  }
+
+  @Get("file-removals")
+  async fileRemovals(@Req() req: HttpRequest) {
+    const { principal, tenantId } = this.who(req);
+    return this.s.privacy.files.summary(tenantId, principal);
+  }
+
+  @Post("purge-runs/:id/review")
+  @HttpCode(200)
+  async reviewRun(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal, tenantId } = this.who(req);
+    return this.s.privacy.retention.review(tenantId, principal, id, body);
+  }
+
+  @Get("consent/rules")
+  async consentRules(@Req() req: HttpRequest) {
+    const { principal, tenantId } = this.who(req);
+    return this.s.privacy.consent.rules(tenantId, principal);
+  }
+
+  @Get("consent-actions")
+  async consentActions(@Query() q: Q, @Req() req: HttpRequest) {
+    const { principal, tenantId } = this.who(req);
+    return this.s.privacy.consent.actions(tenantId, principal, q);
+  }
+
+  @Post("consent-actions/:id/resolve")
+  @HttpCode(200)
+  async resolveAction(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal, tenantId } = this.who(req);
+    return this.s.privacy.consent.resolve(tenantId, principal, id, body);
+  }
+
   @Get("consent/purposes")
   async purposes(@Req() req: HttpRequest) {
     const { principal, tenantId } = this.who(req);

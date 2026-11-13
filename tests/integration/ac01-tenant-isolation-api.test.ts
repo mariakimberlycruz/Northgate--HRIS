@@ -55,6 +55,10 @@ beforeAll(async () => {
   for (const p of ["", "/assign", "/verify-identity", "/notes", "/corrections", "/holds", "/export", "/erase", "/decision", "/withdraw"]) targets[`/v1/privacy/requests/{id}${p}`] = bPrivReq.id;
   for (const p of ["", "/events", "/notify-npc", "/notify-subjects", "/file-report", "/close"]) targets[`/v1/privacy/breaches/{id}${p}`] = bBreach.id;
   for (const p of ["", "/confirm"]) targets[`/v1/privacy/retention/{dataClass}${p}`] = "not_a_class";
+  await ctx.services.privacy.consent.record(B.tenantId, bOwnerP, { employeeId: bEmp, purpose: "emergency_contact", legalBasis: "consent", status: "given", source: "signed_form" });
+  const bAction = (await ctx.services.privacy.consent.record(B.tenantId, bOwnerP, { employeeId: bEmp, purpose: "emergency_contact", legalBasis: "consent", status: "withdrawn", source: "verbal_noted" })) as { action: { id: string } };
+  targets["/v1/privacy/consent-actions/{id}/resolve"] = bAction.action.id;
+  targets["/v1/privacy/purge-runs/{id}/review"] = (await ctx.services.privacy.retention.dryRun(B.tenantId, bOwnerP, { dataClasses: ["outbox"] })).runs[0]!.id;
   // rules that belong to tenant B
   const bRuleSet = await ctx.services.rules.createSet(B.tenantId, bOwnerP, { key: "policy.b_rule", ruleType: "other", name: "B rule" });
   const bRuleVersion = await ctx.services.rules.createVersion(B.tenantId, bOwnerP, bRuleSet.id, { effectiveFrom: "2025-01-01", body: { variables: [], expression: "1 + 1" } });

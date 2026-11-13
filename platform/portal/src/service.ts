@@ -164,6 +164,7 @@ export class PortalService {
          LEFT JOIN LATERAL (SELECT * FROM employment x WHERE x.employee_id = e.id AND x.deleted_at IS NULL AND x.effective_from <= $1::date ORDER BY x.effective_from DESC LIMIT 1) m ON true
          LEFT JOIN department d ON d.id = m.department_id LEFT JOIN position p ON p.id = m.position_id LEFT JOIN employee mg ON mg.id = m.manager_employee_id AND mg.deleted_at IS NULL
         WHERE e.deleted_at IS NULL AND e.date_hired <= $1::date AND (e.separated_on IS NULL OR e.separated_on > $1::date) AND e.status <> 'pre_hire'
+          AND NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (purpose) status FROM consent_record WHERE employee_id = e.id AND purpose = 'directory_listing' ORDER BY purpose, recorded_at DESC, id DESC) listed WHERE listed.status = 'withdrawn')
           AND ($2::text IS NULL OR lower(e.first_name || ' ' || e.last_name) LIKE $2 ESCAPE '\\' OR lower(coalesce(d.name, '')) LIKE $2 ESCAPE '\\' OR lower(coalesce(p.title, '')) LIKE $2 ESCAPE '\\' OR lower(e.email_work) LIKE $2 ESCAPE '\\')`;
       const [count] = await tx.query(`SELECT count(*)::int AS n ${base}`, [today, q]);
       const rows = await tx.query(

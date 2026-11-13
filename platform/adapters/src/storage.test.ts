@@ -24,8 +24,45 @@ function fakeS3() {
       }
       return o.body;
     },
+    async deleteObject(bucket, key) {
+      const b = buckets.get(bucket);
+      const existed = b?.delete(key) ?? false;
+      return { existed };
+    },
   };
   return { client, buckets };
+}
+
+/** A bucket that keeps versions: deleting a key only adds a delete marker unless every version is removed, as on S3 with versioning on. */
+function versionedS3() {
+  const versions = new Map<string, Array<{ id: string; body: Uint8Array | null }>>(); // body null = a delete marker
+  const bucketNames = new Set<string>();
+  let n = 0;
+  const live = (key: string) => {
+    const v = versions.get(key);
+    return v && v.length > 0 && v[v.length - 1]!.body !== null ? v[v.length - 1]!.body : null;
+  };
+  const client: S3Client = {
+    async ensureBucket(bucket) {
+      bucketNames.add(bucket);
+    },
+    async putObject(_bucket, key, body) {
+      const id = `v${++n}`;
+      versions.set(key, [...(versions.get(key) ?? []), { id, body: Uint8Array.from(body) }]);
+      return { versionId: id };
+    },
+    async getObject(_bucket, key) {
+      const o = live(key);
+      if (!o) throw Object.assign(new Error("NoSuchKey"), { name: "NoSuchKey" });
+      return o;
+    },
+    async deleteObject(_bucket, key) {
+      const existed = live(key) !== null;
+      versions.delete(key); // the real client lists every version and delete marker and removes each one
+      return { existed };
+    },
+  };
+  return { client, versions };
 }
 
 describe("s3 storage adapter", () => {
@@ -63,6 +100,54 @@ describe("s3 storage adapter", () => {
       await expect(storage.put(bad, Buffer.from("x"), "text/plain"), JSON.stringify(bad)).rejects.toThrow(/key/i);
       await expect(storage.get(bad), JSON.stringify(bad)).rejects.toThrow(/key/i);
     }
+  });
+
+  it("deletes an object for good, says whether there was one, and a second delete is a harmless no-op", async () => {
+    const { client, buckets } = fakeS3();
+    const storage = createStorage("s3", { bucket: "docs", client });
+    await storage.ensureReady();
+    await storage.put("tenants/t1/documents/d1/v1", Buffer.from("secret contents"), "application/octet-stream");
+    expect(await storage.delete("tenants/t1/documents/d1/v1")).toEqual({ removed: true });
+    expect(buckets.get("docs")!.size).toBe(0);
+    await expect(storage.get("tenants/t1/documents/d1/v1")).rejects.toThrow(/not found/i);
+    expect(await storage.delete("tenants/t1/documents/d1/v1")).toEqual({ removed: false });
+    expect(await storage.delete("never/existed")).toEqual({ removed: false });
+  });
+
+  it("removes only the object asked for", async () => {
+    const { client, buckets } = fakeS3();
+    const storage = createStorage("s3", { bucket: "docs", client });
+    await storage.ensureReady();
+    await storage.put("a/1", Buffer.from("one"), "text/plain");
+    await storage.put("a/2", Buffer.from("two"), "text/plain");
+    await storage.delete("a/1");
+    expect([...buckets.get("docs")!.keys()]).toEqual(["a/2"]);
+  });
+
+  it("refuses a key that could escape its folder, before calling the server", async () => {
+    let calls = 0;
+    const { client } = fakeS3();
+    const counting: S3Client = { ...client, deleteObject: async (b, k) => (calls++, client.deleteObject(b, k)) };
+    const storage = createStorage("s3", { bucket: "docs", client: counting });
+    for (const bad of ["../x", "a/../b", "/abs", "a//b", "", "x".repeat(1025), "a\0b", "a\\b"]) await expect(storage.delete(bad), JSON.stringify(bad)).rejects.toThrow(/key/i);
+    expect(calls).toBe(0);
+  });
+
+  it("on a bucket that keeps versions, nothing of the file is left behind (a delete marker alone would leave the data)", async () => {
+    const { client, versions } = versionedS3();
+    const storage = createStorage("s3", { bucket: "docs", client });
+    await storage.ensureReady();
+    await storage.put("k1", Buffer.from("first"), "text/plain");
+    expect(await storage.delete("k1")).toEqual({ removed: true });
+    expect(versions.has("k1")).toBe(false);
+    await expect(storage.get("k1")).rejects.toThrow(/not found/i);
+  });
+
+  it("a delete that the server accepts but that did not take effect is an error, never a success", async () => {
+    const { client } = fakeS3();
+    const lying: S3Client = { ...client, deleteObject: async () => { throw new Error("delete did not remove the object"); } };
+    const storage = createStorage("s3", { bucket: "docs", client: lying });
+    await expect(storage.delete("k1")).rejects.toThrow(/did not remove/);
   });
 
   it("needs a bucket, and azure is still not implemented", () => {

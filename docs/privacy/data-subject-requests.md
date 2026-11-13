@@ -29,7 +29,7 @@ A request goes to the customer's DPO (or the vendor's, if the person asks the ve
 ### Still not built, and for the DPO or counsel
 
 1. **Blocking / objection** (hide a person from normal views without deleting): no flag exists. Manual.
-2. **Stored document bytes are not removed.** Erasure archives the document records; the encrypted files stay in object storage because the storage adapter has no delete. Until that is added, an erased person's uploaded documents persist in storage (encrypted, unreachable through the product).
+2. **Stored document files are removed (2026-11-14).** The object-storage adapter now has a delete (S3-compatible servers, tested against SeaweedFS; the Azure provider is still not implemented at all). Erasure queues each stored file, deletes it after the erasure commits, retries until it works, marks the document record as removed, and logs counts only. Copies kept by the storage provider (versioning, replication) and backups are covered in backups-and-erasure.md.
 3. **Backups** hold erased data until they age out (35 days / 90 days / 12 months per the BRS).
 4. **Free text:** a request's description and notes, and a breach's text, are typed by staff. The screens tell them not to type values, but the system cannot check.
 5. **The audit log keeps the person's id** (never values) for its own retention period; whether that is enough once the record is anonymised is for the DPO.

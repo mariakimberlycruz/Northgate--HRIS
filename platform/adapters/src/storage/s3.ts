@@ -1,4 +1,4 @@
-import { CreateBucketCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client as AwsS3 } from "@aws-sdk/client-s3";
+import { CreateBucketCommand, DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, HeadObjectCommand, ListObjectVersionsCommand, PutObjectCommand, S3Client as AwsS3 } from "@aws-sdk/client-s3";
 import type { S3Client } from "./index.js";
 
 export interface AwsClientOptions {
@@ -32,6 +32,36 @@ export function createS3Client(o: AwsClientOptions): S3Client {
       const r = await aws.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
       if (!r.Body) throw Object.assign(new Error("NoSuchKey"), { name: "NoSuchKey" });
       return r.Body.transformToByteArray();
+    },
+    async deleteObject(bucket, key) {
+      const exists = async (): Promise<boolean> => {
+        try {
+          await aws.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+          return true;
+        } catch (err) {
+          const status = (err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+          if (status === 404 || (err as Error).name === "NotFound" || (err as Error).name === "NoSuchKey") return false;
+          throw err;
+        }
+      };
+      const existed = await exists();
+      // A bucket that keeps versions turns a plain delete into a delete marker and leaves the data. So remove every version and marker of
+      // exactly this key; where the server does not list versions (an unversioned bucket) a plain delete is the whole job.
+      let versioned = false;
+      try {
+        const listed = await aws.send(new ListObjectVersionsCommand({ Bucket: bucket, Prefix: key }));
+        for (const v of [...(listed.Versions ?? []), ...(listed.DeleteMarkers ?? [])]) {
+          if (v.Key !== key || !v.VersionId || v.VersionId === "null") continue;
+          versioned = true;
+          await aws.send(new DeleteObjectCommand({ Bucket: bucket, Key: key, VersionId: v.VersionId }));
+        }
+      } catch (err) {
+        const name = (err as Error).name;
+        if (name !== "NotImplemented" && name !== "MethodNotAllowed" && name !== "InvalidRequest" && name !== "NoSuchBucket" && name !== "AccessDenied") throw err;
+      }
+      if (!versioned || (await exists())) await aws.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+      if (await exists()) throw new Error(`delete did not remove the object: ${key}`);
+      return { existed };
     },
   };
 }

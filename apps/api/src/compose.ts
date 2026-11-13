@@ -9,7 +9,7 @@ import { PayrollOutputsService, PayrollService } from "@northgate/platform-payro
 import { PortalService } from "@northgate/platform-portal";
 import { ReportingService } from "@northgate/platform-reporting";
 import { CountryPackService, RuleService } from "@northgate/platform-rules";
-import { EmployeeImportService, EmployeeService, OrgService, PgOrgResolver, PrivacyServices, pgActiveSeatCounter } from "@northgate/platform-hr";
+import { EmployeeImportService, EmployeeService, OrgService, PgOrgResolver, PrivacyServices, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
 import { AccessService, AuthService, ProvisioningService, RoleService, SessionService, TokenService, UserService } from "@northgate/platform-identity";
 import { OutboxService } from "@northgate/platform-jobs";
 import { NotificationService } from "@northgate/platform-notifications";
@@ -66,6 +66,7 @@ export interface Services {
   org: OrgService;
   employees: EmployeeService;
   privacy: PrivacyServices;
+  privacySweeper: PrivacySweeper;
   imports: EmployeeImportService;
   documents: DocumentService;
   rules: RuleService;
@@ -124,7 +125,8 @@ export function buildServices(o: ServicesOptions): Services {
     notifications: new NotificationService(db, clock, outbox, o.email ?? null),
     org: new OrgService(db, clock),
     employees,
-    privacy: new PrivacyServices({ db, clock, employees }),
+    privacy: new PrivacyServices({ db, clock, employees, storage: o.storage ?? null }),
+    privacySweeper: new PrivacySweeper({ db, clock, storage: o.storage ?? null }),
     imports: new EmployeeImportService(db, clock, employees),
     documents: new DocumentService({ db, clock, cipher, outbox, storage: o.storage ?? null, scanner: o.scanner ?? null, secret: o.jwtSecret }),
     rules,

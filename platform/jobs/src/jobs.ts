@@ -15,6 +15,8 @@ export interface JobDeps {
   attendance: { sweepAll(): Promise<unknown> };
   reporting: { sweepAll(): Promise<unknown> };
   integration: { sweepAll(): Promise<unknown> };
+  /** The weekly retention check (a dry run only) and the retry of stored-file removals; no purge is ever run by a job. */
+  privacy: { weeklyDryRunAll(): Promise<unknown>; retryFileRemovalsAll(): Promise<unknown> };
 }
 
 export interface JobDefinition {
@@ -49,6 +51,10 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   { name: "outbox.dlq_check", everyMs: 5 * 60_000 },
   // nightly audit-chain verification (AC-28), 02:17 Manila time
   { name: "audit.verify", cron: "17 2 * * *", tz: "Asia/Manila" },
+  // privacy: the weekly retention check, Monday 04:00 Manila time, a DRY RUN only (nothing is purged by a job; a purge is started by a person,
+  // reviewed by one and approved by another), and the retry of document files whose removal from storage failed (every 15 minutes)
+  { name: "privacy.weekly_dry_run", cron: "0 4 * * 1", tz: "Asia/Manila" },
+  { name: "privacy.file_removals", everyMs: 15 * 60_000 },
 ];
 
 const HANDLERS: Record<string, (d: JobDeps) => Promise<unknown>> = {
@@ -62,6 +68,8 @@ const HANDLERS: Record<string, (d: JobDeps) => Promise<unknown>> = {
   "attendance.daily": (d) => d.attendance.sweepAll(),
   "reports.scheduled": (d) => d.reporting.sweepAll(),
   "webhooks.sweep": (d) => d.integration.sweepAll(),
+  "privacy.weekly_dry_run": (d) => d.privacy.weeklyDryRunAll(),
+  "privacy.file_removals": (d) => d.privacy.retryFileRemovalsAll(),
   "outbox.dlq_check": async (d) => {
     const s = await d.outbox.stats();
     if (s.alert) throw new Error(`outbox dead-letter queue is over its threshold: ${s.dead} dead, ${s.pending} pending`);

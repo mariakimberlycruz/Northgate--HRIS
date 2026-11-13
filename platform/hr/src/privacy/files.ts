@@ -1,0 +1,110 @@
+import { recordAudit, type Tx } from "@northgate/platform-db";
+import type { Principal } from "@northgate/platform-identity";
+import { need, type PrivacyDeps } from "./common.js";
+
+// Removal of the stored (encrypted) files of an erased person. The document_version rows are immutable by design, so the removal is
+// recorded beside them (document_file_removal): queued in the same transaction as the erasure or purge, worked off after it commits,
+// retried by the worker until storage accepts it. The log holds counts only.
+
+export interface FileCounts {
+  removed: number;
+  failed: number;
+  pending: number;
+}
+
+/** The one thing this package needs of the object store (structural, so it does not depend on the adapters package). */
+export interface StoredFiles {
+  delete(key: string): Promise<{ removed: boolean }>;
+}
+
+export interface FileDeps extends PrivacyDeps {
+  storage: StoredFiles | null;
+}
+
+/** Queues the removal of every stored version of a person's documents. Part of the erasure transaction. */
+export async function queueFileRemovals(tx: Tx, runId: string, employeeId: string, now: Date): Promise<number> {
+  const rows = await tx.query(
+    `INSERT INTO document_file_removal (id, tenant_id, employee_id, document_id, document_version_id, storage_key, purge_run_id, requested_at)
+     SELECT gen_random_uuid(), d.tenant_id, d.employee_id, d.id, v.id, v.storage_key, $2, $3
+       FROM document d JOIN document_version v ON v.document_id = d.id AND v.tenant_id = d.tenant_id
+      WHERE d.employee_id = $1
+     ON CONFLICT (tenant_id, document_version_id) DO NOTHING
+     RETURNING id`,
+    [employeeId, runId, now],
+  );
+  return rows.length;
+}
+
+const BATCH = 200;
+
+export class FileRemovalService {
+  constructor(private readonly d: FileDeps) {}
+
+  /**
+   * Works off the pending removals of one company (of one purge run when `runId` is given): deletes each file, records the outcome, marks a
+   * document once all of its files are gone, and writes one audit entry with counts. A delete that fails stays pending with its error, and
+   * is tried again by the next sweep.
+   */
+  async process(tenantId: string, o: { runId?: string; requestId?: string; actorUserId?: string | null } = {}): Promise<FileCounts> {
+    const storage = this.d.storage;
+    const scope = o.runId ? "AND purge_run_id = $1" : "";
+    const args = o.runId ? [o.runId] : [];
+    const pendingNow = async (tx: Tx): Promise<number> => Number((await tx.query(`SELECT count(*)::int AS n FROM document_file_removal WHERE status = 'pending' ${scope}`, args))[0]!["n"]);
+    if (!storage) return { removed: 0, failed: 0, pending: await this.d.db.withTenant(tenantId, pendingNow) };
+
+    const todo = await this.d.db.withTenant(tenantId, (tx) =>
+      tx.query(`SELECT id, document_id, storage_key FROM document_file_removal WHERE status = 'pending' ${scope} ORDER BY requested_at, id LIMIT ${BATCH}`, args),
+    );
+    let removed = 0;
+    let failed = 0;
+    const touched = new Set<string>();
+    for (const r of todo) {
+      const key = r["storage_key"] as string;
+      let error: string | null = null;
+      try {
+        await storage.delete(key);
+      } catch (e) {
+        error = (e instanceof Error ? e.message : String(e)).split(key).join("[file]").slice(0, 300) || "delete failed";
+      }
+      const now = this.d.clock.now();
+      await this.d.db.withTenant(tenantId, (tx) =>
+        error === null
+          ? tx.query(`UPDATE document_file_removal SET status = 'removed', removed_at = $2, last_attempt_at = $2, last_error = NULL, attempts = attempts + 1 WHERE id = $1`, [r["id"], now])
+          : tx.query(`UPDATE document_file_removal SET last_attempt_at = $2, last_error = $3, attempts = attempts + 1 WHERE id = $1`, [r["id"], now, error]),
+      );
+      if (error === null) {
+        removed++;
+        touched.add(r["document_id"]);
+      } else failed++;
+    }
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      if (touched.size > 0) {
+        await tx.query(
+          `UPDATE document d SET files_removed_at = $2
+            WHERE d.id = ANY($1::uuid[]) AND d.files_removed_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM document_file_removal x WHERE x.document_id = d.id AND x.status = 'pending')`,
+          [[...touched], this.d.clock.now()],
+        );
+      }
+      const counts = { removed, failed, pending: await pendingNow(tx) };
+      if (todo.length > 0) {
+        await recordAudit(tx, {
+          tenantId, action: "privacy.files_removed", entity: "purge_run", entityId: o.runId ?? null, actorUserId: o.actorUserId ?? null,
+          after: { ...counts, ...(o.runId ? { purgeRunId: o.runId } : {}), ...(o.requestId ? { requestId: o.requestId } : {}) }, occurredAt: this.d.clock.now(),
+        });
+      }
+      return counts;
+    });
+  }
+
+  /** What is waiting: pending removals, how many of those have already failed at least once, and how many are done. */
+  async summary(tenantId: string, principal: Principal): Promise<{ pending: number; failed: number; removed: number }> {
+    need(principal, "privacy.read", tenantId);
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const [r] = await tx.query(
+        `SELECT count(*) FILTER (WHERE status = 'pending')::int AS pending, count(*) FILTER (WHERE status = 'pending' AND last_error IS NOT NULL)::int AS failed, count(*) FILTER (WHERE status = 'removed')::int AS removed FROM document_file_removal`,
+      );
+      return { pending: r!["pending"], failed: r!["failed"], removed: r!["removed"] };
+    });
+  }
+}

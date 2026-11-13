@@ -46,6 +46,9 @@ describe("requests", () => {
     await heading(p, "Privacy requests");
     await expectAccessible(p, "Privacy requests");
     expect(p.text()).toContain("Retention and purge");
+    await p.waitFor(() => p.text().includes("Needs attention"), "the officer's overview");
+    expect(p.text()).toMatch(/weekly retention check has not run yet|weekly retention check,/i);
+    expect(p.text()).toMatch(/Stored files waiting to be removed: \d+/);
     await p.click(p.button("New request…"));
     expect(await p.axe()).toEqual([]);
     expect(p.keyboardChecks()).toEqual([]);
@@ -193,6 +196,38 @@ describe("retention and purge", () => {
     await expectAccessible(q, "Retention and purge");
   });
 
+  it("shows the weekly check, which a person reviews and a different person approves; the reviewer is not offered the approval", async () => {
+    for (const age of [220, 180]) {
+      await ctx.admin.query(`INSERT INTO outbox (id, tenant_id, topic, payload, status, next_attempt_at, delivered_at) VALUES ($1, $2, 'e2e.weekly', '{}', 'delivered', now(), $3)`, [randomUUID(), W.T.tenantId, new Date(ctx.clock.now().getTime() - age * 86400_000).toISOString()]);
+    }
+    ctx.clock.advance(8 * 86400_000);
+    await ctx.services.privacySweeper.weeklyDryRun(W.T.tenantId); // what the worker does on Mondays
+    const p = await open("hr", "#/privacy/retention");
+    await heading(p, "Retention and purge");
+    await p.waitFor(() => p.text().includes("Weekly check") && /Nobody has reviewed it yet/.test(p.text()), "the weekly check card");
+    expect(p.text()).toMatch(/nothing was purged/i);
+    expect(p.text()).toMatch(/Dry run \(weekly check\)/);
+    await expectAccessible(p, "Retention and purge");
+    // HR may review, but is offered no purge
+    const row = () => [...p.host.querySelectorAll("table tr")].find((r) => /Delivered system messages/.test(r.textContent ?? "") && /weekly check/.test(r.textContent ?? "") && /Review…/.test(r.textContent ?? ""))!;
+    await p.click(row().querySelector("button")!);
+    expect(await p.axe()).toEqual([]);
+    await p.type(p.field("Note"), "Looked at the ids; old delivered messages");
+    await p.click(p.button("Record my review"));
+    await p.waitFor(() => /Reviewed by/.test(p.text()), "the review");
+    expect([...p.host.querySelectorAll("button")].some((b) => /Approve and purge/.test(b.textContent ?? ""))).toBe(false);
+
+    const q = await open("dpo", "#/privacy/retention");
+    await q.waitFor(() => /Reviewed by/.test(q.text()), "the reviewed weekly check");
+    const approve = [...q.host.querySelectorAll("table tr")].find((r) => /Delivered system messages/.test(r.textContent ?? "") && /Reviewed by/.test(r.textContent ?? "") && /Approve and purge/.test(r.textContent ?? ""))!;
+    await q.click(approve.querySelector("button")!);
+    await q.type(q.field("Reason"), "Weekly check reviewed by HR, approved by the officer");
+    await q.click(q.button("Purge permanently"));
+    await q.waitFor(() => q.text().includes("Weekly check reviewed by HR, approved by the officer"), "the purge in the log");
+    expect((await ctx.admin.query(`SELECT count(*)::int AS n FROM outbox WHERE tenant_id = $1 AND topic = 'e2e.weekly'`, [W.T.tenantId])).rows[0].n).toBe(0);
+    await expectAccessible(q, "Retention and purge");
+  });
+
   it("an HR administrator sees the schedule and the log but is offered no purge", async () => {
     const p = await open("hr", "#/privacy/retention");
     await heading(p, "Retention and purge");
@@ -222,8 +257,47 @@ describe("consent and legal basis", () => {
     await p.click(p.button("Record statement"));
     await p.waitFor(() => /Withdrawn/.test(p.text()), "the withdrawal");
     await expectAccessible(p, "Consent and legal basis");
-    const history = p.host.querySelectorAll("table")[1]!.querySelectorAll("tbody tr");
+    const historyTable = [...p.host.querySelectorAll("table")].find((t) => t.querySelector("caption")?.textContent?.includes("History of statements"))!;
+    const history = historyTable.querySelectorAll("tbody tr");
     expect(history.length).toBe(2);
+  });
+});
+
+describe("what follows a consent withdrawal", () => {
+  it("shows the follow-up raised for staff, and a person records that it was done", async () => {
+    const p = await open("hr", "#/privacy/consent");
+    await heading(p, "Consent and legal basis");
+    await p.waitFor(() => p.text().includes("Withdrawals waiting for a person"), "the follow-ups");
+    expect(p.text()).toMatch(/Stop using this person's emergency contact/);
+    expect(p.text()).toMatch(/A withdrawal never deletes anything/);
+    await expectAccessible(p, "Consent and legal basis");
+    await p.click(p.button(/Record that it was done/));
+    expect(await p.axe()).toEqual([]);
+    await p.type(p.field("What was done"), "Taken off the call list; the form is locked away");
+    await p.click(p.button("Record"));
+    await p.waitFor(() => !p.text().includes("Withdrawals waiting for a person"), "the follow-up to close");
+  });
+
+  it("withdrawing consent for the staff directory says the product has applied it, and the person is no longer in the directory", async () => {
+    const hidden = await W.person({ lastName: "Dirhide-Person" }, false);
+    const p = await open("hr", "#/privacy/consent");
+    await heading(p, "Consent and legal basis");
+    await p.type(p.field("Find a person"), hidden.employeeNo);
+    await p.click(p.button("Search"));
+    await p.waitFor(() => p.text().includes("Nothing is recorded yet.") || p.text().includes("Current basis, by purpose"), "the person's statements");
+    for (const status of ["given", "withdrawn"]) {
+      await p.click(p.button("Record a statement…"));
+      await p.choose(p.field("Purpose"), "directory_listing");
+      await p.choose(p.field("Legal basis"), "consent");
+      await p.choose(p.field("Consent"), status);
+      await p.click(p.button("Record statement"));
+      await p.waitFor(() => p.text().includes(status === "given" ? "Statement recorded." : "Withdrawal recorded."), `the ${status} notice`);
+    }
+    expect(p.text()).toMatch(/hidden from the staff directory automatically/i);
+    const dir = (await W.as("employee", "GET", `/v1/directory?q=${encodeURIComponent("Dirhide-Person")}`)).body;
+    expect(dir.items).toEqual([]);
+    expect(JSON.stringify(dir)).not.toContain(W.emp2.empId);
+    await expectAccessible(p, "Consent and legal basis");
   });
 });
 

@@ -25,3 +25,11 @@
 **Contact:** Data Protection Officer: [name, e-mail, phone, address].
 
 [Version, date, how employees acknowledge it.]
+
+### If your data is erased (added 2026-11-14, draft)
+
+If you ask us to erase your personal data and the law does not require us to keep it, we will anonymise your record and remove your stored documents. We keep what the law requires us to keep, such as payroll and employment records for the periods the law sets, and a record that your request was made and what we did, which does not show your pay, bank or government numbers. For a time after an erasure, copies of your data remain in our backups. They are not used for any purpose, they are protected like the rest of our data, and they are deleted automatically when each backup expires, which can be up to **[12 months]** after your request. If a backup is ever restored, we will erase your data again. [Employer name] decides these periods; you can ask [DPO contact] about them. *(Bracketed parts are for the employer and the DPO to confirm. See backups-and-erasure.md.)*
+
+### If you withdraw your consent (added 2026-11-14, draft)
+
+You can withdraw a consent you gave at any time by telling HR or the data protection officer. We will record it and stop the processing that depended on it: for the staff directory, you will no longer appear in it straight away. Withdrawing a consent does not by itself delete your data, and it does not stop processing that the law or your employment contract requires. *(What a withdrawal does for each purpose is in consent-and-legal-basis.md; whether it should also delete data is for the employer and counsel to decide.)*

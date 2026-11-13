@@ -3,6 +3,7 @@ import type { Principal } from "@northgate/platform-identity";
 import { notFound, parse } from "@northgate/validation";
 import { z } from "zod";
 import { anonymiseEmployee, day, fail, holdPeriods, iso, loadPolicies, need, nameRun, periodOf, todayOf, type PolicyView, type PrivacyDeps, type Row } from "./common.js";
+import type { FileRemovalService } from "./files.js";
 import { addPeriod, CLASS_INFO, DATA_CLASSES, periodText, type DataClass, type Period } from "./holds.js";
 
 const DRY_RUN_MAX_AGE_DAYS = 7;
@@ -21,8 +22,12 @@ export interface PurgeRunView {
   purgedCount: number;
   sampleIds: string[];
   reason: string;
-  requestedBy: string;
+  /** Null for a scheduled dry run: nobody asked for it. For a purge from one, the person who reviewed it. */
+  requestedBy: string | null;
   approvedBy: string | null;
+  scheduled: boolean;
+  /** For a scheduled dry run: the first person who reviewed it (a purge needs a review, and a different approver). */
+  reviewedBy: string | null;
   dryRunId: string | null;
   requestId: string | null;
   policyConfirmed: boolean;
@@ -46,6 +51,8 @@ const view = (r: Row): PurgeRunView => ({
   reason: r["reason"],
   requestedBy: r["requested_by"],
   approvedBy: r["approved_by"],
+  scheduled: Boolean(r["scheduled"]),
+  reviewedBy: r["reviewed_by_first"] ?? null,
   dryRunId: r["dry_run_id"],
   requestId: r["request_id"],
   policyConfirmed: r["policy_confirmed"],
@@ -53,13 +60,15 @@ const view = (r: Row): PurgeRunView => ({
   runAt: iso(r["run_at"])!,
 });
 
-const RUN_SQL = `SELECT *, to_char(cutoff,'YYYY-MM-DD') AS cutoff_s, EXISTS (SELECT 1 FROM purge_run e WHERE e.dry_run_id = purge_run.id) AS used FROM purge_run`;
+const RUN_SQL = `SELECT *, to_char(cutoff,'YYYY-MM-DD') AS cutoff_s, EXISTS (SELECT 1 FROM purge_run e WHERE e.dry_run_id = purge_run.id) AS used,
+  (SELECT v.reviewed_by FROM purge_review v WHERE v.purge_run_id = purge_run.id ORDER BY v.reviewed_at, v.id LIMIT 1) AS reviewed_by_first FROM purge_run`;
 
 const setSchema = z.object({ periodValue: z.number().int().min(1).max(10000).nullable(), periodUnit: z.enum(["days", "months", "years"]).nullable(), note: z.string().trim().max(500).optional() }).strict()
   .refine((v) => (v.periodValue === null) === (v.periodUnit === null), { message: "periodValue and periodUnit are both set or both empty" })
   .refine((v) => v.periodValue === null || v.periodValue <= ({ days: 3650, months: 120, years: 100 } as const)[v.periodUnit!], { message: "that period is longer than 100 years" });
 const confirmSchema = z.object({ ref: z.string().trim().min(3).max(200) }).strict();
 const dryRunSchema = z.object({ dataClasses: z.array(z.enum(DATA_CLASSES)).min(1).max(DATA_CLASSES.length).optional() }).strict();
+const reviewSchema = z.object({ note: z.string().trim().max(500).optional() }).strict();
 const executeSchema = z.object({ dryRunId: z.string(), reason: z.string().trim().min(3).max(500) }).strict();
 
 /** What is past its period, by class. Returns ids (never values): the full list, to delete or to count, and the first few to show. */
@@ -105,7 +114,7 @@ const cutoffFor = (policy: PolicyView, today: string): string | null => {
 };
 
 export class RetentionService {
-  constructor(private readonly d: PrivacyDeps) {}
+  constructor(private readonly d: PrivacyDeps & { files: FileRemovalService }) {}
 
   async list(tenantId: string, principal: Principal): Promise<{ classes: PolicyView[]; productionMode: boolean }> {
     need(principal, "privacy.read", tenantId);
@@ -156,28 +165,53 @@ export class RetentionService {
     });
   }
 
+  /** A dry run of each class: what is past its period, by count and the first ids. Deletes nothing. `requestedBy` is null for the weekly scheduled check. */
+  private async makeDryRuns(tx: Tx, tenantId: string, classes: DataClass[], requestedBy: string | null, scheduled: boolean): Promise<PurgeRunView[]> {
+    const policies = await loadPolicies(tx);
+    const today = todayOf(this.d.clock);
+    const runs: PurgeRunView[] = [];
+    for (const c of classes) {
+      const pol = policies[c];
+      const cutoff = cutoffFor(pol, today);
+      const found = await eligible(tx, c, cutoff, today);
+      const all = [...found.ids, ...(found.extra ?? [])];
+      const id = newId();
+      await tx.query(
+        `INSERT INTO purge_run (id, tenant_id, data_class, mode, cutoff, period_text, protected, protected_why, eligible_count, purged_count, sample_ids, reason, requested_by, scheduled, policy_confirmed, run_at)
+         VALUES ($1,$2,$3,'dry_run',$4::date,$5,$6,$7,$8,0,$9,$10,$11,$12,$13,$14)`,
+        [id, tenantId, c, cutoff, periodText(periodOf(pol)), pol.protected, pol.protectedWhy, all.length, JSON.stringify(found.ids.slice(0, SAMPLE)), scheduled ? "Weekly check: a dry run, nothing is deleted" : "Dry run: nothing is deleted", requestedBy, scheduled, pol.counselConfirmed !== null, this.d.clock.now()],
+      );
+      runs.push(view((await tx.query(`${RUN_SQL} WHERE id = $1`, [id]))[0]!));
+    }
+    return runs;
+  }
+
   async dryRun(tenantId: string, principal: Principal, input: unknown): Promise<{ runs: PurgeRunView[] }> {
     need(principal, "privacy.manage", tenantId);
     const v = parse(dryRunSchema, input);
     const classes: DataClass[] = v.dataClasses ?? [...DATA_CLASSES];
+    return { runs: await this.d.db.withTenant(tenantId, (tx) => this.makeDryRuns(tx, tenantId, classes, principal.userId, false)) };
+  }
+
+  /** The weekly check: a dry run of every class with no requester. Never deletes; a purge from it needs a review and a different approver. */
+  async scheduledDryRun(tenantId: string): Promise<PurgeRunView[]> {
+    return this.d.db.withTenant(tenantId, (tx) => this.makeDryRuns(tx, tenantId, [...DATA_CLASSES], null, true));
+  }
+
+  /** The first person of the two a purge from a scheduled dry run needs: someone looks at it and says so. */
+  async review(tenantId: string, principal: Principal, runId: string, input: unknown): Promise<PurgeRunView> {
+    need(principal, "privacy.manage", tenantId);
+    if (!isUuid(runId)) throw notFound("Dry run");
     return this.d.db.withTenant(tenantId, async (tx) => {
-      const policies = await loadPolicies(tx);
-      const today = todayOf(this.d.clock);
-      const runs: PurgeRunView[] = [];
-      for (const c of classes) {
-        const pol = policies[c];
-        const cutoff = cutoffFor(pol, today);
-        const found = await eligible(tx, c, cutoff, today);
-        const all = [...found.ids, ...(found.extra ?? [])];
-        const id = newId();
-        await tx.query(
-          `INSERT INTO purge_run (id, tenant_id, data_class, mode, cutoff, period_text, protected, protected_why, eligible_count, purged_count, sample_ids, reason, requested_by, policy_confirmed, run_at)
-           VALUES ($1,$2,$3,'dry_run',$4::date,$5,$6,$7,$8,0,$9,'Dry run: nothing is deleted',$10,$11,$12)`,
-          [id, tenantId, c, cutoff, periodText(periodOf(pol)), pol.protected, pol.protectedWhy, all.length, JSON.stringify(found.ids.slice(0, SAMPLE)), principal.userId, pol.counselConfirmed !== null, this.d.clock.now()],
-        );
-        runs.push(view((await tx.query(`${RUN_SQL} WHERE id = $1`, [id]))[0]!));
-      }
-      return { runs };
+      const [run] = await tx.query(`${RUN_SQL} WHERE id = $1`, [runId]);
+      if (!run) throw notFound("Dry run");
+      const v = parse(reviewSchema, input);
+      if (run["mode"] !== "dry_run" || !run["scheduled"]) throw fail(409, "review_not_needed", "Only a scheduled dry run is reviewed: a dry run someone ran themselves already has its first person.");
+      if (run["used"]) throw fail(409, "dry_run_used", "That dry run has already been approved.");
+      if ((await tx.query(`SELECT 1 FROM purge_review WHERE purge_run_id = $1 AND reviewed_by = $2`, [runId, principal.userId])).length > 0) throw fail(409, "already_reviewed", "You have already reviewed this dry run.");
+      await tx.query(`INSERT INTO purge_review (id, tenant_id, purge_run_id, reviewed_by, reviewed_at, note) VALUES ($1,$2,$3,$4,$5,$6)`, [newId(), tenantId, runId, principal.userId, this.d.clock.now(), v.note ?? null]);
+      await recordAudit(tx, { tenantId, action: "privacy.purge_reviewed", entity: "purge_run", entityId: runId, actorUserId: principal.userId, actorRole: principal.roles.join(","), after: { dataClass: run["data_class"] }, occurredAt: this.d.clock.now() });
+      return view((await tx.query(`${RUN_SQL} WHERE id = $1`, [runId]))[0]!);
     });
   }
 
@@ -185,7 +219,7 @@ export class RetentionService {
     need(principal, "privacy.purge", tenantId);
     const v = parse(executeSchema, input);
     if (!isUuid(v.dryRunId)) throw notFound("Dry run");
-    return this.d.db.withTenant(tenantId, async (tx) => {
+    const result = await this.d.db.withTenant(tenantId, async (tx) => {
       const [dry] = await tx.query(`${RUN_SQL} WHERE id = $1 AND mode = 'dry_run'`, [v.dryRunId]);
       if (!dry) throw notFound("Dry run");
       const cls = dry["data_class"] as DataClass;
@@ -194,7 +228,15 @@ export class RetentionService {
       const now = this.d.clock.now();
       if (now.getTime() - (dry["run_at"] as Date).getTime() > DRY_RUN_MAX_AGE_DAYS * 86400_000) throw fail(409, "dry_run_stale", `That dry run is more than ${DRY_RUN_MAX_AGE_DAYS} days old. Run a new one and look at it again.`);
       if (!dry["cutoff_s"]) throw fail(409, "no_period_set", `No retention period is set for ${CLASS_INFO[cls].label}, so nothing may be purged.`);
-      if (dry["requested_by"] === principal.userId) throw fail(409, "second_person_required", "A purge must be approved by someone other than the person who ran the dry run.");
+      // two people: whoever ran the dry run, or (for a scheduled one, which nobody ran) whoever reviewed it, and a different person to approve
+      let firstPerson: string = dry["requested_by"];
+      if (dry["scheduled"]) {
+        const reviewers = (await tx.query(`SELECT reviewed_by FROM purge_review WHERE purge_run_id = $1 ORDER BY reviewed_at, id`, [dry["id"]])).map((r) => r["reviewed_by"] as string);
+        if (reviewers.length === 0) throw fail(409, "review_required", "This is a scheduled dry run and nobody has reviewed it. One person reviews it and a different person approves the purge.");
+        const other = reviewers.find((r) => r !== principal.userId);
+        if (!other) throw fail(409, "second_person_required", "A purge must be approved by someone other than the person who reviewed the scheduled dry run.");
+        firstPerson = other;
+      } else if (firstPerson === principal.userId) throw fail(409, "second_person_required", "A purge must be approved by someone other than the person who ran the dry run.");
 
       const policies = await loadPolicies(tx);
       const [t] = await tx.query(`SELECT production_mode FROM tenant WHERE id = $1`, [tenantId]);
@@ -211,7 +253,7 @@ export class RetentionService {
       await tx.query(
         `INSERT INTO purge_run (id, tenant_id, data_class, mode, cutoff, period_text, protected, eligible_count, purged_count, sample_ids, reason, requested_by, approved_by, dry_run_id, policy_confirmed, run_at)
          VALUES ($1,$2,$3,'execute',$4::date,$5,false,$6,$6,$7,$8,$9,$10,$11,$12,$13)`,
-        [runId, tenantId, cls, dry["cutoff_s"], dry["period_text"], all.length, JSON.stringify(found.ids.slice(0, SAMPLE)), v.reason, dry["requested_by"], principal.userId, dry["id"], pol.counselConfirmed !== null, now],
+        [runId, tenantId, cls, dry["cutoff_s"], dry["period_text"], all.length, JSON.stringify(found.ids.slice(0, SAMPLE)), v.reason, firstPerson, principal.userId, dry["id"], pol.counselConfirmed !== null, now],
       );
       await nameRun(tx, runId);
       let deleted = 0;
@@ -221,15 +263,18 @@ export class RetentionService {
         deleted += (await tx.query(`DELETE FROM notification WHERE id = ANY($1::uuid[]) RETURNING id`, [found.ids])).length;
       } else if (cls === "employee_anonymisation") {
         for (const id of found.ids) {
-          await anonymiseEmployee(tx, id, now);
+          await anonymiseEmployee(tx, id, now, runId);
           await recordAudit(tx, { tenantId, action: "privacy.anonymise", entity: "employee", entityId: id, actorUserId: principal.userId, actorRole: principal.roles.join(","), after: { purgeRunId: runId }, reason: v.reason, occurredAt: now });
           deleted++;
         }
       }
       if (deleted !== all.length) throw fail(500, "purge_mismatch", "The purge did not match what the dry run showed, so it was undone.");
       await recordAudit(tx, { tenantId, action: "privacy.purge", entity: "purge_run", entityId: runId, actorUserId: principal.userId, actorRole: principal.roles.join(","), after: { dataClass: cls, purged: deleted, dryRunId: dry["id"] }, reason: v.reason, occurredAt: now });
-      return { runs: [view((await tx.query(`${RUN_SQL} WHERE id = $1`, [runId]))[0]!)] };
+      return { runs: [view((await tx.query(`${RUN_SQL} WHERE id = $1`, [runId]))[0]!)], runId, cls };
     });
+    // the stored files of anyone just anonymised go after the commit; a failure stays pending and is retried
+    if (result.cls === "employee_anonymisation") await this.d.files.process(tenantId, { runId: result.runId, actorUserId: principal.userId });
+    return { runs: result.runs };
   }
 
   async runs(tenantId: string, principal: Principal, query: Record<string, unknown>): Promise<{ items: PurgeRunView[]; total: number }> {

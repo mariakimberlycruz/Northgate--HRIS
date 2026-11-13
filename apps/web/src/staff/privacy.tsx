@@ -29,6 +29,46 @@ function Frame({ current, title, children }: { current: string; title: string; c
   );
 }
 
+interface Overview {
+  requests: { open: number; overdue: number };
+  breaches: { open: number; overdue: number };
+  consentActions: { open: number };
+  fileRemovals: { pending: number; failed: number };
+  lastScheduledCheck: null | { at: string; classes: Array<{ id: string; dataClass: string; label: string; eligibleCount: number; protected: boolean; reviewed: boolean; used: boolean }>; totalPurgeable: number; totalReportOnly: number; reviewed: boolean };
+}
+
+/** One look for the officer: what is open, what is overdue, what is waiting to be removed from storage, and what the weekly retention check found. */
+function OverviewStrip() {
+  const o = useLoad(() => request<Overview>("GET", "/v1/privacy/overview"), []);
+  if (!o.data) return o.error ? <ErrorNote error={o.error} /> : null;
+  const d = o.data;
+  return (
+    <Card title="Needs attention">
+      <ul className="plain">
+        <li>
+          Requests: {d.requests.open} open{d.requests.overdue ? <strong>, {d.requests.overdue} overdue</strong> : ""}. <a href="#/privacy">Requests</a>
+        </li>
+        <li>
+          Breaches: {d.breaches.open} open{d.breaches.overdue ? <strong>, {d.breaches.overdue} past the 72 hours</strong> : ""}. <a href="#/privacy/breaches">Breach register</a>
+        </li>
+        <li>
+          Consent withdrawals waiting for a person: {d.consentActions.open}. <a href="#/privacy/consent">Consent</a>
+        </li>
+        <li>
+          Stored files waiting to be removed: {d.fileRemovals.pending}
+          {d.fileRemovals.failed ? <strong> ({d.fileRemovals.failed} failed and will be retried)</strong> : ""}.
+        </li>
+        <li>
+          {d.lastScheduledCheck
+            ? `Weekly retention check, ${fmtInstant(d.lastScheduledCheck.at)}: ${d.lastScheduledCheck.totalPurgeable} records are past their period and could be purged; ${d.lastScheduledCheck.totalReportOnly} more are past theirs but are never purged by the job. Nothing was purged. ${d.lastScheduledCheck.reviewed ? "It has been reviewed." : "Nobody has reviewed it yet."}`
+            : "The weekly retention check has not run yet."}{" "}
+          <a href="#/privacy/retention">Retention and purge</a>
+        </li>
+      </ul>
+    </Card>
+  );
+}
+
 interface Person {
   id: string;
   employeeNo: string;
@@ -118,6 +158,7 @@ export function PrivacyRequestsPage({ me }: { me: Me }) {
   return (
     <Frame current="requests" title="Privacy requests">
       <p className="muted">Requests from people to see, correct or erase their data. Each has a due date, a handler and a timeline. Erasure is refused while a legal retention hold applies.</p>
+      <OverviewStrip />
       <div className="row top">
         <SelectField label="Status" value={f.status} onChange={(v) => { setOffset(0); setF({ ...f, status: v }); }} options={["received", "in_progress", "completed", "refused", "withdrawn"].map((s) => ({ value: s, label: statusLabel(s) }))} empty="Any status" />
         <SelectField label="Type" value={f.type} onChange={(v) => { setOffset(0); setF({ ...f, type: v }); }} options={Object.entries(TYPE_LABEL).map(([value, label]) => ({ value, label }))} empty="Any type" />
@@ -518,8 +559,10 @@ interface PurgeRun {
   purgedCount: number;
   sampleIds: string[];
   reason: string;
-  requestedBy: string;
+  requestedBy: string | null;
   approvedBy: string | null;
+  scheduled: boolean;
+  reviewedBy: string | null;
   used: boolean;
   runAt: string;
 }
@@ -532,14 +575,27 @@ export function RetentionPage({ me }: { me: Me }) {
   const [dry, setDry] = useState<PurgeRun[] | null>(null);
   const [edit, setEdit] = useState<null | { kind: "set" | "confirm"; p: Policy }>(null);
   const [approve, setApprove] = useState<PurgeRun | null>(null);
+  const [review, setReview] = useState<PurgeRun | null>(null);
   const act = useAction();
   const manage = me.permissions.includes("privacy.manage");
   const purge = me.permissions.includes("privacy.purge");
+  const ov = useLoad(() => request<Overview>("GET", "/v1/privacy/overview"), []);
   return (
     <Frame current="retention" title="Retention and purge">
       <Banner tone="warn">
         These periods are the defaults from the BRS (section 8.5). They are not a legal finding: counsel confirms them. {pol.data?.productionMode ? "This company is in production mode, so a purge is refused until counsel's confirmation is recorded for its class." : "In production mode a purge is refused until counsel's confirmation is recorded."} Payroll, time records and the audit log are never purged by this job.
       </Banner>
+      {ov.data ? (
+        <Card title="Weekly check">
+          <p>
+            {ov.data.lastScheduledCheck
+              ? `The last weekly check ran ${fmtInstant(ov.data.lastScheduledCheck.at)}. ${ov.data.lastScheduledCheck.totalPurgeable} records are past their period and could be purged; ${ov.data.lastScheduledCheck.totalReportOnly} more are past theirs but are never purged by the job. It is a dry run: nothing was purged. ${ov.data.lastScheduledCheck.reviewed ? "It has been reviewed." : "Nobody has reviewed it yet."}`
+              : "The weekly check has not run yet. It runs by itself every Monday as a dry run; it never purges anything."}
+          </p>
+          <p className="muted">To purge from a weekly check, one person reviews it (below, in the log) and a different person approves the purge. Stored files waiting to be removed: {ov.data.fileRemovals.pending}
+            {ov.data.fileRemovals.failed ? `, of which ${ov.data.fileRemovals.failed} failed and will be retried` : ""}.</p>
+        </Card>
+      ) : null}
       {pol.loading ? <Loading what="the schedule" /> : <ErrorNote error={pol.error} />}
       <ErrorNote error={act.error} />
       {pol.data ? (
@@ -659,13 +715,19 @@ export function RetentionPage({ me }: { me: Me }) {
                   <tr key={x.id}>
                     <td>{fmtInstant(x.runAt)}</td>
                     <th scope="row">{x.label}</th>
-                    <td>{x.mode === "execute" ? "Purge" : "Dry run"}</td>
+                    <td>{x.mode === "execute" ? "Purge" : x.scheduled ? "Dry run (weekly check)" : "Dry run"}</td>
                     <td>{x.eligibleCount}</td>
                     <td>{x.purgedCount}</td>
                     <td className="wrap">{x.reason}</td>
-                    <td>{short(x.requestedBy)}</td>
+                    <td>{x.scheduled && x.mode === "dry_run" ? (x.reviewedBy ? `Reviewed by ${short(x.reviewedBy)}` : "Scheduled") : short(x.requestedBy)}</td>
                     <td>
-                      {x.approvedBy ? short(x.approvedBy) : purge && x.mode === "dry_run" && !x.used && !x.protected && x.eligibleCount > 0 && x.requestedBy !== me.userId ? (
+                      {x.approvedBy ? (
+                        short(x.approvedBy)
+                      ) : x.mode === "dry_run" && !x.used && !x.protected && x.eligibleCount > 0 && x.scheduled && !x.reviewedBy && manage ? (
+                        <button type="button" onClick={() => setReview(x)}>
+                          Review… <span className="sr-only">{x.label}, weekly check of {fmtInstant(x.runAt)}</span>
+                        </button>
+                      ) : purge && x.mode === "dry_run" && !x.used && !x.protected && x.eligibleCount > 0 && (x.scheduled ? x.reviewedBy !== null && x.reviewedBy !== me.userId : x.requestedBy !== me.userId) ? (
                         <button type="button" onClick={() => setApprove(x)}>
                           Approve and purge… <span className="sr-only">{x.label}, dry run of {fmtInstant(x.runAt)}</span>
                         </button>
@@ -684,6 +746,7 @@ export function RetentionPage({ me }: { me: Me }) {
 
       {edit?.kind === "set" ? <SetPeriodDialog p={edit.p} onClose={() => setEdit(null)} onDone={() => { setEdit(null); pol.reload(); }} /> : null}
       {edit?.kind === "confirm" ? <ConfirmPeriodDialog p={edit.p} onClose={() => setEdit(null)} onDone={() => { setEdit(null); pol.reload(); }} /> : null}
+      {review ? <ReviewDialog run={review} onClose={() => setReview(null)} onDone={() => { setReview(null); runs.reload(); ov.reload(); }} /> : null}
       {approve ? <PurgeDialog run={approve} onClose={() => setApprove(null)} onDone={() => { setApprove(null); setDry(null); runs.reload(); pol.reload(); }} /> : null}
     </Frame>
   );
@@ -750,6 +813,35 @@ function ConfirmPeriodDialog({ p, onClose, onDone }: { p: Policy; onClose: () =>
   );
 }
 
+function ReviewDialog({ run, onClose, onDone }: { run: PurgeRun; onClose: () => void; onDone: () => void }) {
+  const [note, setNote] = useState("");
+  const act = useAction();
+  return (
+    <Dialog title={`Review the weekly check: ${run.label}`} onClose={onClose}>
+      <p>
+        The weekly check found {run.eligibleCount} records past {run.periodText}. Nothing has been deleted. Reviewing says you have looked at it. A purge from it then needs a different person to approve, and you cannot approve it yourself.
+      </p>
+      <Form
+        label="Review the weekly check"
+        onSubmit={async () => {
+          if (await act.run(() => request("POST", `/v1/privacy/purge-runs/${run.id}/review`, note.trim() ? { note: note.trim() } : {}))) onDone();
+        }}
+      >
+        <TextField label="Note" value={note} onChange={setNote} hint="Optional" />
+        <ErrorNote error={act.error} />
+        <div className="row">
+          <button type="submit" className="primary" disabled={act.busy}>
+            Record my review
+          </button>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </Form>
+    </Dialog>
+  );
+}
+
 function PurgeDialog({ run, onClose, onDone }: { run: PurgeRun; onClose: () => void; onDone: () => void }) {
   const [reason, setReason] = useState("");
   const act = useAction();
@@ -806,11 +898,48 @@ export function ConsentPage({ me }: { me: Me }) {
   );
   const purposes = useLoad(() => request<{ purposes: Array<{ key: string; label: string; suggestedBasis: string }> }>("GET", "/v1/privacy/consent/purposes"), []);
   const [recording, setRecording] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [closing, setClosing] = useState<ConsentAction | null>(null);
+  const actions = useLoad(() => request<{ items: ConsentAction[] }>("GET", "/v1/privacy/consent-actions?status=open"), []);
   const manage = me.permissions.includes("privacy.manage");
   const label = (k: string) => purposes.data?.purposes.find((p) => p.key === k)?.label ?? k;
   return (
     <Frame current="consent" title="Consent and legal basis">
       <p className="muted">For each person and purpose, the legal basis the company relies on and, where it is consent, whether it was given or withdrawn. Statements are never edited: a change is a new statement, and the history is kept. The suggested bases are starting points for the DPO, not legal advice.</p>
+      <p className="muted">When consent is withdrawn it is recorded, and then either the product applies it (a person who withdraws consent for the staff directory is hidden from it at once) or a follow-up is raised below for staff to stop the processing. A withdrawal never deletes anything.</p>
+      <Status message={notice} />
+      {actions.data && actions.data.items.length > 0 ? (
+        <DataTable caption="Withdrawals waiting for a person">
+          <thead>
+            <tr>
+              <th scope="col">Person</th>
+              <th scope="col">Purpose</th>
+              <th scope="col">What to do</th>
+              <th scope="col">Since</th>
+              <th scope="col">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {actions.data.items.map((a) => (
+              <tr key={a.id}>
+                <th scope="row">
+                  {a.employeeName} <span className="muted">{a.employeeNo}</span>
+                </th>
+                <td>{a.purposeLabel}</td>
+                <td className="wrap">{a.instruction}</td>
+                <td>{fmtInstant(a.createdAt)}</td>
+                <td>
+                  {manage ? (
+                    <button type="button" onClick={() => setClosing(a)}>
+                      Record that it was done… <span className="sr-only">{a.purposeLabel} for {a.employeeName}</span>
+                    </button>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </DataTable>
+      ) : null}
       <PersonPicker value={emp.id} onChange={(id, l) => setEmp({ id, label: l })} />
       <ErrorNote error={state.error} />
       {emp.id && state.loading ? <Loading what="the statements" /> : null}
@@ -881,12 +1010,23 @@ export function ConsentPage({ me }: { me: Me }) {
           </DataTable>
         </>
       ) : null}
-      {recording && purposes.data ? <RecordConsentDialog employeeId={emp.id} purposes={purposes.data.purposes} onClose={() => setRecording(false)} onDone={() => { setRecording(false); state.reload(); }} /> : null}
+      {recording && purposes.data ? <RecordConsentDialog employeeId={emp.id} purposes={purposes.data.purposes} onClose={() => setRecording(false)} onDone={(r) => { setRecording(false); state.reload(); actions.reload(); setNotice(r.action ? `Withdrawal recorded. ${r.action.handling === "enforced" ? r.action.instruction : `A follow-up was raised for staff: ${r.action.instruction}`}` : "Statement recorded."); }} /> : null}
+      {closing ? <NoteDialog title="Record that it was done" label="What was done" hint="Say what was stopped. No personal data values." button="Record" path={`/v1/privacy/consent-actions/${closing.id}/resolve`} onClose={() => setClosing(null)} onDone={() => { setClosing(null); actions.reload(); }} /> : null}
     </Frame>
   );
 }
 
-function RecordConsentDialog({ employeeId, purposes, onClose, onDone }: { employeeId: string; purposes: Array<{ key: string; label: string; suggestedBasis: string }>; onClose: () => void; onDone: () => void }) {
+interface ConsentAction {
+  id: string;
+  employeeNo: string;
+  employeeName: string;
+  purposeLabel: string;
+  handling: "enforced" | "staff";
+  instruction: string;
+  createdAt: string;
+}
+
+function RecordConsentDialog({ employeeId, purposes, onClose, onDone }: { employeeId: string; purposes: Array<{ key: string; label: string; suggestedBasis: string }>; onClose: () => void; onDone: (r: { action: ConsentAction | null }) => void }) {
   const [v, setV] = useState({ purpose: purposes[0]!.key, legalBasis: purposes[0]!.suggestedBasis, status: purposes[0]!.suggestedBasis === "consent" ? "given" : "not_required", source: "signed_form", evidenceRef: "", note: "" });
   const act = useAction();
   const isConsent = v.legalBasis === "consent";
@@ -895,7 +1035,8 @@ function RecordConsentDialog({ employeeId, purposes, onClose, onDone }: { employ
       <Form
         label="Record a consent or legal-basis statement"
         onSubmit={async () => {
-          if (await act.run(() => request("POST", "/v1/privacy/consent", { employeeId, purpose: v.purpose, legalBasis: v.legalBasis, status: isConsent ? v.status : "not_required", source: v.source, ...(v.evidenceRef.trim() ? { evidenceRef: v.evidenceRef.trim() } : {}), ...(v.note.trim() ? { note: v.note.trim() } : {}) }))) onDone();
+          const r = await act.run(() => request<{ action: ConsentAction | null }>("POST", "/v1/privacy/consent", { employeeId, purpose: v.purpose, legalBasis: v.legalBasis, status: isConsent ? v.status : "not_required", source: v.source, ...(v.evidenceRef.trim() ? { evidenceRef: v.evidenceRef.trim() } : {}), ...(v.note.trim() ? { note: v.note.trim() } : {}) }));
+          if (r) onDone(r);
         }}
       >
         <SelectField label="Purpose" value={v.purpose} onChange={(x) => { const p = purposes.find((q) => q.key === x)!; setV({ ...v, purpose: x, legalBasis: p.suggestedBasis, status: p.suggestedBasis === "consent" ? "given" : "not_required" }); }} options={purposes.map((p) => ({ value: p.key, label: p.label }))} />

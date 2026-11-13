@@ -3,6 +3,7 @@ import type { Principal } from "@northgate/platform-identity";
 import { DomainError, notFound, parse } from "@northgate/validation";
 import { z } from "zod";
 import { anonymiseEmployee, fail, holdPeriods, iso, need, nameRun, todayOf, uuidOr404, type PrivacyDeps, type Row } from "./common.js";
+import type { FileRemovalService } from "./files.js";
 import { addPeriod, evaluateHolds, type HoldResult } from "./holds.js";
 
 const DEFAULT_DUE_DAYS = 30; // the customer's policy and the law decide; the DPO confirms (docs/privacy/data-subject-requests.md)
@@ -39,7 +40,7 @@ const SQL = `SELECT r.*, to_char(r.received_on,'YYYY-MM-DD') AS recv_s, to_char(
                FROM privacy_request r JOIN employee e ON e.id = r.employee_id AND e.tenant_id = r.tenant_id`;
 
 export class RequestService {
-  constructor(private readonly d: PrivacyDeps) {}
+  constructor(private readonly d: PrivacyDeps & { files: FileRemovalService }) {}
 
   private view(r: Row, today: string) {
     return {
@@ -306,7 +307,7 @@ export class RequestService {
       if (r["employee_no"].toLowerCase() !== v.confirmEmployeeNo.toLowerCase()) throw fail(400, "validation_error", "Invalid request: confirmEmployeeNo does not match the person's employee number.");
       const holds = await this.checkHolds(tx, tenantId, r, principal.userId);
       // a refused attempt still commits what was found: the check is on the request's timeline, and the refusal is raised after the commit
-      if (holds.blocking) return { blocked: holds, done: undefined };
+      if (holds.blocking) return { blocked: holds, runId: "", queued: 0, done: undefined };
       if (!r["identity_verified_at"]) throw fail(409, "identity_not_verified", "Verify the person's identity on this request before erasing anything.");
       const now = this.d.clock.now();
       const runId = newId();
@@ -316,18 +317,23 @@ export class RequestService {
         [runId, tenantId, JSON.stringify([r["employee_id"]]), principal.userId, id, now],
       );
       await nameRun(tx, runId);
-      const done = await anonymiseEmployee(tx, r["employee_id"], now);
+      const done = await anonymiseEmployee(tx, r["employee_id"], now, runId);
       const why = "Erased by anonymisation after the retention check found nothing that blocks it.";
       await tx.query(`UPDATE privacy_request SET status = 'completed', decision = 'fulfilled', decision_reason = $2, decided_by = $3, decided_at = $4, updated_by = $3 WHERE id = $1`, [id, why, principal.userId, now]);
-      await this.event(tx, tenantId, id, "erasure_executed", principal.userId, null, { purgeRunId: runId, documentsArchived: done.documents });
+      await this.event(tx, tenantId, id, "erasure_executed", principal.userId, null, { purgeRunId: runId, documentsArchived: done.documents, filesQueued: done.files });
       await this.event(tx, tenantId, id, "decided", principal.userId, why, { decision: "fulfilled" });
       await recordAudit(tx, { tenantId, action: "privacy.erasure", entity: "employee", entityId: r["employee_id"], actorUserId: principal.userId, actorRole: principal.roles.join(","), after: { requestId: id, purgeRunId: runId }, occurredAt: now });
       await recordAudit(tx, { tenantId, action: "privacy.purge", entity: "purge_run", entityId: runId, actorUserId: principal.userId, actorRole: principal.roles.join(","), after: { dataClass: "employee_anonymisation", purged: 1, requestId: id }, occurredAt: now });
-      return { blocked: undefined, done: this.view(await this.load(tx, id), todayOf(this.d.clock)) };
+      return { blocked: undefined, runId, queued: done.files, done: this.view(await this.load(tx, id), todayOf(this.d.clock)) };
     });
     if (outcome.blocked) {
       const kinds = outcome.blocked.holds.filter((h) => h.blocking).map((h) => h.kind).join(", ");
       throw new DomainError(409, "retention_hold", `Erasure is refused: legal retention applies (${kinds}). Record the decision as refused, or fulfilled in part.`, { holds: outcome.blocked.holds });
+    }
+    // the stored files go after the erasure has committed; a failure is kept and retried, never a reason to undo the erasure
+    if (outcome.queued > 0) {
+      const counts = await this.d.files.process(tenantId, { runId: outcome.runId, requestId: id, actorUserId: principal.userId });
+      await this.d.db.withTenant(tenantId, (tx) => this.event(tx, tenantId, id, "files_removed", principal.userId, null, { ...counts }));
     }
     return outcome.done!;
   }

@@ -15,6 +15,18 @@ export class FakeStorage implements StorageAdapter {
     if (!o) throw new Error(`Object not found: ${key}`);
     return o;
   }
+  /** How many deletes to refuse before one works, as an unreachable or failing store would. */
+  failDeletes = 0;
+  readonly deleted: string[] = [];
+  async delete(key: string): Promise<{ removed: boolean }> {
+    if (this.failDeletes > 0) {
+      this.failDeletes--;
+      throw new Error("storage unavailable (test)");
+    }
+    const removed = this.objects.delete(key);
+    this.deleted.push(key);
+    return { removed };
+  }
 }
 
 /** Flags anything containing "EICAR-TEST" as malware; can be switched off like an unreachable scanner. */

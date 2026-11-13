@@ -10,6 +10,8 @@ let W: PrivacyWorld;
 let reqId: string;
 let breachId: string;
 let dryRunId: string;
+let actionId: string;
+let scheduledRunId: string;
 
 const READ = ["owner", "hr", "dpo", "auditor"];
 const MANAGE = ["owner", "hr", "dpo"];
@@ -22,6 +24,10 @@ beforeAll(async () => {
   reqId = (await W.as("hr", "POST", "/v1/privacy/requests", { employeeId: W.emp.empId, requestType: "access", channel: "email", details: "A copy of my data please" })).body.id;
   breachId = (await W.as("dpo", "POST", "/v1/privacy/breaches", { title: "Test breach (fake)", description: "Nothing real happened.", breachKind: "availability" })).body.id;
   dryRunId = (await W.as("dpo", "POST", "/v1/privacy/purge/dry-run", { dataClasses: ["outbox"] })).body.runs[0].id;
+  await W.as("hr", "POST", "/v1/privacy/consent", { employeeId: W.emp2.empId, purpose: "emergency_contact", legalBasis: "consent", status: "given", source: "signed_form" });
+  actionId = (await W.as("hr", "POST", "/v1/privacy/consent", { employeeId: W.emp2.empId, purpose: "emergency_contact", legalBasis: "consent", status: "withdrawn", source: "verbal_noted" })).body.action.id;
+  await ctx.services.privacySweeper.weeklyDryRun(W.T.tenantId);
+  scheduledRunId = (await ctx.admin.query(`SELECT id FROM purge_run WHERE tenant_id = $1 AND scheduled AND data_class = 'outbox' LIMIT 1`, [W.T.tenantId])).rows[0].id;
 });
 afterAll(() => ctx.close());
 
@@ -34,6 +40,12 @@ interface Call {
 }
 const calls: Call[] = [
   { name: "find a person", method: "GET", path: () => "/v1/privacy/people?q=reyes", allowed: READ },
+  { name: "file removal summary", method: "GET", path: () => "/v1/privacy/file-removals", allowed: READ },
+  { name: "the officer's overview", method: "GET", path: () => "/v1/privacy/overview", allowed: READ },
+  { name: "consent rules", method: "GET", path: () => "/v1/privacy/consent/rules", allowed: READ },
+  { name: "consent follow-ups", method: "GET", path: () => "/v1/privacy/consent-actions", allowed: READ },
+  { name: "close a consent follow-up", method: "POST", path: () => `/v1/privacy/consent-actions/${actionId}/resolve`, body: () => ({ note: "Authz probe, stopped using it" }), allowed: MANAGE },
+  { name: "review a scheduled dry run", method: "POST", path: () => `/v1/privacy/purge-runs/${scheduledRunId}/review`, body: () => ({ note: "Authz probe review" }), allowed: MANAGE },
   { name: "list requests", method: "GET", path: () => "/v1/privacy/requests", allowed: READ },
   { name: "read a request", method: "GET", path: () => `/v1/privacy/requests/${reqId}`, allowed: READ },
   { name: "open a request", method: "POST", path: () => "/v1/privacy/requests", body: () => ({ employeeId: W.emp2.empId, requestType: "access", channel: "email", details: "Authz probe request" }), allowed: MANAGE },
@@ -71,7 +83,7 @@ const counts = async () =>
       await ctx.admin.query(
         `SELECT (SELECT count(*) FROM privacy_request WHERE tenant_id = $1) AS r, (SELECT count(*) FROM privacy_request_event WHERE tenant_id = $1) AS re,
                 (SELECT count(*) FROM breach WHERE tenant_id = $1) AS b, (SELECT count(*) FROM breach_event WHERE tenant_id = $1) AS be,
-                (SELECT count(*) FROM consent_record WHERE tenant_id = $1) AS c, (SELECT count(*) FROM purge_run WHERE tenant_id = $1) AS p,
+                (SELECT count(*) FROM consent_record WHERE tenant_id = $1) AS c, (SELECT count(*) FROM purge_run WHERE tenant_id = $1) AS p, (SELECT count(*) FROM purge_review WHERE tenant_id = $1) AS pr, (SELECT count(*) FROM consent_action WHERE tenant_id = $1 AND status = 'done') AS ca,
                 (SELECT count(*) FROM retention_policy WHERE tenant_id = $1) AS rp, (SELECT count(*) FROM audit_log WHERE tenant_id = $1 AND action LIKE 'privacy.%') AS a`,
         [W.T.tenantId],
       )
@@ -100,7 +112,7 @@ describe("every call is refused to every role that may not make it, and nothing 
     for (const c of calls) {
       expect((await ctx.http(c.method, c.path(), c.body ? { body: c.body() } : {})).status, `${c.name} unauthenticated`).toBe(401);
       // another company's owner holds every privacy right in THEIR company; what must hold is that this company's records are not reachable
-      const targets = c.path().includes(reqId) || c.path().includes(breachId) || c.path().includes(W.emp.empId) || JSON.stringify(c.body?.() ?? {}).match(new RegExp(`${W.emp2.empId}|${dryRunId}`));
+      const targets = c.path().includes(reqId) || c.path().includes(breachId) || c.path().includes(actionId) || c.path().includes(scheduledRunId) || c.path().includes(W.emp.empId) || JSON.stringify(c.body?.() ?? {}).match(new RegExp(`${W.emp2.empId}|${dryRunId}`));
       if (targets) {
         const r = await ctx.http(c.method, c.path(), { token: otherTok, ...(c.body ? { body: c.body() } : {}) });
         expect([403, 404], `${c.name} from another company got ${r.status}`).toContain(r.status);

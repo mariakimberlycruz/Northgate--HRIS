@@ -33,8 +33,9 @@ Retention and purge jobs, as a tool a person runs (nothing is scheduled):
 2. **Backups** are not touched: purged data stays in backups until they age out.
 3. **Audit log purging** needs the chain's closing hash archived first (step 3 below); not built, so that class is report-only.
 4. **Time and attendance** purging needs a decision on the append-only rule and on how payroll that used the punches stays explainable; report-only.
-5. **Documents, report exports and integration logs** have no class and no period; documents cannot be removed from storage (no delete in the adapter).
-6. Nothing runs by itself: a person must start each dry run and purge. A scheduled dry run that notifies the DPO is a possible next step.
+5. **Report exports, payslip files and integration logs** have no class and no period and no delete path. **Documents** of a person who is anonymised (by an erasure request, or a retention purge of people past their period) **are now removed from object storage** (2026-11-14): each stored file is deleted after the erasure commits, retried every 15 minutes until storage accepts it, recorded per file, and the document row is marked as removed (`files_removed_at`); the log holds counts only. A document's own retention period (for example, a contract that expires) is still not a class.
+6. **The weekly check (2026-11-14):** every Monday 04:00 Manila time the worker runs a **dry run of every class** for each active company and stores it as "scheduled". It never purges. The officer sees it on the Privacy overview and the retention screen. A purge from a weekly check needs **one person to review it and a different person to approve it** (a dry run someone ran themselves already has its first person). Nothing is purged automatically, ever.
+7. **Files under a retention hold are never touched:** only people with no blocking hold are ever anonymised, so only their files are removed; the other classes never touch a file.
 
 ## To do (P3), as it was proposed (for the record)
 

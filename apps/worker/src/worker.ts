@@ -6,7 +6,7 @@ import { Db, systemClock } from "@northgate/platform-db";
 import { IntegrationService } from "@northgate/platform-integration";
 import { ReportingService } from "@northgate/platform-reporting";
 import { DocumentService } from "@northgate/platform-documents";
-import { HrSweeper, PgOrgResolver, pgActiveSeatCounter } from "@northgate/platform-hr";
+import { HrSweeper, PgOrgResolver, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
 import { AccessService, RoleService } from "@northgate/platform-identity";
 import { FieldCipher, PgDataKeyStore, SeatService } from "@northgate/platform-tenant";
 import { AttendanceService } from "@northgate/platform-attendance";
@@ -66,6 +66,8 @@ const deps = {
   roles: new RoleService(db),
   reporting: new ReportingService({ db, clock: systemClock, sensitive: new SensitiveReader(db, cipher, systemClock), cipher, storage, loadPrincipal: (t, u) => access.loadPrincipal(t, u) }),
   integration: new IntegrationService({ db, clock: systemClock, cipher, allowLocalTargets: process.env["WEBHOOK_ALLOW_LOCAL_TARGETS"] === "true" }),
+  // the weekly retention check (a dry run) and the retry of stored-file removals; the worker never purges
+  privacy: new PrivacySweeper({ db, clock: systemClock, storage }),
 };
 
 const log = (level: string, msg: string, extra: Record<string, unknown> = {}) =>

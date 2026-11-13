@@ -2,6 +2,7 @@ import { isUuid, type Clock, type Db, type Tx } from "@northgate/platform-db";
 import { authorize, type Principal } from "@northgate/platform-identity";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
 import { businessDate } from "../access.js";
+import { queueFileRemovals } from "./files.js";
 import { CLASS_INFO, DATA_CLASSES, type DataClass, type HoldPeriods, type Period, type PeriodUnit } from "./holds.js";
 
 export type Row = Record<string, any>;
@@ -82,7 +83,7 @@ export async function nameRun(tx: Tx, runId: string): Promise<void> {
   await tx.query(`SELECT set_config('app.purge_run_id', $1, true)`, [runId]);
 }
 
-export async function anonymiseEmployee(tx: Tx, employeeId: string, now: Date): Promise<{ documents: number }> {
+export async function anonymiseEmployee(tx: Tx, employeeId: string, now: Date, runId: string): Promise<{ documents: number; files: number }> {
   const [e] = await tx.query(`SELECT id, user_id FROM employee WHERE id = $1 AND erased_at IS NULL FOR UPDATE`, [employeeId]);
   if (!e) throw notFound("Employee");
   const short = String(employeeId).replace(/-/g, "").slice(0, 12);
@@ -96,6 +97,8 @@ export async function anonymiseEmployee(tx: Tx, employeeId: string, now: Date): 
   );
   await tx.query(`UPDATE employee_compensation SET basic_rate_enc = NULL, bank_account_enc = NULL, allowances = NULL, tax_status_flags = NULL WHERE employee_id = $1`, [employeeId]);
   const docs = await tx.query(`UPDATE document SET deleted_at = COALESCE(deleted_at, $2), status = 'archived' WHERE employee_id = $1 RETURNING id`, [employeeId, now]);
+  // the encrypted files follow: queued here with the erasure, removed from storage once it has committed (files.ts)
+  const files = await queueFileRemovals(tx, runId, employeeId, now);
   if (e["user_id"]) {
     const uid = e["user_id"] as string;
     await tx.query(
@@ -109,5 +112,5 @@ export async function anonymiseEmployee(tx: Tx, employeeId: string, now: Date): 
     await tx.query(`DELETE FROM notification_delivery WHERE user_id = $1`, [uid]);
     await tx.query(`DELETE FROM notification WHERE user_id = $1`, [uid]);
   }
-  return { documents: docs.length };
+  return { documents: docs.length, files };
 }

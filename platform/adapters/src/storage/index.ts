@@ -11,6 +11,11 @@ export interface StorageAdapter {
   /** Never overwrites: a key that exists is an error, so stored versions are immutable. */
   put(key: string, body: Uint8Array, contentType: string): Promise<{ versionId: string; sha256: string }>;
   get(key: string): Promise<Uint8Array>;
+  /**
+   * Removes the object for good (on a bucket that keeps versions, every version and delete marker too). Deleting what is not there is not
+   * an error: `removed` says whether there was something. A delete the server accepted but that did not take effect throws.
+   */
+  delete(key: string): Promise<{ removed: boolean }>;
 }
 
 /** The slice of an S3 client the adapter needs, so tests can supply a fake and the SDK stays inside this folder. */
@@ -19,6 +24,8 @@ export interface S3Client {
   putObject(bucket: string, key: string, body: Uint8Array, contentType: string): Promise<{ versionId?: string }>;
   /** Throws an error named "NoSuchKey" when the object does not exist. */
   getObject(bucket: string, key: string): Promise<Uint8Array>;
+  /** Removes the object and, on a bucket that keeps versions, every version and delete marker; throws if it is still there afterwards. */
+  deleteObject(bucket: string, key: string): Promise<{ existed: boolean }>;
 }
 
 export interface StorageOptions {
@@ -74,6 +81,11 @@ export function createStorage(provider: StorageProvider, options: StorageOptions
       const o = await read(key);
       if (o === null) throw new Error(`Object not found: ${key}`);
       return o;
+    },
+    async delete(key) {
+      checkKey(key);
+      const r = await client.deleteObject(bucket, key);
+      return { removed: r.existed };
     },
   };
 }
