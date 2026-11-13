@@ -17,6 +17,11 @@ export function totpNow(key, at = new Date()) {
   return new TOTP({ secret: Secret.fromBase32(clean), digits: 6, period: PERIOD }).generate({ timestamp: at.getTime() });
 }
 
+/** The number of the current 30-second step (the same number the server uses). */
+export function currentStep(at = new Date()) {
+  return Math.floor(at.getTime() / 1000 / PERIOD);
+}
+
 /** Seconds until the current code stops being the current code (1 to 30). */
 export function secondsLeft(at = new Date()) {
   return PERIOD - (Math.floor(at.getTime() / 1000) % PERIOD);
@@ -31,9 +36,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const left = secondsLeft();
       console.log(`${totpNow(key)}   (valid for about ${left} more second${left === 1 ? "" : "s"}; if it is nearly up, run this again for the next one)`);
     } else {
-      const show = () => console.log(`${new Date().toLocaleTimeString()}  ${totpNow(key)}   (${secondsLeft()} s left)`);
-      show();
-      setInterval(() => { if (secondsLeft() === PERIOD) show(); }, 500);
+      totpNow(key); // stop at once, with a clear message, if the key is not a key
+      let shown = -1;
+      const tick = () => {
+        const step = currentStep();
+        if (step === shown) return; // once per 30 seconds, not once per check
+        shown = step;
+        console.log(`${new Date().toLocaleTimeString()}  ${totpNow(key)}   (${secondsLeft()} s left in this code)`);
+      };
+      tick();
+      setInterval(tick, 500);
     }
   } catch (e) {
     console.error(e instanceof Error ? e.message : e);

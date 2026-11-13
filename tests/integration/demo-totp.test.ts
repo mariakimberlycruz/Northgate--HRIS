@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { generateTotpSecret, verifyTotp } from "@northgate/platform-identity";
+import { generateTotpSecret, totpStep, verifyTotp } from "@northgate/platform-identity";
 
 // The demo's two-factor helper (scripts/demo-totp.mjs) is an authenticator app in a script: it turns the setup key shown on the enrollment page
 // into the current six-digit code. It does not change or bypass the check: the server's own verifier is what must accept the code. Fake data only.
-const helper = (await import("../../scripts/demo-totp.mjs")) as { totpNow(key: string, at?: Date): string; secondsLeft(at?: Date): number };
+const helper = (await import("../../scripts/demo-totp.mjs")) as { totpNow(key: string, at?: Date): string; secondsLeft(at?: Date): number; currentStep(at?: Date): number };
 
 describe("scripts/demo-totp.mjs", () => {
   it("makes a code that the server's own verifier accepts for the same key, now and at other times", () => {
@@ -38,5 +38,15 @@ describe("scripts/demo-totp.mjs", () => {
     expect(helper.secondsLeft(new Date("2026-11-13T12:00:00Z"))).toBe(30);
     expect(helper.secondsLeft(new Date("2026-11-13T12:00:29Z"))).toBe(1);
     expect(helper.secondsLeft(new Date("2026-11-13T12:00:30Z"))).toBe(30);
+  });
+
+  it("--watch prints a code once per 30 seconds: the step number it watches is the server's, and changes only at the boundary", () => {
+    const base = new Date("2026-11-13T12:00:00Z");
+    expect(helper.currentStep(base)).toBe(totpStep(base));
+    const steps = new Set<number>();
+    // sampled every half second, as the watch loop does: 60 samples over 30 seconds are all one step, and the next sample is the next step
+    for (let i = 0; i < 60; i++) steps.add(helper.currentStep(new Date(base.getTime() + i * 500)));
+    expect(steps.size).toBe(1);
+    expect(helper.currentStep(new Date(base.getTime() + 30_000))).toBe(helper.currentStep(base) + 1);
   });
 });
