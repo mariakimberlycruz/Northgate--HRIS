@@ -45,7 +45,11 @@ describe("the company list for the statutory verification role", () => {
     expect(r.body.companies.length).toBeGreaterThan(0);
     for (const c of r.body.companies) expect(Object.keys(c).sort()).toEqual(["id", "name"]);
     const text = JSON.stringify(r.body);
-    for (const secret of [T.owner.email, S.payroll.user.email, S.hr.user.email, S.employeeRole.user.email, "@"]) expect(text, secret).not.toContain(secret);
+    // every e-mail address of the two companies this test made, read from the database: the test does not depend on what OTHER test files named their
+    // companies (they share the database and run at the same time, and a company name may contain any character, "@" included)
+    const emails = (await ctx.admin.query(`SELECT email FROM app_user WHERE tenant_id = ANY($1)`, [[T.tenantId, P.tenantId]])).rows.map((x) => x.email as string);
+    expect(emails.length).toBeGreaterThan(5);
+    for (const secret of [T.owner.email, S.payroll.user.email, S.hr.user.email, S.employeeRole.user.email, ...emails]) expect(text, secret).not.toContain(secret);
   });
 
   it("is refused to every company role and to anyone not signed in, with nothing returned", async () => {
