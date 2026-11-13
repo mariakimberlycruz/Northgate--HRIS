@@ -89,6 +89,8 @@ The owner, HR, payroll officer, payroll approver and data protection officer mus
 3. The app shows a six-digit code. Type it into the page and continue.
 4. The page shows **recovery codes once**. For a demo you can ignore them; in real life they would be stored safely.
 
+**No phone?** The page shows the setup key as text (and an `otpauth://` link; there is no QR code). Any free authenticator that can enter a key by hand works, on a phone or on the computer. The project also has a small script that does what an authenticator app does with that key: in a terminal in the project folder run `node scripts/demo-totp.mjs "<the setup key>"` (add `--watch` to keep printing the current code). It does not switch off or skip the check: the page still asks for the code and the server still verifies it. Treat the key like a password and use it only for these fake demo accounts.
+
 From then on that person signs in with the password and the current six-digit code. (One phone can hold all the demo accounts. Give each its own name in the app.) Ben Aquino (the manager) and Ana Reyes (an employee) do not need this.
 
 ---
