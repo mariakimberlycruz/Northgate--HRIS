@@ -34,6 +34,7 @@ interface Overview {
   breaches: { open: number; overdue: number };
   consentActions: { open: number };
   fileRemovals: { pending: number; failed: number };
+  ledger: { pending: number; failed: number };
   lastScheduledCheck: null | { at: string; classes: Array<{ id: string; dataClass: string; label: string; eligibleCount: number; protected: boolean; reviewed: boolean; used: boolean }>; totalPurgeable: number; totalReportOnly: number; reviewed: boolean };
 }
 
@@ -57,6 +58,10 @@ function OverviewStrip() {
         <li>
           Stored files waiting to be removed: {d.fileRemovals.pending}
           {d.fileRemovals.failed ? <strong> ({d.fileRemovals.failed} failed and will be retried)</strong> : ""}.
+        </li>
+        <li>
+          Erasure ledger entries waiting to be written to storage: {d.ledger.pending}
+          {d.ledger.failed ? <strong> ({d.ledger.failed} failed and will be retried)</strong> : ""}. These are the record that lets a restore be repaired.
         </li>
         <li>
           {d.lastScheduledCheck

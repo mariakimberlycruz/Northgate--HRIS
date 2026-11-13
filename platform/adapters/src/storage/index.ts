@@ -16,6 +16,8 @@ export interface StorageAdapter {
    * an error: `removed` says whether there was something. A delete the server accepted but that did not take effect throws.
    */
   delete(key: string): Promise<{ removed: boolean }>;
+  /** Every key that starts with the prefix, in ascending order. Used to read the erasure ledger back after a restore. */
+  list(prefix: string): Promise<string[]>;
 }
 
 /** The slice of an S3 client the adapter needs, so tests can supply a fake and the SDK stays inside this folder. */
@@ -26,6 +28,8 @@ export interface S3Client {
   getObject(bucket: string, key: string): Promise<Uint8Array>;
   /** Removes the object and, on a bucket that keeps versions, every version and delete marker; throws if it is still there afterwards. */
   deleteObject(bucket: string, key: string): Promise<{ existed: boolean }>;
+  /** Every key that starts with the prefix, ascending, across as many pages as there are. */
+  listObjects(bucket: string, prefix: string): Promise<string[]>;
 }
 
 export interface StorageOptions {
@@ -44,6 +48,12 @@ function checkKey(key: string): void {
     key.split("/").some((p) => p === ".." || p === ".")
   ) {
     throw new Error(`Invalid storage key: ${JSON.stringify(key.slice(0, 60))}`);
+  }
+}
+
+function checkPrefix(prefix: string): void {
+  if (prefix.length === 0 || prefix.length > 1024 || prefix.startsWith("/") || prefix.includes("\\") || prefix.includes("\0") || prefix.split("/").some((p) => p === ".." || p === ".")) {
+    throw new Error(`Invalid storage prefix: ${JSON.stringify(prefix.slice(0, 60))}`);
   }
 }
 
@@ -86,6 +96,10 @@ export function createStorage(provider: StorageProvider, options: StorageOptions
       checkKey(key);
       const r = await client.deleteObject(bucket, key);
       return { removed: r.existed };
+    },
+    async list(prefix) {
+      checkPrefix(prefix);
+      return client.listObjects(bucket, prefix);
     },
   };
 }

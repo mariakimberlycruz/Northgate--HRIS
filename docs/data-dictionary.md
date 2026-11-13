@@ -179,3 +179,12 @@ Also: `employee.erased_at` (set when a person was anonymised); `employee_compens
 | consent_action | What followed a consent withdrawal | `handling` (enforced: the product applied it; staff: a person must stop the processing), the instruction, open or done, who closed it and what they did. Never deleted. Nothing in it deletes data |
 
 Also: `purge_run.requested_by` may be empty and `purge_run.scheduled` marks the weekly dry runs (a constraint allows an empty requester only for a scheduled dry run); `document.files_removed_at` (when every stored file of the document was removed; the document and its version rows stay, marked); the timeline event `files_removed` (counts only). Jobs added: `privacy.weekly_dry_run` (Monday 04:00 Manila, a dry run of every class for each active company; never purges) and `privacy.file_removals` (every 15 minutes, retries failed file removals). Audit actions added: `privacy.files_removed` (counts), `privacy.purge_reviewed`, `privacy.consent_withdrawn`, `privacy.consent_action_done`. The staff directory now leaves out a person whose latest statement for the directory purpose is a withdrawal.
+
+## Migration 0015 (the erasure ledger, D159)
+
+| Table | What it is | Notes |
+|---|---|---|
+| erasure_ledger_pending | The intent to write a ledger entry to object storage | Committed in the same transaction as the erasure or purge it records. `payload`: kind, data class, ids, request and purge run (identifiers only). status pending or written, attempts, the last error (a message), when written and where. Never deleted. The entry itself is in object storage under `ledger/<company id>/<entry id>.json` |
+
+Also: `purge_run.ledger_entry_id` (the ledger entry a replay applied; a replay is an execution with no requester, allowed by a constraint only when it names its entry). Job added: `privacy.ledger_flush` (every 5 minutes). Audit action added: `privacy.ledger_replay`. The restore step is `ROLE=ledger-replay` (apps/api/src/ledger-replay.ts).
+

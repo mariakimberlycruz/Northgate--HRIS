@@ -9,7 +9,7 @@ import { PayrollOutputsService, PayrollService } from "@northgate/platform-payro
 import { PortalService } from "@northgate/platform-portal";
 import { ReportingService } from "@northgate/platform-reporting";
 import { CountryPackService, RuleService } from "@northgate/platform-rules";
-import { EmployeeImportService, EmployeeService, OrgService, PgOrgResolver, PrivacyServices, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
+import { EmployeeImportService, EmployeeService, ErasureLedger, OrgService, PgOrgResolver, PrivacyServices, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
 import { AccessService, AuthService, ProvisioningService, RoleService, SessionService, TokenService, UserService } from "@northgate/platform-identity";
 import { OutboxService } from "@northgate/platform-jobs";
 import { NotificationService } from "@northgate/platform-notifications";
@@ -67,6 +67,7 @@ export interface Services {
   employees: EmployeeService;
   privacy: PrivacyServices;
   privacySweeper: PrivacySweeper;
+  privacyLedger: ErasureLedger;
   imports: EmployeeImportService;
   documents: DocumentService;
   rules: RuleService;
@@ -112,6 +113,7 @@ export function buildServices(o: ServicesOptions): Services {
   const attendance = new AttendanceService({ db, clock, workflow });
   const employees = new EmployeeService({ db, clock, cipher, outbox, seats, sensitive });
   const access = new AccessService(db, clock);
+  const privacy = new PrivacyServices({ db, clock, employees, storage: o.storage ?? null });
   return {
     db,
     clock,
@@ -125,7 +127,8 @@ export function buildServices(o: ServicesOptions): Services {
     notifications: new NotificationService(db, clock, outbox, o.email ?? null),
     org: new OrgService(db, clock),
     employees,
-    privacy: new PrivacyServices({ db, clock, employees, storage: o.storage ?? null }),
+    privacy,
+    privacyLedger: privacy.ledger,
     privacySweeper: new PrivacySweeper({ db, clock, storage: o.storage ?? null }),
     imports: new EmployeeImportService(db, clock, employees),
     documents: new DocumentService({ db, clock, cipher, outbox, storage: o.storage ?? null, scanner: o.scanner ?? null, secret: o.jwtSecret }),

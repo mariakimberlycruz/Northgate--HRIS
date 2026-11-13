@@ -4,6 +4,7 @@ import { DomainError, notFound, parse } from "@northgate/validation";
 import { z } from "zod";
 import { anonymiseEmployee, fail, holdPeriods, iso, need, nameRun, todayOf, uuidOr404, type PrivacyDeps, type Row } from "./common.js";
 import type { FileRemovalService } from "./files.js";
+import { ErasureLedger } from "./ledger.js";
 import { addPeriod, evaluateHolds, type HoldResult } from "./holds.js";
 
 const DEFAULT_DUE_DAYS = 30; // the customer's policy and the law decide; the DPO confirms (docs/privacy/data-subject-requests.md)
@@ -40,7 +41,7 @@ const SQL = `SELECT r.*, to_char(r.received_on,'YYYY-MM-DD') AS recv_s, to_char(
                FROM privacy_request r JOIN employee e ON e.id = r.employee_id AND e.tenant_id = r.tenant_id`;
 
 export class RequestService {
-  constructor(private readonly d: PrivacyDeps & { files: FileRemovalService }) {}
+  constructor(private readonly d: PrivacyDeps & { files: FileRemovalService; ledger: ErasureLedger }) {}
 
   private view(r: Row, today: string) {
     return {
@@ -320,6 +321,7 @@ export class RequestService {
       const done = await anonymiseEmployee(tx, r["employee_id"], now, runId);
       const why = "Erased by anonymisation after the retention check found nothing that blocks it.";
       await tx.query(`UPDATE privacy_request SET status = 'completed', decision = 'fulfilled', decision_reason = $2, decided_by = $3, decided_at = $4, updated_by = $3 WHERE id = $1`, [id, why, principal.userId, now]);
+      await ErasureLedger.queue(tx, tenantId, { kind: "anonymise", dataClass: "employee_anonymisation", ids: [r["employee_id"]], extraIds: [], requestId: id, purgeRunId: runId }, now);
       await this.event(tx, tenantId, id, "erasure_executed", principal.userId, null, { purgeRunId: runId, documentsArchived: done.documents, filesQueued: done.files });
       await this.event(tx, tenantId, id, "decided", principal.userId, why, { decision: "fulfilled" });
       await recordAudit(tx, { tenantId, action: "privacy.erasure", entity: "employee", entityId: r["employee_id"], actorUserId: principal.userId, actorRole: principal.roles.join(","), after: { requestId: id, purgeRunId: runId }, occurredAt: now });
@@ -330,6 +332,8 @@ export class RequestService {
       const kinds = outcome.blocked.holds.filter((h) => h.blocking).map((h) => h.kind).join(", ");
       throw new DomainError(409, "retention_hold", `Erasure is refused: legal retention applies (${kinds}). Record the decision as refused, or fulfilled in part.`, { holds: outcome.blocked.holds });
     }
+    // the ledger entry goes to object storage after the commit; if storage is down it stays queued and the worker writes it
+    await this.d.ledger.flush(tenantId).catch(() => undefined);
     // the stored files go after the erasure has committed; a failure is kept and retried, never a reason to undo the erasure
     if (outcome.queued > 0) {
       const counts = await this.d.files.process(tenantId, { runId: outcome.runId, requestId: id, actorUserId: principal.userId });

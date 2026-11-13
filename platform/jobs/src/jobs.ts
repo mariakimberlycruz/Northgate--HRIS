@@ -16,7 +16,7 @@ export interface JobDeps {
   reporting: { sweepAll(): Promise<unknown> };
   integration: { sweepAll(): Promise<unknown> };
   /** The weekly retention check (a dry run only) and the retry of stored-file removals; no purge is ever run by a job. */
-  privacy: { weeklyDryRunAll(): Promise<unknown>; retryFileRemovalsAll(): Promise<unknown> };
+  privacy: { weeklyDryRunAll(): Promise<unknown>; retryFileRemovalsAll(): Promise<unknown>; flushLedgerAll(): Promise<unknown> };
 }
 
 export interface JobDefinition {
@@ -55,6 +55,8 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   // reviewed by one and approved by another), and the retry of document files whose removal from storage failed (every 15 minutes)
   { name: "privacy.weekly_dry_run", cron: "0 4 * * 1", tz: "Asia/Manila" },
   { name: "privacy.file_removals", everyMs: 15 * 60_000 },
+  // the erasure ledger: write to object storage the entries that could not be written when the erasure happened (every 5 minutes)
+  { name: "privacy.ledger_flush", everyMs: 5 * 60_000 },
 ];
 
 const HANDLERS: Record<string, (d: JobDeps) => Promise<unknown>> = {
@@ -70,6 +72,7 @@ const HANDLERS: Record<string, (d: JobDeps) => Promise<unknown>> = {
   "webhooks.sweep": (d) => d.integration.sweepAll(),
   "privacy.weekly_dry_run": (d) => d.privacy.weeklyDryRunAll(),
   "privacy.file_removals": (d) => d.privacy.retryFileRemovalsAll(),
+  "privacy.ledger_flush": (d) => d.privacy.flushLedgerAll(),
   "outbox.dlq_check": async (d) => {
     const s = await d.outbox.stats();
     if (s.alert) throw new Error(`outbox dead-letter queue is over its threshold: ${s.dead} dead, ${s.pending} pending`);

@@ -17,6 +17,13 @@ export interface StoredFiles {
   delete(key: string): Promise<{ removed: boolean }>;
 }
 
+/** What the ledger needs of the object store as well: write, read and list (structural: the adapters package is not a dependency of this one). */
+export interface ObjectStore extends StoredFiles {
+  put(key: string, body: Uint8Array, contentType: string): Promise<unknown>;
+  get(key: string): Promise<Uint8Array>;
+  list(prefix: string): Promise<string[]>;
+}
+
 export interface FileDeps extends PrivacyDeps {
   storage: StoredFiles | null;
 }

@@ -14,7 +14,7 @@ DRAFT, 2026-11-14. Not legal advice; the DPO or counsel confirms the wording and
 
 ## What must be done after a restore
 
-A restore brings back people who were erased, and also loses the record that they were erased if that record was written after the backup. **After any restore, every erasure and purge carried out since the backup must be done again.** The product does not yet help with that: the purge log lives in the database that is restored. **Not built, and needed before real data:** an erasure ledger kept outside the database (an exported list of completed erasure requests and purge runs, with dates), and a runbook step that replays it after a restore. Until then, a restore of a database with erased people is an incident for the DPO.
+A restore brings back people who were erased, and also loses the record that they were erased if that record was written after the backup. **After any restore, every erasure and purge carried out since the backup must be done again.** Since 2026-11-14 the product helps: every completed erasure and purge is also written to the **erasure ledger** in object storage (identifiers and timestamps only), and a restore step replays it. The steps, and the limits, are in **docs/runbooks/restore-and-replay.md**. The ledger lives in the same object storage as the documents, so that storage needs its own protection; and the ledger covers only erasures from the day it was introduced.
 
 ## Rules for the operator (proposed)
 

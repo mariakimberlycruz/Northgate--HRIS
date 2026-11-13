@@ -17,7 +17,7 @@ export const PASSWORD = "Correct-Horse-9";
 
 const adminBase = new URL(process.env["TEST_PG_ADMIN_URL"] ?? "postgres://northgate:northgate_dev@localhost:5432/postgres");
 
-function urlFor(user: string, password: string, db: string): string {
+export function urlFor(user: string, password: string, db: string): string {
   const u = new URL(adminBase.toString());
   u.username = user;
   u.password = password;

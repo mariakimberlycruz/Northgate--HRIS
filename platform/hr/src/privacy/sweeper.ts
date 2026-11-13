@@ -1,4 +1,5 @@
-import { FileRemovalService, type StoredFiles } from "./files.js";
+import { FileRemovalService, type ObjectStore } from "./files.js";
+import { ErasureLedger } from "./ledger.js";
 import { RetentionService } from "./retention.js";
 import type { PrivacyDeps } from "./common.js";
 
@@ -14,10 +15,12 @@ const WEEK_LESS_A_DAY_MS = 6 * 86400_000;
 export class PrivacySweeper {
   private readonly files: FileRemovalService;
   private readonly retention: RetentionService;
+  private readonly ledger: ErasureLedger;
 
-  constructor(private readonly d: PrivacyDeps & { storage: StoredFiles | null }) {
+  constructor(private readonly d: PrivacyDeps & { storage: ObjectStore | null }) {
     this.files = new FileRemovalService(d);
-    this.retention = new RetentionService({ ...d, files: this.files });
+    this.ledger = new ErasureLedger({ ...d, store: d.storage, files: this.files });
+    this.retention = new RetentionService({ ...d, files: this.files, ledger: this.ledger });
   }
 
   /** Every active customer company (or, when a list is given, those of the list that are active customers). */
@@ -69,5 +72,28 @@ export class PrivacySweeper {
     }
     if (errors.length > 0) throw new Error(`file removal retry failed for ${errors.length} company(ies): ${errors.join("; ")}`);
     return { tenants: tenants.length, removed, failed };
+  }
+
+  /** Writes the erasure ledger entries still waiting for object storage, for one company. */
+  flushLedger(tenantId: string): Promise<{ written: number; failed: number; pending: number }> {
+    return this.ledger.flush(tenantId);
+  }
+
+  async flushLedgerAll(o: { tenantIds?: string[] } = {}): Promise<{ tenants: number; written: number; failed: number }> {
+    const tenants = await this.activeCompanies(o.tenantIds);
+    let written = 0;
+    let failed = 0;
+    const errors: string[] = [];
+    for (const t of tenants) {
+      try {
+        const r = await this.ledger.flush(t);
+        written += r.written;
+        failed += r.failed;
+      } catch (e) {
+        errors.push(`${t}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    if (errors.length > 0) throw new Error(`ledger flush failed for ${errors.length} company(ies): ${errors.join("; ")}`);
+    return { tenants: tenants.length, written, failed };
   }
 }

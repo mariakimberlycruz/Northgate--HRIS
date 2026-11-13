@@ -1,4 +1,4 @@
-import { CreateBucketCommand, DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, HeadObjectCommand, ListObjectVersionsCommand, PutObjectCommand, S3Client as AwsS3 } from "@aws-sdk/client-s3";
+import { CreateBucketCommand, DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, HeadObjectCommand, ListObjectsV2Command, ListObjectVersionsCommand, PutObjectCommand, S3Client as AwsS3 } from "@aws-sdk/client-s3";
 import type { S3Client } from "./index.js";
 
 export interface AwsClientOptions {
@@ -32,6 +32,16 @@ export function createS3Client(o: AwsClientOptions): S3Client {
       const r = await aws.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
       if (!r.Body) throw Object.assign(new Error("NoSuchKey"), { name: "NoSuchKey" });
       return r.Body.transformToByteArray();
+    },
+    async listObjects(bucket, prefix) {
+      const keys: string[] = [];
+      let token: string | undefined;
+      do {
+        const r = await aws.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ...(token ? { ContinuationToken: token } : {}) }));
+        for (const o of r.Contents ?? []) if (o.Key) keys.push(o.Key);
+        token = r.IsTruncated ? r.NextContinuationToken : undefined;
+      } while (token);
+      return keys.sort();
     },
     async deleteObject(bucket, key) {
       const exists = async (): Promise<boolean> => {

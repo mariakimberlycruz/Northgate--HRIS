@@ -6,6 +6,10 @@ export class FakeStorage implements StorageAdapter {
   readonly objects = new Map<string, Uint8Array>();
   async ensureReady(): Promise<void> {}
   async put(key: string, body: Uint8Array): Promise<{ versionId: string; sha256: string }> {
+    if (this.failPuts > 0) {
+      this.failPuts--;
+      throw new Error("storage unavailable (test)");
+    }
     if (this.objects.has(key)) throw new Error(`Object already exists: ${key}`);
     this.objects.set(key, Uint8Array.from(body));
     return { versionId: "1", sha256: createHash("sha256").update(body).digest("hex") };
@@ -15,6 +19,11 @@ export class FakeStorage implements StorageAdapter {
     if (!o) throw new Error(`Object not found: ${key}`);
     return o;
   }
+  async list(prefix: string): Promise<string[]> {
+    return [...this.objects.keys()].filter((k) => k.startsWith(prefix)).sort();
+  }
+  /** How many writes to refuse before one works, as an unreachable or failing store would. */
+  failPuts = 0;
   /** How many deletes to refuse before one works, as an unreachable or failing store would. */
   failDeletes = 0;
   readonly deleted: string[] = [];

@@ -28,6 +28,19 @@ describe.skipIf(!endpoint)("s3 adapter against a live S3-compatible server", () 
     expect(await s.delete(key)).toEqual({ removed: false });
   });
 
+  it("lists what is under a prefix, in order, and not what was deleted", async () => {
+    const s = storage();
+    await s.ensureReady();
+    const base = `live-test/${randomUUID()}/`;
+    await s.put(`${base}b`, Buffer.from("b"), "text/plain");
+    await s.put(`${base}a`, Buffer.from("a"), "text/plain");
+    expect(await s.list(base)).toEqual([`${base}a`, `${base}b`]);
+    await s.delete(`${base}a`);
+    expect(await s.list(base)).toEqual([`${base}b`]);
+    await s.delete(`${base}b`);
+    expect(await s.list(base)).toEqual([]);
+  });
+
   it("removes only the key it is given", async () => {
     const s = storage();
     await s.ensureReady();

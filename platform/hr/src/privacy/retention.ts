@@ -4,6 +4,7 @@ import { notFound, parse } from "@northgate/validation";
 import { z } from "zod";
 import { anonymiseEmployee, day, fail, holdPeriods, iso, loadPolicies, need, nameRun, periodOf, todayOf, type PolicyView, type PrivacyDeps, type Row } from "./common.js";
 import type { FileRemovalService } from "./files.js";
+import { ErasureLedger, LEDGER_CLASSES, type LedgerClass } from "./ledger.js";
 import { addPeriod, CLASS_INFO, DATA_CLASSES, periodText, type DataClass, type Period } from "./holds.js";
 
 const DRY_RUN_MAX_AGE_DAYS = 7;
@@ -114,7 +115,7 @@ const cutoffFor = (policy: PolicyView, today: string): string | null => {
 };
 
 export class RetentionService {
-  constructor(private readonly d: PrivacyDeps & { files: FileRemovalService }) {}
+  constructor(private readonly d: PrivacyDeps & { files: FileRemovalService; ledger: ErasureLedger }) {}
 
   async list(tenantId: string, principal: Principal): Promise<{ classes: PolicyView[]; productionMode: boolean }> {
     need(principal, "privacy.read", tenantId);
@@ -269,9 +270,11 @@ export class RetentionService {
         }
       }
       if (deleted !== all.length) throw fail(500, "purge_mismatch", "The purge did not match what the dry run showed, so it was undone.");
+      if ((LEDGER_CLASSES as readonly string[]).includes(cls)) await ErasureLedger.queue(tx, tenantId, { kind: "purge", dataClass: cls as LedgerClass, ids: found.ids, extraIds: found.extra ?? [], requestId: null, purgeRunId: runId }, now);
       await recordAudit(tx, { tenantId, action: "privacy.purge", entity: "purge_run", entityId: runId, actorUserId: principal.userId, actorRole: principal.roles.join(","), after: { dataClass: cls, purged: deleted, dryRunId: dry["id"] }, reason: v.reason, occurredAt: now });
       return { runs: [view((await tx.query(`${RUN_SQL} WHERE id = $1`, [runId]))[0]!)], runId, cls };
     });
+    await this.d.ledger.flush(tenantId).catch(() => undefined);
     // the stored files of anyone just anonymised go after the commit; a failure stays pending and is retried
     if (result.cls === "employee_anonymisation") await this.d.files.process(tenantId, { runId: result.runId, actorUserId: principal.userId });
     return { runs: result.runs };

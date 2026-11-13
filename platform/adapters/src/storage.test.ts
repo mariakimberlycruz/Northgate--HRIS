@@ -29,6 +29,9 @@ function fakeS3() {
       const existed = b?.delete(key) ?? false;
       return { existed };
     },
+    async listObjects(bucket, prefix) {
+      return [...(buckets.get(bucket)?.keys() ?? [])].filter((k) => k.startsWith(prefix)).sort();
+    },
   };
   return { client, buckets };
 }
@@ -60,6 +63,9 @@ function versionedS3() {
       const existed = live(key) !== null;
       versions.delete(key); // the real client lists every version and delete marker and removes each one
       return { existed };
+    },
+    async listObjects(_bucket, prefix) {
+      return [...versions.keys()].filter((k) => k.startsWith(prefix) && live(k) !== null).sort();
     },
   };
   return { client, versions };
@@ -148,6 +154,18 @@ describe("s3 storage adapter", () => {
     const lying: S3Client = { ...client, deleteObject: async () => { throw new Error("delete did not remove the object"); } };
     const storage = createStorage("s3", { bucket: "docs", client: lying });
     await expect(storage.delete("k1")).rejects.toThrow(/did not remove/);
+  });
+
+  it("lists the keys under a prefix, in order, and nothing of another prefix (a deleted object is not listed)", async () => {
+    const { client } = fakeS3();
+    const storage = createStorage("s3", { bucket: "docs", client });
+    await storage.ensureReady();
+    for (const k of ["ledger/t1/0003", "ledger/t1/0001", "ledger/t2/0001", "docs/x"]) await storage.put(k, Buffer.from(k), "text/plain");
+    expect(await storage.list("ledger/t1/")).toEqual(["ledger/t1/0001", "ledger/t1/0003"]);
+    await storage.delete("ledger/t1/0001");
+    expect(await storage.list("ledger/t1/")).toEqual(["ledger/t1/0003"]);
+    expect(await storage.list("nothing/")).toEqual([]);
+    for (const bad of ["", "../x", "/abs", "a\\b", "x".repeat(1025)]) await expect(storage.list(bad), JSON.stringify(bad)).rejects.toThrow(/prefix|key/i);
   });
 
   it("needs a bucket, and azure is still not implemented", () => {

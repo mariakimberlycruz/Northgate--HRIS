@@ -33,15 +33,16 @@ describe("the weekly check", () => {
     expect(weekly.cron).toMatch(/^\d+ \d+ \* \* 1$/); // one weekday, once a week
     expect(weekly.tz).toBe("Asia/Manila");
     expect(JOB_DEFINITIONS.find((j) => j.name === "privacy.file_removals")!.everyMs).toBeLessThanOrEqual(60 * 60_000);
-    expect(JOB_DEFINITIONS.filter((j) => /privacy|retention|purge/i.test(j.name)).map((j) => j.name).sort()).toEqual(["privacy.file_removals", "privacy.weekly_dry_run"]);
+    expect(JOB_DEFINITIONS.filter((j) => /privacy|retention|purge/i.test(j.name)).map((j) => j.name).sort()).toEqual(["privacy.file_removals", "privacy.ledger_flush", "privacy.weekly_dry_run"]);
   });
 
   it("the worker's job names are run by the services this package provides (and an unknown name is still refused)", async () => {
     const calls: string[] = [];
-    const deps = { privacy: { weeklyDryRunAll: async () => (calls.push("weekly"), { tenants: 0 }), retryFileRemovalsAll: async () => (calls.push("files"), { tenants: 0 }) } } as never;
+    const deps = { privacy: { weeklyDryRunAll: async () => (calls.push("weekly"), { tenants: 0 }), retryFileRemovalsAll: async () => (calls.push("files"), { tenants: 0 }), flushLedgerAll: async () => (calls.push("ledger"), { tenants: 0 }) } } as never;
     await runJob("privacy.weekly_dry_run", deps);
     await runJob("privacy.file_removals", deps);
-    expect(calls).toEqual(["weekly", "files"]);
+    await runJob("privacy.ledger_flush", deps);
+    expect(calls).toEqual(["weekly", "files", "ledger"]);
     await expect(runJob("privacy.purge", deps)).rejects.toThrow(/unknown job/i);
   });
 
@@ -122,7 +123,7 @@ describe("the result is shown to the officer", () => {
     expect(last.totalReportOnly).toBeGreaterThanOrEqual(0);
     expect(last.reviewed).toBe(false);
     expect(r.body).toMatchObject({ requests: { open: expect.any(Number), overdue: expect.any(Number) }, breaches: { open: expect.any(Number), overdue: expect.any(Number) }, consentActions: { open: expect.any(Number) }, fileRemovals: { pending: expect.any(Number), failed: expect.any(Number) } });
-    expect(Object.keys(r.body).sort()).toEqual(["breaches", "consentActions", "fileRemovals", "lastScheduledCheck", "requests"]);
+    expect(Object.keys(r.body).sort()).toEqual(["breaches", "consentActions", "fileRemovals", "lastScheduledCheck", "ledger", "requests"]);
     for (const who of ["payroll", "approver", "manager", "employee"]) expect([403, 404], who).toContain((await W.as(who, "GET", "/v1/privacy/overview")).status);
   });
 
