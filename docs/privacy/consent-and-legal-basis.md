@@ -43,9 +43,9 @@ The table shows which purposes **rest on consent** and which on **another basis*
 | Staff directory | Legitimate interest (not consent) | **Enforced** if the company relies on consent for it: the person is hidden from the directory |
 | Employee record, pay, statutory reports, working time, benefits | Contract or legal obligation (not consent) | **Staff follow-up that does not stop the processing by itself:** a withdrawal of a consent recorded for these does not end processing that rests on the contract or the law; the officer confirms the real basis and records what was decided |
 
-### Deliberately not chosen: anything that deletes data
+### Anything that deletes data: decided, none
 
-The rule **does not delete** the emergency contact, the medical documents, or anything else on a withdrawal. Each follow-up's instruction says so. Whether a withdrawal should also **delete** that data (and when, and with what exceptions for sickness records and legal claims) is a decision for the owner and counsel. **It has not been made; the owner is asked.** The options, as put to the owner:
+The rule **does not delete** the emergency contact, the medical documents, or anything else on a withdrawal. Each follow-up's instruction says so. Whether a withdrawal should also **delete** that data (and when, and with what exceptions for sickness records and legal claims) is a decision for the owner and counsel. **Decided by the owner on 2026-11-14: option 1, no deletion on withdrawal (as built).** The options put to the owner were:
 
 1. **No deletion on withdrawal (as built).** Stop using it, restrict it, keep it; delete only through an erasure request or the retention schedule.
 2. **Delete the emergency contact on withdrawal** (the product holds none today, so this concerns the HR file and any future field), keeping everything else.
