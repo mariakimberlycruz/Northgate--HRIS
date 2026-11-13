@@ -27,4 +27,4 @@ Government identifiers, and in some customers' documents possibly health or unio
 
 ## Gaps to close
 
-Retention not enforced (P3); no data subject tooling (P2); retention for documents, exports and integration data not set; no consent records (P4).
+Retention is enforced only for delivered outbox messages, in-app notices (once a period is set) and employees separated beyond their period (P3, 2026-11-13); payroll, time and the audit log are never purged by the job; retention for documents, exports and integration data is not set. Data subject request tooling, consent records and the breach register exist (P2, P4; 2026-11-13) with the limits in their documents.

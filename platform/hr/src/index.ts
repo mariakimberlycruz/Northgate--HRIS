@@ -7,3 +7,4 @@ export * from "./org.js";
 export * from "./resolver.js";
 export * from "./validation.js";
 export * from "./separation.js";
+export * from "./privacy/index.js";

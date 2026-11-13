@@ -12,6 +12,7 @@ import { BreakdownPage, OutputsPage, RunPage, RunsPage, VariancePage } from "./p
 import { OutputsHubPage, ParallelPage } from "./payroll-outputs";
 import { AdjustmentsPage, ComponentsPage, GroupsPage, LoansPage, OpeningYtdPage } from "./payroll-setup";
 import { EmployeeListPage, EmployeeNewPage, EmployeeProfilePage } from "./people";
+import { BreachesPage, BreachPage, ConsentPage, PrivacyRequestPage, PrivacyRequestsPage, RetentionPage } from "./privacy";
 
 // The staff routes, by section. Each sub-block adds its own.
 
@@ -69,4 +70,15 @@ const admin: RouteDef[] = [
   { pattern: "/admin/access", label: "Access log", section: "admin", menu: true, gate: auditRoles, render: () => <AccessLogPage /> },
 ];
 
-export const STAFF_ROUTES: RouteDef[] = [...people, ...time, ...payroll, ...admin];
+// Privacy tooling (BRS 7.5). One menu entry; the four parts have their own links inside the screens.
+const privacyRead = staffCan("privacy.read");
+const privacy: RouteDef[] = [
+  { pattern: "/privacy", label: "Privacy", section: "admin", menu: true, gate: privacyRead, render: ({ me }) => <PrivacyRequestsPage me={me} /> },
+  { pattern: "/privacy/requests/:id", label: "Privacy request", section: "admin", gate: privacyRead, render: ({ me, params }) => <PrivacyRequestPage me={me} id={params["id"]!} /> },
+  { pattern: "/privacy/retention", label: "Retention and purge", section: "admin", gate: privacyRead, render: ({ me }) => <RetentionPage me={me} /> },
+  { pattern: "/privacy/consent", label: "Consent and legal basis", section: "admin", gate: privacyRead, render: ({ me }) => <ConsentPage me={me} /> },
+  { pattern: "/privacy/breaches", label: "Breach register", section: "admin", gate: privacyRead, render: ({ me }) => <BreachesPage me={me} /> },
+  { pattern: "/privacy/breaches/:id", label: "Breach", section: "admin", gate: privacyRead, render: ({ me, params }) => <BreachPage me={me} id={params["id"]!} /> },
+];
+
+export const STAFF_ROUTES: RouteDef[] = [...people, ...time, ...payroll, ...admin, ...privacy];

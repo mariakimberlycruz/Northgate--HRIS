@@ -5,6 +5,7 @@ import { DirectoryPage, HomePage, LeavePage, LoginPage, NotificationsPage, Paysl
 import { anyone, can, resolve, SECTION_LABEL, staffCan, type RouteDef, type Section } from "./routes";
 import { ActivatePage } from "./staff/admin-users";
 import { ApprovalsInboxPage } from "./staff/approvals";
+import { MyDataPage } from "./staff/privacy";
 import { STAFF_ROUTES } from "./staff/routes";
 import { ErrorNote, Loading, messageOf } from "./ui";
 
@@ -20,6 +21,7 @@ const ESS_ROUTES: RouteDef[] = [
   { pattern: "/team", label: "My team", section: "ess", menu: true, gate: (m) => m.isManager, render: () => <TeamPage /> },
   { pattern: "/directory", label: "Directory", section: "ess", menu: true, gate: can("directory.read"), render: () => <DirectoryPage /> },
   { pattern: "/notifications", label: "Notifications", section: "ess", menu: true, gate: anyone, render: () => <NotificationsPage /> },
+  { pattern: "/my-data", label: "My data", section: "ess", menu: true, gate: (m) => m.employee !== null, render: () => <MyDataPage /> },
 ];
 const ALL_ROUTES: RouteDef[] = [...ESS_ROUTES, ...STAFF_ROUTES];
 const STAFF_SECTIONS: Section[] = ["people", "time", "payroll", "admin"];

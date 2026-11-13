@@ -29,7 +29,7 @@ export const anyone = () => true;
  * Roles whose work happens in the staff screens. An employee or a manager also holds "read" permissions (for their own record or their
  * team), which would otherwise put a People menu in front of everyone; the API still scopes what any of them can read.
  */
-const STAFF_ROLES = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "auditor", "payroll_specialist", "platform_super_admin"];
+const STAFF_ROLES = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "auditor", "payroll_specialist", "platform_super_admin", "data_protection_officer"];
 export const staffCan = (...perms: string[]) => (m: Me) => m.roles.some((r) => STAFF_ROLES.includes(r)) && perms.some((p) => m.permissions.includes(p));
 
 export function matchRoute(pattern: string, path: string): Record<string, string> | null {

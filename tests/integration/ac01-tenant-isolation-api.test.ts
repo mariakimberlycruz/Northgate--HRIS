@@ -49,6 +49,12 @@ beforeAll(async () => {
     docType: "contract", title: "Contract", contentType: "application/pdf", filename: "c.pdf", content: Buffer.from("%PDF-1.4 b-tenant"),
   });
   for (const p of ["", "/employment", "/events", "/compensation", "/reveal", "/documents"]) targets[`/v1/employees/{id}${p}`] = bEmp;
+  // privacy objects that belong to tenant B (a request, a breach); a retention class is not an object of anyone's, so an unknown one stands in
+  const bPrivReq = await ctx.services.privacy.requests.create(B.tenantId, bOwnerP, { employeeId: bEmp, requestType: "access", channel: "email", details: "B company request" });
+  const bBreach = await ctx.services.privacy.breaches.create(B.tenantId, bOwnerP, { title: "B company breach", description: "Nothing real", breachKind: "availability" });
+  for (const p of ["", "/assign", "/verify-identity", "/notes", "/corrections", "/holds", "/export", "/erase", "/decision", "/withdraw"]) targets[`/v1/privacy/requests/{id}${p}`] = bPrivReq.id;
+  for (const p of ["", "/events", "/notify-npc", "/notify-subjects", "/file-report", "/close"]) targets[`/v1/privacy/breaches/{id}${p}`] = bBreach.id;
+  for (const p of ["", "/confirm"]) targets[`/v1/privacy/retention/{dataClass}${p}`] = "not_a_class";
   // rules that belong to tenant B
   const bRuleSet = await ctx.services.rules.createSet(B.tenantId, bOwnerP, { key: "policy.b_rule", ruleType: "other", name: "B rule" });
   const bRuleVersion = await ctx.services.rules.createVersion(B.tenantId, bOwnerP, bRuleSet.id, { effectiveFrom: "2025-01-01", body: { variables: [], expression: "1 + 1" } });

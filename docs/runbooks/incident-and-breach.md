@@ -25,6 +25,8 @@ Yes if personal data (employee names, government IDs, bank numbers, pay, documen
 
 The BRS sets the procedure to **notify within 72 hours** of knowledge of a notifiable breach (the Act's implementing rules require notice to the National Privacy Commission and to the affected people when sensitive personal information or information enabling identity fraud is likely involved and there is a real risk of serious harm). Because this product mostly **processes data for its customers** (the employers), the customer is the controller: the first duty is to **tell the customer promptly** so they can meet their own duty. Contract terms (DPA) decide the timeline: the draft should say "without undue delay and within 24 hours of confirmation" **[proposal, needs approval]**.
 
+**The Commission's deadline, from its own pages (checked 2026-11-13; sources and the points counsel must confirm are in [docs/privacy/breach-register.md](../privacy/breach-register.md)):** notify the Commission within **72 hours** of knowledge or reasonable belief that a breach occurred (no delay when 100 or more people are affected), the people affected within the same 72 hours, and file the full report within **5 days** (from notification per one page, from discovery per Advisory 2026-02; treat discovery as the clock). Record the breach in the product's **breach register** (Privacy > Breach register) the moment it is known: it starts the clock, keeps the timeline, and refuses to close a likely-notifiable breach before the Commission's notification is recorded. The register sends nothing.
+
 Drafts only: every notice to a customer, the NPC or affected people is a **draft that the owner or DPO approves**; nothing is sent automatically or by the builder. Draft content: what happened, what data and how many people, when, what was done, what the person should do, who to contact.
 
 ## After
@@ -33,4 +35,4 @@ Root cause; fix with a test; update this runbook; record in `decisions.md` if a 
 
 ## Contacts (to be filled by the owner)
 
-On-call: ____ DPO: ____ (not assigned) Security lead: ____ Legal: ____ NPC breach reporting channel: ____ (check the current official channel; not copied from memory).
+On-call: ____ DPO: ____ (not assigned) Security lead: ____ Legal: ____ NPC breach reporting channel: the Commission's Data Breach Notification and Management System (DBNMS, linked from privacy.gov.ph) and, for the full report, the mailbox named in NPC Advisory No. 2026-02 (11 May 2026), as read on the NPC's own site on 2026-11-13. **Confirm both when a real breach occurs; the channel may change.**

@@ -114,3 +114,12 @@ Platform administration of other companies (create, suspend: `POST/GET/PATCH /v1
 ## Conventions kept
 
 Hash routes with a route table, one `<main>` region, headings that take focus on navigation, `Field` for every input, `DataTable` for tables, polite status and alert regions, 44 px controls, focus always visible, no libraries added. Amounts are shown from the API's exact decimal strings and never converted to floating point. Secrets: government IDs, bank numbers and salary are never put in an address, browser storage, a log line or an error message; revealed values live only in component state and are cleared on navigation and after 60 seconds.
+
+## Privacy screens (Part 2, 2026-11-13)
+
+| Area | Screens and routes | Gate |
+|---|---|---|
+| Staff | `#/privacy` (requests: list, filters, new request), `#/privacy/requests/:id` (timeline, identity, retention holds, export, correction, decision, withdraw, erase), `#/privacy/retention` (schedule, set a period, counsel's confirmation, dry run, approve a purge, purge log), `#/privacy/consent` (find a person, current basis, history, record a statement), `#/privacy/breaches` (register with the 72-hour clock), `#/privacy/breaches/:id` (assessment, timeline, notified, close) | `privacy.read` to see; `privacy.manage` to act; `privacy.purge` to erase or approve a purge. Roles: owner, HR admin (no purge), auditor (read only), data protection officer |
+| Everyone with an employee record | `#/my-data` (download my data, ask about my data, my requests, my consent statements) | any signed-in employee |
+
+API added for them (all in `apps/api/src/controllers/privacy.controller.ts`, each refused by permission before anything else, and by object before the body): `/v1/privacy/people`, `/requests` (+ assign, verify-identity, notes, corrections, holds, export, erase, decision, withdraw), `/retention` (+ set, confirm), `/purge/dry-run`, `/purge/execute`, `/purge-runs`, `/consent` (+ purposes, history), `/breaches` (+ events, notify-npc, notify-subjects, file-report, close), and `/v1/me/privacy-requests`, `/v1/me/consent`, `/v1/me/data-export`.

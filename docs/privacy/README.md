@@ -7,8 +7,10 @@
 | [record-of-processing.md](record-of-processing.md) | What personal data the product holds, why, where, who can see it, how long | Draft, derived from the data dictionary and code |
 | [privacy-notice-draft.md](privacy-notice-draft.md) | A privacy notice an employer (the customer) can adapt for its employees | Template draft |
 | [privacy-impact-assessment-draft.md](privacy-impact-assessment-draft.md) | Impact assessment, with the cross-border transfer (Singapore) | Draft with open risks |
-| [data-subject-requests.md](data-subject-requests.md) | How a request to access, correct, or erase is handled, and what tooling does and does not exist | Draft procedure; **tooling mostly not built** |
-| [retention-schedule.md](retention-schedule.md) | Default retention periods (BRS 8.5) and what enforces them today | Draft; **no purge job built** |
+| [data-subject-requests.md](data-subject-requests.md) | How a request to access, correct, or erase is handled, and what the tooling does and does not do | Draft procedure; **tooling built 2026-11-13** (D142 onward) |
+| [retention-schedule.md](retention-schedule.md) | Default retention periods (BRS 8.5) and what enforces them | Draft; **retention and purge jobs built, with limits** (below) |
+| [consent-and-legal-basis.md](consent-and-legal-basis.md) | Consent and legal-basis records, per person and purpose | Draft; built, nothing yet acts on a withdrawal |
+| [breach-register.md](breach-register.md) | The breach register, the 72-hour clock, and the NPC deadline with its sources | Draft; built; **cites the NPC's own pages** |
 | Breach procedure | [../runbooks/incident-and-breach.md](../runbooks/incident-and-breach.md) | Draft |
 
 ## Roles, as this product sees them
@@ -30,11 +32,11 @@ The customer (the employer) decides why and how its employees' data is used: it 
 | ID | Item |
 |---|---|
 | P1 | Data processing agreement and customer terms (template); a DPO appointed and the NPC registration question answered (the Act's rules on DPO designation and registration of data processing systems need a current check by the DPO or counsel) |
-| P2 | Data subject request tooling: export of one person's data, correction history, erasure/blocking, and the "legal retention overrides erasure" check. **Not built.** Today these are manual operations by a platform administrator with database help |
-| P3 | Retention and purge jobs (BRS 8.5). **Not built.** Nothing deletes anything automatically |
-| P4 | Consent and legal-basis records. The product stores no consent records; most processing of employee data rests on the employment contract and legal obligations (tax, social contributions), which the customer documents, not the product |
-| P5 | Cross-border transfer paperwork for Singapore hosting (A4) |
-| P6 | Privacy notice acknowledged in the product (an in-app notice and acknowledgement record). Not built |
+| P2 | Data subject request tooling: request register with due dates and handler, export of one person's data, correction record, erasure with the "legal retention overrides erasure" check. **Built 2026-11-13** (staff "Privacy > Requests"; the person's own "My data"). **Not built:** a "block this person" flag (objection/blocking); erasure of the stored bytes of documents (the object-storage adapter has no delete, so documents are archived, not removed from storage); correction by the person in the product (they ask, HR corrects) |
+| P3 | Retention and purge jobs (BRS 8.5). **Built 2026-11-13** for delivered outbox messages, in-app notices, and employees separated beyond their period (anonymisation), with a dry run, a second person's approval, a purge log, and database guards. **Payroll, time and attendance, and the audit log are reported but never purged by this job** (immutable by design, and the audit chain archive is not built). Nothing runs on a schedule: a person starts every dry run and every purge |
+| P4 | Consent and legal-basis records. **Built 2026-11-13**, per person and purpose, with history. Nothing in the product acts on a withdrawal yet; most processing rests on the employment contract and legal obligations, which the customer documents |
+| P5 | Cross-border transfer paperwork for Singapore hosting (A4). **Not tooling; legal paperwork. Not done** (counsel/DPO) |
+| P6 | Privacy notice acknowledged in the product (an in-app notice and acknowledgement record). **Not built** (it was not in the Part 2 brief) |
 | P7 | A real privacy impact assessment signed off by the DPO |
 
-These must be decided and, where noted, built before any real personal data is loaded. Until then: fake data only (the standing rule).
+The breach register (BRS 7.5's "breach procedure") is a tool of its own, not one of P1 to P7: built 2026-11-13. These must be decided and, where noted, built before any real personal data is loaded. Until then: fake data only (the standing rule).

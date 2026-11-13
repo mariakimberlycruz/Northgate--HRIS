@@ -19,8 +19,8 @@ Collected data follows what payroll and statutory reporting need. Access is by r
 | Theft of a database or backup | Low / critical | Sensitive fields and objects encrypted with per-company keys wrapped by the master key | Cloud KMS adapters not built; backups encryption and storage in a real account not built (S11/O2) |
 | Account takeover | Medium / high | Argon2id, lockout, rate limits, TOTP for privileged roles, rotating refresh tokens, replay detection | No administrator call to disable or reset a user yet (S19); in-memory rate limits (S12) |
 | Leak through logs, audit, notifications, exports | Medium / high | Audit guard refuses sensitive keys; notifications carry ids only; source scan for decrypt sites; no real data in logs or fixtures | None known |
-| Over-retention | High / medium | Retention schedule drafted | **No purge job** (P3) |
-| Request from a person cannot be met | High / medium | Procedure drafted | **No DSR tooling** (P2) |
+| Over-retention | High / medium | Retention schedule drafted; **purge tool built 2026-11-13** (dry run, second person, log), report-only for payroll, time and the audit log | Periods are BRS defaults not confirmed by counsel; nothing scheduled; backups not touched; documents not purgeable |
+| Request from a person cannot be met | High / medium | Procedure drafted; **request tooling built 2026-11-13** (register, due dates, export, retention check, anonymising erasure) | No blocking flag; document files stay in storage after erasure; DPO to confirm the periods and grounds |
 | Breach not notified in time | Medium / high | Runbook with 72 hours and customer-first notice | No DPO, no contacts; no alerting built to detect a breach |
 | Payroll error harms employees | Medium / high | Immutable locked runs; recompute check; golden tests | Country Pack unverified: **no production use until a payroll specialist verifies** |
 | Data lost (no restore) | Low / high | Backup, restore and point-in-time drills passed locally | Not exercised in the cloud; object store restore not drilled |

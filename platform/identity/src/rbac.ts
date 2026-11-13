@@ -67,6 +67,9 @@ export const PERMISSIONS = [
   "directory.read",
   "announcement.manage",
   "integration.manage",
+  "privacy.read",
+  "privacy.manage",
+  "privacy.purge",
 ] as const;
 const KNOWN = new Set<string>(PERMISSIONS);
 // rules.verify belongs to the platform: the vendor's payroll specialist verifies statutory rules for every tenant
@@ -122,6 +125,9 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "directory.read", scope: "tenant" },
       { permission: "announcement.manage", scope: "tenant" },
       { permission: "integration.manage", scope: "tenant" },
+      { permission: "privacy.read", scope: "tenant" },
+      { permission: "privacy.manage", scope: "tenant" },
+      { permission: "privacy.purge", scope: "tenant" },
     ],
   },
   hr_admin: {
@@ -149,6 +155,9 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "report.manage", scope: "company" },
       { permission: "directory.read", scope: "tenant" },
       { permission: "announcement.manage", scope: "company" },
+      // HR handles requests and records consent; erasing and purging need the owner or the data protection officer
+      { permission: "privacy.read", scope: "tenant" },
+      { permission: "privacy.manage", scope: "tenant" },
     ],
   },
   payroll_officer: {
@@ -240,6 +249,19 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "attendance.read", scope: "company" },
       { permission: "report.read", scope: "company" },
       { permission: "directory.read", scope: "tenant" },
+      { permission: "privacy.read", scope: "tenant" },
+    ],
+  },
+  data_protection_officer: {
+    name: "Data Protection Officer",
+    privileged: true,
+    // no field rules: the officer never reads a government number, bank account or salary (an export for a request shows only that they are on file)
+    grants: [
+      { permission: "user.read", scope: "own" },
+      { permission: "directory.read", scope: "tenant" },
+      { permission: "privacy.read", scope: "tenant" },
+      { permission: "privacy.manage", scope: "tenant" },
+      { permission: "privacy.purge", scope: "tenant" },
     ],
   },
   integration_client: { name: "Integration Client", privileged: false, grants: [] },
@@ -261,7 +283,7 @@ export const MFA_REQUIRED_ROLES = new Set(
   Object.entries(DEFAULT_ROLE_DEFINITIONS).filter(([, d]) => d.privileged).map(([k]) => k),
 );
 /** Roles only an owner may grant, so HR Admin cannot escalate. */
-export const OWNER_ONLY_ROLES = new Set(["owner", "hr_admin", "payroll_officer", "payroll_approver", "payroll_specialist"]);
+export const OWNER_ONLY_ROLES = new Set(["owner", "hr_admin", "payroll_officer", "payroll_approver", "payroll_specialist", "data_protection_officer"]);
 
 export function principalFromDefaults(
   userId: string,

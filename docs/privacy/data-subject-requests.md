@@ -1,6 +1,6 @@
 # Handling a data subject request (draft procedure)
 
-DRAFT, 2026-11-12. The customer (employer) answers its employees; Northgate supports the customer. Timelines come from the customer's policy and the law; the DPO confirms them. **Most of the tooling does not exist yet (P2); this procedure says what can be done by hand and what cannot.**
+DRAFT, 2026-11-12, updated 2026-11-13. The customer (employer) answers its employees; Northgate supports the customer. Timelines come from the customer's policy and the law; the DPO confirms them. **The request tooling was built on 2026-11-13 (P2): staff "Privacy > Requests" and the person's own "My data". This procedure says what it does and what is still done by hand.**
 
 ## Intake
 
@@ -17,7 +17,26 @@ A request goes to the customer's DPO (or the vendor's, if the person asks the ve
 | **Portability** | CSV exports of reports | No standard person export. |
 | **Complaint** | n/a | Give the customer DPO and National Privacy Commission details. |
 
-## To build (P2), proposed
+## What was built (P2), 2026-11-13
+
+- **A request register** (`privacy_request`): who it is about, access / correction / erasure, how it arrived, received and **due date** (default 30 days after receipt, a placeholder: the customer's policy and the law decide, the DPO confirms), a **status** (received, in progress, completed, refused, withdrawn), a **handler**, identity verification (who, when), the decision and its reason. Overdue requests are flagged. A person can open a request for themselves in "My data"; staff can open one on someone's behalf.
+- **A timeline** per request that cannot be changed: opened, assigned, identity verified, notes, retention check, export produced, correction recorded, erasure executed, decided.
+- **Access:** the person's own export ("My data") is a readable file (text or JSON) with everything the product holds, including their government numbers, bank account and salary, read through the logged reader **as them** with a reason that names the export. An export a staff member produces for a request shows those three only as "on file" and says so; staff never read the values for it. Both are written to the audit log (sections and format, never values).
+- **Correction:** HR corrects the record on the profile as before (effective-dated, audited); the request records what was corrected (field names, not values) and the person's own export lists the change history by field name.
+- **Erasure:** the system first checks **legal retention** for the person (employee record: life of employment plus the period; locked payroll; time and attendance; the audit log). Anything blocking refuses the erasure and the officer records "refused" or "fulfilled in part" with the reason. When nothing blocks, identity is verified and the officer types the employee number, the person is **anonymised**: name, contact details, birth date, government numbers and their fingerprints, pay and bank values and allowances replaced or blanked, their login disabled and sessions ended, documents archived, notices deleted. It is logged as a purge (class, count, when, why, who) with no value in it. **The retention periods used are the company's policy, which is the BRS default until counsel confirms it** (see retention-schedule.md).
+- **Refused before anything else:** every call is checked by permission first (`privacy.read`, `privacy.manage`, `privacy.purge`); a refusal test covers every role that should not have access.
+
+### Still not built, and for the DPO or counsel
+
+1. **Blocking / objection** (hide a person from normal views without deleting): no flag exists. Manual.
+2. **Stored document bytes are not removed.** Erasure archives the document records; the encrypted files stay in object storage because the storage adapter has no delete. Until that is added, an erased person's uploaded documents persist in storage (encrypted, unreachable through the product).
+3. **Backups** hold erased data until they age out (35 days / 90 days / 12 months per the BRS).
+4. **Free text:** a request's description and notes, and a breach's text, are typed by staff. The screens tell them not to type values, but the system cannot check.
+5. **The audit log keeps the person's id** (never values) for its own retention period; whether that is enough once the record is anonymised is for the DPO.
+6. **Whether the 30-day default, the grounds for refusing, and the anonymisation (rather than deletion) of an employee row satisfy the Act and the customer's obligations.**
+7. **Portability:** the export is readable text or JSON; a standard portable format is not defined.
+
+## Proposed before it was built (kept for the record)
 
 1. An administrator-only "subject export" that gathers one person's data from every table in the record of processing into an encrypted file, logging the read with the request id as the reason.
 2. A "block" flag that hides a person from normal views and exports without deleting.
