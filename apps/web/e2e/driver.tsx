@@ -1,4 +1,4 @@
-import { apiBase, jsdomWindow } from "./dom-install";
+import { apiBase, jsdomWindow, net } from "./dom-install";
 import axe from "axe-core";
 import { createRoot, type Root } from "react-dom/client";
 import { expect } from "vitest";
@@ -75,14 +75,27 @@ async function build(refreshToken: string | null, route: string): Promise<Page> 
   window.location.hash = route;
   document.title = "";
 
+  /** Waits until the app has no request outstanding for several polls in a row (a screen that has just loaded asks again as soon as its first answer arrives). Bounded, so a screen that polls does not hang the test. */
+  const idle = async (ms = 10000) => {
+    const end = Date.now() + ms;
+    let quiet = 0;
+    while (quiet < 3 && Date.now() < end) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      quiet = net.inflight === 0 ? quiet + 1 : 0;
+    }
+  };
   const settle = async () => {
     for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 15)); });
+    await idle();
   };
   const waitFor: Page["waitFor"] = async (fn, what, ms = 15000) => {
     const end = Date.now() + ms;
     for (;;) {
       const v = fn();
-      if (v) return v as never;
+      if (v) {
+        await idle(Math.max(1000, end - Date.now()));
+        return (fn() || v) as never; // what was waited for, as the page now stands (it may have been redrawn once its data arrived)
+      }
       if (Date.now() > end) throw new Error(`Timed out waiting for ${what}. The page says: ${norm(host.textContent).slice(0, 400)}`);
       await act(async () => { await new Promise((r) => setTimeout(r, 25)); });
     }

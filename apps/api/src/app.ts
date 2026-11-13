@@ -3,7 +3,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
 import type { Services } from "./compose.js";
 import { AuthController } from "./controllers/auth.controller.js";
-import { PlatformTenantsController } from "./controllers/platform.controller.js";
+import { PlatformCompaniesController, PlatformTenantsController } from "./controllers/platform.controller.js";
 import { RolesController } from "./controllers/roles.controller.js";
 import { SessionsController } from "./controllers/sessions.controller.js";
 import { AuditController } from "./controllers/audit.controller.js";
@@ -40,6 +40,7 @@ export class AppModule {
         TenantController,
         AuditController,
         PlatformTenantsController,
+        PlatformCompaniesController,
         WorkflowController,
         NotificationsController,
         EmployeesController,

@@ -162,12 +162,9 @@ export function RuleSetPage({ me, id }: { me: Me; id: string }) {
 // The platform's Country Pack screen
 // ---------------------------------------------------------------------------------------------------------------------
 
-interface TenantRow {
+interface CompanyRow {
   id: string;
   name: string;
-  slug: string;
-  kind: string;
-  status: string;
 }
 
 interface PackRules {
@@ -176,7 +173,7 @@ interface PackRules {
 }
 
 export function PlatformPackPage() {
-  const tenants = useLoad(() => request<{ tenants: TenantRow[] }>("GET", "/v1/platform/tenants"), []);
+  const tenants = useLoad(() => request<{ companies: CompanyRow[] }>("GET", "/v1/platform/companies"), []);
   const [company, setCompany] = useState("");
   const [manifest, setManifest] = useState("");
   const [pack, setPack] = useState({ key: "", version: "" });
@@ -200,7 +197,7 @@ export function PlatformPackPage() {
   }
   const key = pack.key || parsed(manifest).packKey || "";
   const version = pack.version || parsed(manifest).packVersion || "";
-  const companies = (tenants.data?.tenants ?? []).filter((t) => t.kind === "customer");
+  const companies = tenants.data?.companies ?? [];
   const isId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(company.trim());
   const rules = useLoad(() => (isId ? request<PackRules>("GET", `/v1/platform/tenants/${company.trim()}/rules`) : Promise.resolve(null)), [company, isId]);
   const versionOptions = (rules.data?.sets ?? []).flatMap((s) =>
@@ -213,9 +210,9 @@ export function PlatformPackPage() {
       <p className="muted">For the vendor's platform staff. A pack is installed for one company from the documents it was built from, by one administrator, and published by a different one. A payroll specialist then verifies the rules one version at a time. Nothing here types or changes a rate, bracket or ceiling.</p>
       {tenants.loading ? <Loading what="companies" /> : null}
       {tenants.error ? (
-        <TextField label="Company" value={company} onChange={setCompany} hint="Your role cannot list companies. Paste the company's id (ask a platform administrator); its rule versions are then listed below." autoComplete="off" />
+        <TextField label="Company" value={company} onChange={setCompany} hint="The company list could not be loaded. Paste the company's id; its rule versions are then listed below." autoComplete="off" />
       ) : (
-        <SelectField label="Company" value={company} onChange={setCompany} options={companies.map((t) => ({ value: t.id, label: `${t.name} (${t.slug})` }))} empty="Choose a company" />
+        <SelectField label="Company" value={company} onChange={setCompany} options={companies.map((t) => ({ value: t.id, label: t.name }))} empty="Choose a company" />
       )}
 
       <Card title="Install and publish a pack">

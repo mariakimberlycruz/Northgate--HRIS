@@ -25,6 +25,13 @@ Object.defineProperty(globalThis, "navigator", { value: w.navigator, configurabl
 // the app talks to its own origin; here "its own origin" is the API the test started
 const nodeFetch = globalThis.fetch.bind(globalThis);
 export const apiBase = { url: "" };
-globalThis.fetch = ((input: unknown, init?: RequestInit) => nodeFetch(typeof input === "string" && input.startsWith("/") ? `${apiBase.url}${input}` : (input as string), init)) as typeof fetch;
+/** Requests the app has sent and not yet had answered: the tests wait for this to be zero instead of guessing how long a screen takes to load. */
+export const net = { inflight: 0 };
+globalThis.fetch = ((input: unknown, init?: RequestInit) => {
+  net.inflight++;
+  return nodeFetch(typeof input === "string" && input.startsWith("/") ? `${apiBase.url}${input}` : (input as string), init).finally(() => {
+    net.inflight--;
+  });
+}) as typeof fetch;
 
 export const jsdomWindow = w;

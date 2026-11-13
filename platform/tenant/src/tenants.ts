@@ -106,6 +106,18 @@ export class TenantService {
     return rows.map(toView);
   }
 
+  /**
+   * The read-only company list for the platform's statutory verification role: the id and name of each customer company, nothing else.
+   * Every read is logged in the platform's own audit log (who, and how many; never the names).
+   */
+  async listCompanies(actor: { userId: string; tenantId: string }): Promise<Array<{ id: string; name: string }>> {
+    return this.db.withPlatform(async (tx) => {
+      const rows = await tx.query(`SELECT id, name FROM tenant WHERE kind = 'customer' AND deleted_at IS NULL ORDER BY name, id`);
+      await recordAudit(tx, { tenantId: actor.tenantId, action: "platform.company_list_read", entity: "tenant", entityId: actor.tenantId, actorUserId: actor.userId, after: { companies: rows.length }, occurredAt: this.clock ? this.clock.now() : new Date() });
+      return rows.map((r) => ({ id: r["id"] as string, name: r["name"] as string }));
+    });
+  }
+
   async get(tenantId: string): Promise<TenantView> {
     const rows = await this.db.withPlatform((tx) => tx.query(`SELECT ${COLUMNS} FROM tenant WHERE id = $1 AND deleted_at IS NULL`, [tenantId]));
     if (!rows[0]) throw notFound("Tenant");

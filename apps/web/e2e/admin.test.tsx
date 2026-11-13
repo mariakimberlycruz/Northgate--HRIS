@@ -295,8 +295,10 @@ describe("rules and the Country Pack", () => {
     // the payroll specialist verifies one rule version, naming it
     const versionId = (await ctx.admin.query(`SELECT v.id FROM rule_version v JOIN rule_set s ON s.id = v.rule_set_id WHERE s.tenant_id = $1 AND s.origin = 'platform_pack' ORDER BY s.key LIMIT 1`, [W.T.tenantId])).rows[0].id;
     const ps = await open(plat, { email: P.specialist.email, password: PASSWORD }, "#/admin/country-pack");
-    await ps.waitFor(() => ps.text().includes("Your role cannot list companies"), "the specialist's company field");
-    await ps.type(ps.field("Company"), W.T.tenantId);
+    // the specialist's role may list companies (id and name only), so the company is picked, not pasted
+    await ps.waitFor(() => ps.host.querySelectorAll("select option").length > 1, "the company list");
+    expect(ps.text()).not.toContain("Your role cannot list companies");
+    await ps.choose(ps.field("Company"), W.T.tenantId);
     // M7: once the company is named, its rule versions are a pick-list (no pasted version id)
     await ps.waitFor(() => ps.host.querySelectorAll("select option").length > 1, "the rule version list");
     expect(ps.text()).not.toContain("Rule version id");

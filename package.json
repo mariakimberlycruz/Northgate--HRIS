@@ -10,7 +10,8 @@
     "build": "pnpm -r --workspace-concurrency=1 run build",
     "typecheck": "pnpm -r run typecheck",
     "lint": "eslint .",
-    "test": "vitest run",
+    "test": "node scripts/test.mjs",
+    "test:vitest": "vitest run",
     "check": "pnpm lint && pnpm typecheck && pnpm test"
   },
   "devDependencies": {

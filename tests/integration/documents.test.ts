@@ -174,7 +174,9 @@ describe("download links", () => {
   it("expires after five minutes, and a tampered link is refused", async () => {
     const id = await doc();
     const res = await link("hr_admin", id);
-    const tampered = res.body.url.replace(/.$/, (c: string) => (c === "A" ? "B" : "A"));
+    // change a character well inside the signature (the last character of a base64url signature carries unused bits, so changing only it can leave the same bytes and a valid link)
+    const at = res.body.url.length - 10;
+    const tampered = res.body.url.slice(0, at) + (res.body.url[at] === "A" ? "B" : "A") + res.body.url.slice(at + 1);
     expect((await fetch(ctx.baseUrl + tampered)).status).toBe(401);
     expect((await fetch(ctx.baseUrl + "/v1/documents/download?token=garbage")).status).toBe(401);
     expect((await fetch(ctx.baseUrl + "/v1/documents/download")).status).toBe(400);

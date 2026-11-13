@@ -390,3 +390,8 @@
 
 ## Block 13b follow-up: M7 added (2026-11-13)
 - Owner approved M7. `GET /v1/platform/tenants/:id/rules` (platform staff and the payroll specialist, read only) and the Country Pack screen's rule-version pick-list (D139). Tests first: 4 new server-side tests (`platform-rules-list.test.ts`: allowed roles, refusals, 404s, writes nothing) and the end-to-end specialist test now picks the version. Not changed: the specialist still pastes the company id.
+
+## Flaky tests and the specialist's company list (2026-11-14)
+- Reproduced (3 runs at 6 workers: failures 1, 7 and 2 in web end-to-end and one EBUSY file; 3 runs at 1 worker: all 98 files passed). Cause and fix in D140. Final check, 5 consecutive `pnpm test` runs: all exit 0 (1,101 server-side and 48 web end-to-end tests each; run 3 needed one EBUSY file load repeated, and its repeat also ran the whole set by mistake, now fixed).
+- Company list for the statutory verification role (D141), tests first (4 in `platform-company-list.test.ts`), Country Pack screen updated.
+- MISTAKES: (1) two tests of mine were wrong (tampered link, word search in company names) and caused 4 of the failures seen during the five runs; (2) the first retry runner skipped the retry whenever another test had also failed, and the second passed absolute paths with spaces to the shell, which re-ran every test; (3) my first five-run attempt (driver fix only) still showed EBUSY file failures, which is what led to the runner.
