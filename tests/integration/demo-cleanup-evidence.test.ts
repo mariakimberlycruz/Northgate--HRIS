@@ -127,6 +127,42 @@ describe("the three D167 refusals leave the audit log and the locked payroll exa
     await expect(q(`DELETE FROM audit_log`)).rejects.toThrow();
     expect(await fingerprint()).toEqual(before);
   });
+
+  describe("a stray statement that touches the DATA of a company that is not on the list (its company row is left alone)", () => {
+    // the cleanup's own statements each name only the two demo ids; these are what a bug, or a hook, could add inside the same transaction
+    const realRows = async () => ({
+      audit: (await q(`SELECT count(*)::int AS n FROM audit_log WHERE tenant_id = $1`, [realCompany]))[0].n as number,
+      users: (await q(`SELECT count(*)::int AS n FROM app_user WHERE tenant_id = $1`, [realCompany]))[0].n as number,
+    });
+    const stray = (sql: string) => () => cleanupDemo({ adminUrl: ADMIN_URL, storage: store, afterDelete: async (c) => { await c.query(sql, [realCompany]); } });
+
+    it("deleting its audit entries is refused, and nothing is deleted", async () => {
+      const before = await realRows();
+      expect(before.audit, "there is real data to damage").toBeGreaterThan(0);
+      await refusedAndUntouched(stray(`DELETE FROM audit_log WHERE tenant_id = $1`), /changed rows of companies that are not on the list.*audit_log/);
+      expect(await realRows()).toEqual(before);
+    });
+
+    it("changing one of its audit entries (an update, not a delete) is refused too", async () => {
+      await refusedAndUntouched(stray(`UPDATE audit_log SET reason = 'tampered' WHERE tenant_id = $1`), /changed rows of companies that are not on the list.*audit_log/);
+      expect((await q(`SELECT count(*)::int AS n FROM audit_log WHERE tenant_id = $1 AND reason = 'tampered'`, [realCompany]))[0].n).toBe(0);
+    });
+
+    it("deleting its users is refused", async () => {
+      const before = await realRows();
+      expect(before.users).toBeGreaterThan(0);
+      await refusedAndUntouched(stray(`DELETE FROM app_user WHERE tenant_id = $1`), /changed rows of companies that are not on the list.*app_user/);
+      expect(await realRows()).toEqual(before);
+    });
+
+    it("and the demo's own data going, as it should, is not mistaken for damage: the real cleanup still works afterwards", async () => {
+      // (this is the last test that needs the demo; the real cleanup removes it, and the other company's rows are exactly as before)
+      const other = await q(`SELECT md5(string_agg(x::text, '|' ORDER BY x.id)) AS sum FROM audit_log x WHERE tenant_id = $1`, [realCompany]);
+      const r = await cleanupDemo({ adminUrl: ADMIN_URL, storage: store });
+      expect(r.companies).toBe(2);
+      expect((await q(`SELECT md5(string_agg(x::text, '|' ORDER BY x.id)) AS sum FROM audit_log x WHERE tenant_id = $1`, [realCompany]))).toEqual(other);
+    });
+  });
 });
 
 describe("the command line can name a company, so a refusal can be tried against the live stack", () => {

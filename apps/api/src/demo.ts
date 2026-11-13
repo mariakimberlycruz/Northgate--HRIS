@@ -304,6 +304,20 @@ export function assertLocalDatabase(connectionString: string): void {
   if (!loopback && !oneWord) throw new DemoCleanupRefused(`the database host "${host || "(none)"}" is not on this machine (only localhost, a loopback address or a one-word compose host name is accepted)`);
 }
 
+/**
+ * A fingerprint of the data of every company that is NOT on the list: for every table with a company id, the row count and an md5 over the whole of
+ * every row. Taken inside the cleanup's transaction (which reads one snapshot, so another process writing meanwhile cannot change it) before the
+ * deletes and after them: any difference means a statement touched a company it should not have, whether it deleted or changed rows.
+ */
+async function otherCompaniesFingerprint(client: pg.ClientBase, tables: string[], ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const t of tables) {
+    const r = await client.query(`SELECT count(*)::int AS n, md5(coalesce(string_agg(x::text, '|' ORDER BY x::text), '')) AS sum FROM "${t}" x WHERE tenant_id <> ALL($1::uuid[])`, [ids]);
+    out.set(t, `${r.rows[0].n}:${r.rows[0].sum}`);
+  }
+  return out;
+}
+
 const EXPECTED: Record<string, string> = { [DEMO_SLUG]: "customer", [DEMO_PLATFORM_SLUG]: "platform" };
 
 interface TenantRow {
@@ -333,7 +347,8 @@ function assertDemoOnly(rows: TenantRow[], wanted: string[] | undefined): void {
  *   - every company it would remove is one of exactly two, by company code AND kind, AND was created marked as demo (the mark cannot be added later);
  *   - any company id it is asked to remove (`companyIds`) is one of those two;
  *   - the same checks hold again inside the transaction, with the guards already switched off and the companies locked, and after the deletes
- *     (no company other than the demo's has gone).
+ *     (no company other than the demo's has gone, and not one row of any other company, in any table, has been deleted or changed: a fingerprint of
+ *     all of their data, taken in one snapshot, is the same before and after).
  * A failed check throws DemoCleanupRefused, rolls the whole transaction back (the guard bypass is local to it and ends with it) and changes nothing,
  * stored files included: they are removed only after the commit.
  * `afterBypass` and `afterDelete` are test seams: they run inside the transaction so a test can make a check fail at that point.
@@ -361,7 +376,8 @@ export async function cleanupDemo(o: {
         WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id' AND t.table_type = 'BASE TABLE' ORDER BY 1`,
     );
     let rows = 0;
-    await client.query("BEGIN");
+    // one snapshot for the whole transaction: what other processes commit meanwhile is not seen, so the before-and-after comparison below is exact
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
     try {
       await client.query("SET LOCAL session_replication_role = replica");
       if (o.afterBypass) await o.afterBypass(client);
@@ -370,6 +386,8 @@ export async function cleanupDemo(o: {
       if (locked.rows.length !== ids.length) throw new DemoCleanupRefused("a company to be removed no longer exists as listed");
       assertDemoOnly(locked.rows, ids);
       const before = Number((await client.query(`SELECT count(*)::int AS n FROM tenant`)).rows[0].n);
+      const tableNames = tables.rows.map((t) => t.table_name);
+      const othersBefore = await otherCompaniesFingerprint(client, tableNames, ids);
       for (const { table_name } of tables.rows) {
         const r = await client.query(`DELETE FROM "${table_name}" WHERE tenant_id = ANY($1::uuid[])`, [ids]);
         rows += r.rowCount ?? 0;
@@ -377,6 +395,11 @@ export async function cleanupDemo(o: {
       if (o.afterDelete) await o.afterDelete(client);
       const after = Number((await client.query(`SELECT count(*)::int AS n FROM tenant`)).rows[0].n);
       if (before - after !== ids.length) throw new DemoCleanupRefused(`the deletes would have removed ${before - after} companies instead of ${ids.length}`);
+      const othersAfter = await otherCompaniesFingerprint(client, tableNames, ids);
+      const touched = tableNames.filter((t) => othersBefore.get(t) !== othersAfter.get(t));
+      if (touched.length > 0) {
+        throw new DemoCleanupRefused(`the statements changed rows of companies that are not on the list, in ${touched.join(", ")}`);
+      }
       await client.query("COMMIT");
     } catch (e) {
       await client.query("ROLLBACK");
