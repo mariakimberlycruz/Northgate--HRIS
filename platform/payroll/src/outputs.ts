@@ -182,6 +182,10 @@ export class PayrollOutputsService {
   }
 
   private async readBytes(tx: Tx, tenantId: string, row: Row): Promise<Buffer> {
+    // a payslip file removed after an erasure answers "removed", not a storage error
+    if (row["kind"] === "payslip" && (await tx.query(`SELECT 1 FROM stored_file_removal WHERE file_kind = 'payslip' AND source_id = $1 AND status = 'removed'`, [row["id"]])).length > 0) {
+      throw fail(410, "file_removed", "This payslip file was removed after an erasure.");
+    }
     const sealed = await this.storage().get(row["storage_key"]);
     const bytes = Buffer.from(await this.d.cipher.decrypt(tenantId, sealed, `payroll_output.${row["id"]}`, tx));
     if (sha(bytes) !== row["sha256"]) throw fail(500, "output_corrupt", "A stored output no longer matches its hash.");

@@ -3,7 +3,7 @@ import type { Principal } from "@northgate/platform-identity";
 import { notFound, parse } from "@northgate/validation";
 import { z } from "zod";
 import { anonymiseEmployee, day, fail, holdPeriods, iso, loadPolicies, need, nameRun, periodOf, todayOf, type PolicyView, type PrivacyDeps, type Row } from "./common.js";
-import type { FileRemovalService } from "./files.js";
+import { queueExportRemovals, type FileRemovalService } from "./files.js";
 import { ErasureLedger, LEDGER_CLASSES, type LedgerClass } from "./ledger.js";
 import { addPeriod, CLASS_INFO, DATA_CLASSES, periodText, type DataClass, type Period } from "./holds.js";
 
@@ -100,6 +100,16 @@ async function eligible(tx: Tx, cls: DataClass, cutoff: string | null, today: st
       );
       return { ids: rows.map((r) => r["id"]) };
     }
+    case "report_exports":
+      return {
+        ids: (
+          await tx.query(
+            `SELECT x.id FROM report_export x WHERE x.generated_at < $1::timestamptz
+               AND NOT EXISTS (SELECT 1 FROM stored_file_removal r WHERE r.file_kind = 'report_export' AND r.source_id = x.id) ORDER BY x.generated_at, x.id`,
+            [at],
+          )
+        ).map((r) => r["id"]),
+      };
     case "time_attendance":
       return { ids: (await tx.query(`SELECT id FROM attendance_day WHERE work_date < $1::date ORDER BY work_date, id`, [cutoff])).map((r) => r["id"]) };
     case "payroll":
@@ -262,6 +272,9 @@ export class RetentionService {
       else if (cls === "notifications") {
         deleted = (await tx.query(`DELETE FROM notification_delivery WHERE id = ANY($1::uuid[]) RETURNING id`, [found.extra ?? []])).length;
         deleted += (await tx.query(`DELETE FROM notification WHERE id = ANY($1::uuid[]) RETURNING id`, [found.ids])).length;
+      } else if (cls === "report_exports") {
+        // the files go after the commit; the records stay, marked as removed
+        deleted = await queueExportRemovals(tx, runId, found.ids, now);
       } else if (cls === "employee_anonymisation") {
         for (const id of found.ids) {
           await anonymiseEmployee(tx, id, now, runId);
@@ -276,7 +289,7 @@ export class RetentionService {
     });
     await this.d.ledger.flush(tenantId).catch(() => undefined);
     // the stored files of anyone just anonymised go after the commit; a failure stays pending and is retried
-    if (result.cls === "employee_anonymisation") await this.d.files.process(tenantId, { runId: result.runId, actorUserId: principal.userId });
+    if (result.cls === "employee_anonymisation" || result.cls === "report_exports") await this.d.files.process(tenantId, { runId: result.runId, actorUserId: principal.userId });
     return { runs: result.runs };
   }
 

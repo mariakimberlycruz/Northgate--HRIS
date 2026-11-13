@@ -243,6 +243,9 @@ export class ReportingService {
       // someone else's export looks the same as none
       if (!row || row["owner_user_id"] !== principal.userId) throw notFound("Export");
       this.need(principal, tenantId, "report.read");
+      if ((await tx.query(`SELECT 1 FROM stored_file_removal WHERE file_kind = 'report_export' AND source_id = $1 AND status = 'removed'`, [id])).length > 0) {
+        throw fail(410, "file_removed", "This export file was removed (an erasure or the retention schedule).");
+      }
       const bytes = Buffer.from(await this.d.cipher.decrypt(tenantId, await this.storage().get(row["storage_key"]), `report_export.${id}`, tx));
       if (sha(bytes) !== row["sha256"]) throw fail(500, "export_corrupt", "A stored export no longer matches its hash.");
       await tx.query(

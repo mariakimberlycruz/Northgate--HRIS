@@ -33,7 +33,7 @@ describe("the schedule as data", () => {
     const r = await W.as("dpo", "GET", "/v1/privacy/retention");
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const by = Object.fromEntries(r.body.classes.map((c: any) => [c.dataClass, c]));
-    expect(Object.keys(by).sort()).toEqual(["audit_log", "employee_anonymisation", "notifications", "outbox", "payroll", "time_attendance"]);
+    expect(Object.keys(by).sort()).toEqual(["audit_log", "employee_anonymisation", "notifications", "outbox", "payroll", "report_exports", "time_attendance"]);
     expect(by.outbox).toMatchObject({ periodValue: 90, periodUnit: "days", isDefault: true, protected: false, counselConfirmed: null });
     expect(by.employee_anonymisation).toMatchObject({ periodValue: 5, periodUnit: "years", protected: false });
     expect(by.notifications).toMatchObject({ periodValue: null, periodUnit: null }); // not set: nothing is purged
@@ -88,7 +88,7 @@ describe("a dry run", () => {
   it("covers every class when none is named, and reports the protected ones as eligible-but-never-purged with the reason", async () => {
     const r = await W.as("dpo", "POST", "/v1/privacy/purge/dry-run", {});
     expect(r.status).toBe(200);
-    expect(r.body.runs.map((x: any) => x.dataClass).sort()).toEqual(["audit_log", "employee_anonymisation", "notifications", "outbox", "payroll", "time_attendance"]);
+    expect(r.body.runs.map((x: any) => x.dataClass).sort()).toEqual(["audit_log", "employee_anonymisation", "notifications", "outbox", "payroll", "report_exports", "time_attendance"]);
     for (const c of ["audit_log", "payroll", "time_attendance"]) {
       const x = r.body.runs.find((y: any) => y.dataClass === c);
       expect(x).toMatchObject({ protected: true, purgedCount: 0 });

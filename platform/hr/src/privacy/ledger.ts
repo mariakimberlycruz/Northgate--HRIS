@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { isUuid, newId, recordAudit, type Tx } from "@northgate/platform-db";
 import { anonymiseEmployee, nameRun, type PrivacyDeps } from "./common.js";
-import type { FileRemovalService, ObjectStore } from "./files.js";
+import { queueExportRemovals, type FileRemovalService, type ObjectStore } from "./files.js";
 import type { DataClass } from "./holds.js";
 
 // THE ERASURE LEDGER (decision D159). A record of every completed erasure and purge that lives OUTSIDE the main tables, in object storage,
@@ -14,7 +14,7 @@ import type { DataClass } from "./holds.js";
 //  - each entry names the one before it (prev) and carries a hash of itself, so an altered or missing entry shows;
 //  - after a restore, `replay` applies every entry that the restored database does not yet reflect, through the same guarded purge path.
 
-export const LEDGER_CLASSES = ["employee_anonymisation", "outbox", "notifications"] as const satisfies readonly DataClass[];
+export const LEDGER_CLASSES = ["employee_anonymisation", "outbox", "notifications", "report_exports"] as const satisfies readonly DataClass[];
 export type LedgerClass = (typeof LEDGER_CLASSES)[number];
 const KINDS = ["anonymise", "purge"] as const;
 const FIELDS = ["v", "id", "tenantId", "kind", "dataClass", "ids", "extraIds", "requestId", "purgeRunId", "at", "prev", "sha256"] as const;
@@ -211,6 +211,7 @@ export class ErasureLedger {
         );
         await nameRun(tx, runId);
         if (entry.dataClass === "employee_anonymisation") for (const id of state.todo) await anonymiseEmployee(tx, id, now, runId);
+        else if (entry.dataClass === "report_exports") await queueExportRemovals(tx, runId, state.todo, now);
         else if (entry.dataClass === "outbox") await tx.query(`DELETE FROM outbox WHERE id = ANY($1::uuid[])`, [state.todo]);
         else if (entry.dataClass === "notifications") {
           await tx.query(`DELETE FROM notification_delivery WHERE id = ANY($1::uuid[])`, [state.todoExtra]);
@@ -220,7 +221,7 @@ export class ErasureLedger {
       });
       result.runs.push(runId);
       // the stored files of anyone just erased again: the removal is queued with the anonymisation and worked off now
-      if (entry.dataClass === "employee_anonymisation") await this.d.files.process(tenantId, { runId });
+      if (entry.dataClass === "employee_anonymisation" || entry.dataClass === "report_exports") await this.d.files.process(tenantId, { runId });
     }
     return result;
   }
@@ -251,6 +252,15 @@ export class ErasureLedger {
     }
     if (e.dataClass === "outbox") {
       const todo = (await tx.query(`SELECT id FROM outbox WHERE id = ANY($1::uuid[])`, [e.ids])).map((r) => r["id"] as string);
+      return { todo, todoExtra: [], already: e.ids.length - todo.length, missing: 0 };
+    }
+    if (e.dataClass === "report_exports") {
+      const todo = (
+        await tx.query(
+          `SELECT x.id FROM report_export x WHERE x.id = ANY($1::uuid[]) AND NOT EXISTS (SELECT 1 FROM stored_file_removal r WHERE r.file_kind = 'report_export' AND r.source_id = x.id AND r.status = 'removed')`,
+          [e.ids],
+        )
+      ).map((r) => r["id"] as string);
       return { todo, todoExtra: [], already: e.ids.length - todo.length, missing: 0 };
     }
     const todo = (await tx.query(`SELECT id FROM notification WHERE id = ANY($1::uuid[])`, [e.ids])).map((r) => r["id"] as string);

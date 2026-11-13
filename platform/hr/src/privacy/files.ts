@@ -3,7 +3,7 @@ import type { Principal } from "@northgate/platform-identity";
 import { need, type PrivacyDeps } from "./common.js";
 
 // Removal of the stored (encrypted) files of an erased person. The document_version rows are immutable by design, so the removal is
-// recorded beside them (document_file_removal): queued in the same transaction as the erasure or purge, worked off after it commits,
+// recorded beside them (stored_file_removal): queued in the same transaction as the erasure or purge, worked off after it commits,
 // retried by the worker until storage accepts it. The log holds counts only.
 
 export interface FileCounts {
@@ -28,16 +28,48 @@ export interface FileDeps extends PrivacyDeps {
   storage: StoredFiles | null;
 }
 
-/** Queues the removal of every stored version of a person's documents. Part of the erasure transaction. */
-export async function queueFileRemovals(tx: Tx, runId: string, employeeId: string, now: Date): Promise<number> {
-  const rows = await tx.query(
-    `INSERT INTO document_file_removal (id, tenant_id, employee_id, document_id, document_version_id, storage_key, purge_run_id, requested_at)
-     SELECT gen_random_uuid(), d.tenant_id, d.employee_id, d.id, v.id, v.storage_key, $2, $3
+/**
+ * Queues the removal of every stored file of a person: each version of their documents, their payslip files, and the report exports run from
+ * their account. Part of the erasure transaction. Other payroll outputs (register, bank file, journal, remittance, BIR data) are not
+ * per-person files and are payroll records under the payroll hold: they are never queued.
+ */
+export async function queueFileRemovals(tx: Tx, runId: string, employeeId: string, userId: string | null, now: Date): Promise<number> {
+  const docs = await tx.query(
+    `INSERT INTO stored_file_removal (id, tenant_id, employee_id, file_kind, source_id, document_id, document_version_id, storage_key, purge_run_id, requested_at)
+     SELECT gen_random_uuid(), d.tenant_id, d.employee_id, 'document', v.id, d.id, v.id, v.storage_key, $2, $3
        FROM document d JOIN document_version v ON v.document_id = d.id AND v.tenant_id = d.tenant_id
       WHERE d.employee_id = $1
-     ON CONFLICT (tenant_id, document_version_id) DO NOTHING
+     ON CONFLICT (tenant_id, file_kind, source_id) DO NOTHING
      RETURNING id`,
     [employeeId, runId, now],
+  );
+  const slips = await tx.query(
+    `INSERT INTO stored_file_removal (id, tenant_id, employee_id, file_kind, source_id, storage_key, purge_run_id, requested_at)
+     SELECT gen_random_uuid(), o.tenant_id, o.employee_id, 'payslip', o.id, o.storage_key, $2, $3 FROM payroll_output o WHERE o.employee_id = $1 AND o.kind = 'payslip'
+     ON CONFLICT (tenant_id, file_kind, source_id) DO NOTHING
+     RETURNING id`,
+    [employeeId, runId, now],
+  );
+  const exports = userId
+    ? await tx.query(
+        `INSERT INTO stored_file_removal (id, tenant_id, employee_id, file_kind, source_id, storage_key, purge_run_id, requested_at)
+         SELECT gen_random_uuid(), x.tenant_id, $1, 'report_export', x.id, x.storage_key, $3, $4 FROM report_export x WHERE x.owner_user_id = $2
+         ON CONFLICT (tenant_id, file_kind, source_id) DO NOTHING
+         RETURNING id`,
+        [employeeId, userId, runId, now],
+      )
+    : [];
+  return docs.length + slips.length + exports.length;
+}
+
+/** Queues the removal of the stored files of report exports (a retention purge, or a replay of one). */
+export async function queueExportRemovals(tx: Tx, runId: string, exportIds: string[], now: Date): Promise<number> {
+  const rows = await tx.query(
+    `INSERT INTO stored_file_removal (id, tenant_id, employee_id, file_kind, source_id, storage_key, purge_run_id, requested_at)
+     SELECT gen_random_uuid(), x.tenant_id, NULL, 'report_export', x.id, x.storage_key, $2, $3 FROM report_export x WHERE x.id = ANY($1::uuid[])
+     ON CONFLICT (tenant_id, file_kind, source_id) DO NOTHING
+     RETURNING id`,
+    [exportIds, runId, now],
   );
   return rows.length;
 }
@@ -56,11 +88,11 @@ export class FileRemovalService {
     const storage = this.d.storage;
     const scope = o.runId ? "AND purge_run_id = $1" : "";
     const args = o.runId ? [o.runId] : [];
-    const pendingNow = async (tx: Tx): Promise<number> => Number((await tx.query(`SELECT count(*)::int AS n FROM document_file_removal WHERE status = 'pending' ${scope}`, args))[0]!["n"]);
+    const pendingNow = async (tx: Tx): Promise<number> => Number((await tx.query(`SELECT count(*)::int AS n FROM stored_file_removal WHERE status = 'pending' ${scope}`, args))[0]!["n"]);
     if (!storage) return { removed: 0, failed: 0, pending: await this.d.db.withTenant(tenantId, pendingNow) };
 
     const todo = await this.d.db.withTenant(tenantId, (tx) =>
-      tx.query(`SELECT id, document_id, storage_key FROM document_file_removal WHERE status = 'pending' ${scope} ORDER BY requested_at, id LIMIT ${BATCH}`, args),
+      tx.query(`SELECT id, document_id, storage_key FROM stored_file_removal WHERE status = 'pending' ${scope} ORDER BY requested_at, id LIMIT ${BATCH}`, args),
     );
     let removed = 0;
     let failed = 0;
@@ -76,12 +108,12 @@ export class FileRemovalService {
       const now = this.d.clock.now();
       await this.d.db.withTenant(tenantId, (tx) =>
         error === null
-          ? tx.query(`UPDATE document_file_removal SET status = 'removed', removed_at = $2, last_attempt_at = $2, last_error = NULL, attempts = attempts + 1 WHERE id = $1`, [r["id"], now])
-          : tx.query(`UPDATE document_file_removal SET last_attempt_at = $2, last_error = $3, attempts = attempts + 1 WHERE id = $1`, [r["id"], now, error]),
+          ? tx.query(`UPDATE stored_file_removal SET status = 'removed', removed_at = $2, last_attempt_at = $2, last_error = NULL, attempts = attempts + 1 WHERE id = $1`, [r["id"], now])
+          : tx.query(`UPDATE stored_file_removal SET last_attempt_at = $2, last_error = $3, attempts = attempts + 1 WHERE id = $1`, [r["id"], now, error]),
       );
       if (error === null) {
         removed++;
-        touched.add(r["document_id"]);
+        if (r["document_id"]) touched.add(r["document_id"]);
       } else failed++;
     }
     return this.d.db.withTenant(tenantId, async (tx) => {
@@ -89,7 +121,7 @@ export class FileRemovalService {
         await tx.query(
           `UPDATE document d SET files_removed_at = $2
             WHERE d.id = ANY($1::uuid[]) AND d.files_removed_at IS NULL
-              AND NOT EXISTS (SELECT 1 FROM document_file_removal x WHERE x.document_id = d.id AND x.status = 'pending')`,
+              AND NOT EXISTS (SELECT 1 FROM stored_file_removal x WHERE x.document_id = d.id AND x.status = 'pending')`,
           [[...touched], this.d.clock.now()],
         );
       }
@@ -109,7 +141,7 @@ export class FileRemovalService {
     need(principal, "privacy.read", tenantId);
     return this.d.db.withTenant(tenantId, async (tx) => {
       const [r] = await tx.query(
-        `SELECT count(*) FILTER (WHERE status = 'pending')::int AS pending, count(*) FILTER (WHERE status = 'pending' AND last_error IS NOT NULL)::int AS failed, count(*) FILTER (WHERE status = 'removed')::int AS removed FROM document_file_removal`,
+        `SELECT count(*) FILTER (WHERE status = 'pending')::int AS pending, count(*) FILTER (WHERE status = 'pending' AND last_error IS NOT NULL)::int AS failed, count(*) FILTER (WHERE status = 'removed')::int AS removed FROM stored_file_removal`,
       );
       return { pending: r!["pending"], failed: r!["failed"], removed: r!["removed"] };
     });

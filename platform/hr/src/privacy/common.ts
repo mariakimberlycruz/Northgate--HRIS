@@ -98,7 +98,7 @@ export async function anonymiseEmployee(tx: Tx, employeeId: string, now: Date, r
   await tx.query(`UPDATE employee_compensation SET basic_rate_enc = NULL, bank_account_enc = NULL, allowances = NULL, tax_status_flags = NULL WHERE employee_id = $1`, [employeeId]);
   const docs = await tx.query(`UPDATE document SET deleted_at = COALESCE(deleted_at, $2), status = 'archived' WHERE employee_id = $1 RETURNING id`, [employeeId, now]);
   // the encrypted files follow: queued here with the erasure, removed from storage once it has committed (files.ts)
-  const files = await queueFileRemovals(tx, runId, employeeId, now);
+  const files = await queueFileRemovals(tx, runId, employeeId, (e["user_id"] as string | null) ?? null, now);
   if (e["user_id"]) {
     const uid = e["user_id"] as string;
     await tx.query(

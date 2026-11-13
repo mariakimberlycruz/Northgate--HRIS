@@ -84,7 +84,7 @@ describe("a withdrawal that needs a person", () => {
           await ctx.admin.query(
             `SELECT (SELECT count(*)::int FROM employee WHERE id = $1 AND erased_at IS NULL AND deleted_at IS NULL) AS emp, (SELECT count(*)::int FROM document WHERE employee_id = $1 AND deleted_at IS NULL AND files_removed_at IS NULL) AS docs,
                     (SELECT count(*)::int FROM document_version v JOIN document d ON d.id = v.document_id WHERE d.employee_id = $1) AS versions, (SELECT count(*)::int FROM purge_run WHERE tenant_id = $2 AND mode = 'execute') AS purges,
-                    (SELECT count(*)::int FROM document_file_removal WHERE employee_id = $1) AS removals, (SELECT count(*)::int FROM consent_record WHERE employee_id = $1) AS statements`,
+                    (SELECT count(*)::int FROM stored_file_removal WHERE employee_id = $1) AS removals, (SELECT count(*)::int FROM consent_record WHERE employee_id = $1) AS statements`,
             [p.empId, W.T.tenantId],
           )
         ).rows[0],

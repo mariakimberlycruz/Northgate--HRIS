@@ -188,3 +188,7 @@ Also: `purge_run.requested_by` may be empty and `purge_run.scheduled` marks the 
 
 Also: `purge_run.ledger_entry_id` (the ledger entry a replay applied; a replay is an execution with no requester, allowed by a constraint only when it names its entry). Job added: `privacy.ledger_flush` (every 5 minutes). Audit action added: `privacy.ledger_replay`. The restore step is `ROLE=ledger-replay` (apps/api/src/ledger-replay.ts).
 
+## Migration 0016 (stored-file removal beyond documents, D160)
+
+`document_file_removal` was renamed **`stored_file_removal`** and now tracks the removal of any stored file: `file_kind` (document, payslip, report_export) and `source_id` (the document version, the payroll output or the report export; unique per kind), with `document_id`, `document_version_id` and `employee_id` empty where they do not apply (a constraint ties the two document columns to the kind). A new retention class, **report_exports**, is allowed in `purge_run` and `retention_policy`. Payroll outputs and report exports are never edited or deleted: like document versions, they stay and the removal is recorded beside them; a download of a removed payslip or export answers 410 `file_removed`.
+

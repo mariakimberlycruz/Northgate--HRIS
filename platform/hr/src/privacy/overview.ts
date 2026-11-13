@@ -22,7 +22,7 @@ export class OverviewService {
         [now],
       );
       const [ca] = await tx.query(`SELECT count(*)::int AS open FROM consent_action WHERE status = 'open'`);
-      const [fr] = await tx.query(`SELECT count(*)::int AS pending, count(*) FILTER (WHERE last_error IS NOT NULL)::int AS failed FROM document_file_removal WHERE status = 'pending'`);
+      const [fr] = await tx.query(`SELECT count(*)::int AS pending, count(*) FILTER (WHERE last_error IS NOT NULL)::int AS failed FROM stored_file_removal WHERE status = 'pending'`);
       const [lg] = await tx.query(`SELECT count(*)::int AS pending, count(*) FILTER (WHERE last_error IS NOT NULL)::int AS failed FROM erasure_ledger_pending WHERE status = 'pending'`);
       const [latest] = await tx.query(`SELECT max(run_at) AS at FROM purge_run WHERE scheduled`);
       let last = null;

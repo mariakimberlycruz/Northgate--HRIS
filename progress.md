@@ -420,3 +420,9 @@
 - The restore drill (`privacy-ledger-drill.test.ts`, 6 steps) passes: set up, take an earlier copy, erase, restore the copy (person is back), replay (person erased again, other person untouched, files gone, second replay no-op).
 - NOT done / not tested: a real provider snapshot or point-in-time restore; ledger signing; protection of the storage that holds the ledger; entries from before today.
 - MISTAKES: (1) my first drill assertion expected storage to be empty after the erasure, forgetting that the ledger entry itself is now in storage: the test was wrong, not the code.
+
+## Remaining gaps, item 2: payslip and report-export files (2026-11-14)
+- Erasure and the leaver purge now remove the person's payslip files and the exports run from their account; a new retention class removes aged report exports; counts only, retried, in the ledger (D160). Other payroll outputs are payroll records and stay.
+- Tests first (`privacy-files-kinds.test.ts`, 10): removal and counts, 410 on a removed file, a failed delete retried, a real payslip under a payroll hold untouched, other payroll outputs untouched, the report-exports class end to end, the ledger replaying it.
+- NOT done / not tested: an export of someone else's that contains the person; provider-side copies; a payslip under a real aged run (the aged payslips are synthetic rows).
+- MISTAKES: none found in this item beyond the usual: I had to extend my own class-list tests (seven classes now) and rename the table I created in the previous round, which touched four test files.

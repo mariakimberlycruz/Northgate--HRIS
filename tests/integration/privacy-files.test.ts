@@ -20,7 +20,7 @@ const upload = async (empId: string, title: string, n: string) =>
   (await ctx.services.documents.upload(W.T.tenantId, W.hr, empId, { docType: "contract", title, contentType: "application/pdf", filename: `${n}.pdf`, content: Buffer.from(`%PDF-1.4\n% ${MARKER(n)}\n%%EOF\n`) })).id as string;
 const keysOf = async (empId: string) => (await ctx.admin.query(`SELECT v.storage_key FROM document_version v JOIN document d ON d.id = v.document_id WHERE d.employee_id = $1 ORDER BY v.created_at`, [empId])).rows.map((r) => r.storage_key as string);
 const stored = (keys: string[]) => keys.filter((k) => ctx.storage.objects.has(k));
-const removals = async (empId: string) => (await ctx.admin.query(`SELECT status, attempts, last_error, removed_at FROM document_file_removal WHERE employee_id = $1 ORDER BY requested_at, id`, [empId])).rows;
+const removals = async (empId: string) => (await ctx.admin.query(`SELECT status, attempts, last_error, removed_at FROM stored_file_removal WHERE employee_id = $1 ORDER BY requested_at, id`, [empId])).rows;
 
 /** A person separated long ago, with a login and the given documents. */
 async function leaver(label: string, docs: number): Promise<PrivacyPerson & { keys: string[]; docIds: string[] }> {

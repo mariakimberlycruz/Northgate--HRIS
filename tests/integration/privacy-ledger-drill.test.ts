@@ -158,7 +158,7 @@ describe("the restore drill", () => {
     const run = await row(`SELECT mode, data_class, ledger_entry_id, requested_by FROM purge_run WHERE tenant_id = $1 AND ledger_entry_id IS NOT NULL`, [tenantId]);
     expect(run).toMatchObject({ mode: "execute", data_class: "employee_anonymisation", requested_by: null });
     expect((await row(`SELECT count(*)::int AS n FROM audit_log WHERE tenant_id = $1 AND action = 'privacy.ledger_replay'`, [tenantId])).n).toBe(1);
-    expect((await row(`SELECT count(*)::int AS n FROM document_file_removal WHERE employee_id = $1 AND status = 'removed'`, [people.erased])).n).toBe(1);
+    expect((await row(`SELECT count(*)::int AS n FROM stored_file_removal WHERE employee_id = $1 AND status = 'removed'`, [people.erased])).n).toBe(1);
 
     expect(await replayLedger(s, { tenantId })).toMatchObject({ applied: 0, alreadyApplied: 1 });
     expect((await store.list(`ledger/${tenantId}/`)).length).toBe(1); // the replay wrote nothing to the ledger

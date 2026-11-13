@@ -9,7 +9,7 @@ import { privacyWorld, type PrivacyWorld } from "./privacy-helpers";
 let ctx: TestContext;
 let W: PrivacyWorld;
 const DAY = 86400_000;
-const CLASSES = ["audit_log", "employee_anonymisation", "notifications", "outbox", "payroll", "time_attendance"];
+const CLASSES = ["audit_log", "employee_anonymisation", "notifications", "outbox", "payroll", "report_exports", "time_attendance"];
 
 beforeAll(async () => {
   ctx = await createTestContext();

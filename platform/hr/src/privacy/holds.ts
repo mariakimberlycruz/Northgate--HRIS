@@ -8,7 +8,7 @@ export interface Period {
   unit: PeriodUnit;
 }
 
-export const DATA_CLASSES = ["outbox", "notifications", "employee_anonymisation", "time_attendance", "payroll", "audit_log"] as const;
+export const DATA_CLASSES = ["outbox", "notifications", "employee_anonymisation", "report_exports", "time_attendance", "payroll", "audit_log"] as const;
 export type DataClass = (typeof DATA_CLASSES)[number];
 
 export interface ClassInfo {
@@ -28,6 +28,12 @@ export const CLASS_INFO: Record<DataClass, ClassInfo> = {
     defaultPeriod: { value: 5, unit: "years" },
     protectedWhy: null,
     describes: "People separated for longer than the period, with no payroll or attendance inside theirs: identity is replaced by irreversible placeholders.",
+  },
+  report_exports: {
+    label: "Report exports (stored files)",
+    defaultPeriod: null,
+    protectedWhy: null,
+    describes: "The stored files of report exports past the period. The export's record stays, marked as removed.",
   },
   time_attendance: {
     label: "Time logs and attendance",
