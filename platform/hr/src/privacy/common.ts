@@ -96,6 +96,9 @@ export async function anonymiseEmployee(tx: Tx, employeeId: string, now: Date, r
     [employeeId, `erased-${short}@erased.invalid`, `ERASED-${short}`.toUpperCase(), now],
   );
   await tx.query(`UPDATE employee_compensation SET basic_rate_enc = NULL, bank_account_enc = NULL, allowances = NULL, tax_status_flags = NULL WHERE employee_id = $1`, [employeeId]);
+  // certificates keep only that one existed; recurring pay items lose their free-text note (amounts are payroll records, kept like payroll lines)
+  await tx.query(`UPDATE coe_request SET purpose = '[erased]', snapshot = NULL, salary_enc = NULL, decision_note = NULL, status = CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END WHERE employee_id = $1`, [employeeId]);
+  await tx.query(`UPDATE employee_pay_item SET note = NULL WHERE employee_id = $1 AND note IS NOT NULL`, [employeeId]);
   const docs = await tx.query(`UPDATE document SET deleted_at = COALESCE(deleted_at, $2), status = 'archived' WHERE employee_id = $1 RETURNING id`, [employeeId, now]);
   // the encrypted files follow: queued here with the erasure, removed from storage once it has committed (files.ts)
   const files = await queueFileRemovals(tx, runId, employeeId, (e["user_id"] as string | null) ?? null, now);

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { logout, onSession, request, resume, type Me, type Task } from "./api";
 import { BrandMark, Icon } from "./icons";
+import { CertificatesPage } from "./certificates";
 import { parseHash } from "./kit";
 import { DirectoryPage, HomePage, LeavePage, LoginPage, NotificationsPage, PayslipsPage, TeamPage } from "./pages";
 import { anyone, can, isStaff, resolve, SECTION_LABEL, staffCan, type RouteDef, type Section } from "./routes";
@@ -27,6 +28,7 @@ const ESS_ROUTES: RouteDef[] = [
   { pattern: "/leave", label: "Leave", section: "ess", menu: true, gate: can("leave.request"), render: ({ me, query }) => <LeavePage me={me} initialType={query.get("type") ?? undefined} /> },
   { pattern: "/approvals", label: "Approvals", section: "ess", menu: true, gate: approverGate, render: () => <ApprovalsInboxPage /> },
   { pattern: "/payslips", label: "Payslips", section: "ess", menu: true, gate: can("payslip.read"), render: () => <PayslipsPage /> },
+  { pattern: "/certificates", label: "Certificates", section: "ess", menu: true, gate: (m) => m.employee !== null && can("coe.request")(m), render: ({ me }) => <CertificatesPage me={me} /> },
   { pattern: "/team", label: "My team", section: "ess", menu: true, gate: (m) => m.isManager, render: ({ me }) => <TeamPage me={me} /> },
   { pattern: "/directory", label: "Directory", section: "ess", menu: true, gate: can("directory.read"), render: ({ query }) => <DirectoryPage initial={query.get("q") ?? ""} /> },
   { pattern: "/notifications", label: "Notifications", section: "ess", menu: true, gate: anyone, render: () => <NotificationsPage /> },
@@ -34,7 +36,7 @@ const ESS_ROUTES: RouteDef[] = [
 ];
 export const ALL_ROUTES: RouteDef[] = [...ESS_ROUTES, ...STAFF_ROUTES];
 const STAFF_SECTIONS: Section[] = ["people", "time", "payroll", "admin"];
-const ICON: Record<string, string> = { "/": "grid", "/home": "home", "/time": "clock", "/leave": "leave", "/approvals": "approvals", "/payslips": "payslips", "/team": "team", "/directory": "directory", "/notifications": "bell", "/my-data": "shield", people: "people", time: "time", payroll: "payroll", admin: "admin" };
+const ICON: Record<string, string> = { "/": "grid", "/home": "home", "/time": "clock", "/leave": "leave", "/approvals": "approvals", "/payslips": "payslips", "/certificates": "directory", "/team": "team", "/directory": "directory", "/notifications": "bell", "/my-data": "shield", people: "people", time: "time", payroll: "payroll", admin: "admin" };
 const initialsOf = (s: string) => s.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 
 export function App() {

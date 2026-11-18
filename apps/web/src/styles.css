@@ -386,3 +386,10 @@ td.wrap, .wrap { overflow-wrap: anywhere; }
 .dev-signin { margin-top: 1.5rem; padding: 0.9rem 1rem; border: 1px dashed var(--warn-ink); border-radius: 8px; background: var(--warn-bg); max-width: 28rem; }
 .dev-signin h2 { font-size: 0.95rem; margin: 0 0 0.25rem; color: var(--warn-ink); }
 .dev-signin-list { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
+
+/* Documents and branding (staff/documents.tsx) */
+.plain-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.logo-row { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; margin-bottom: 1rem; }
+.logo-box { width: 180px; height: 72px; border: 1px dashed var(--line); border-radius: 8px; display: flex; align-items: center; justify-content: center; background: #fff; padding: 6px; }
+.logo-box img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.toggles { display: grid; gap: 0.1rem; margin: 0.5rem 0 1rem; }

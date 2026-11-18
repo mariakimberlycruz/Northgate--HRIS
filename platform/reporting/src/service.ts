@@ -5,7 +5,8 @@ import type { SensitiveReader } from "@northgate/platform-audit";
 import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
 import { businessDate, loadScope } from "@northgate/platform-hr";
 import { fieldVisible, type Principal } from "@northgate/platform-identity";
-import { buildPdf, toCsv } from "@northgate/platform-payroll";
+import { toCsv } from "@northgate/platform-payroll";
+import { brandingOf, loadDocumentSettings, renderPdf } from "@northgate/platform-pdf";
 import type { FieldCipher } from "@northgate/platform-tenant";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
 import { addDays, addYears, METRICS, REPORTS, visiblePeople, type ColumnType, type MetricDef, type Person, type ReportContext, type ReportDef, type Row } from "./reports.js";
@@ -193,18 +194,41 @@ export class ReportingService {
     return this.d.storage;
   }
 
-  private render(r: ReportResult, format: "csv" | "pdf"): Buffer {
+  /** CSV, or a PDF on the company's letterhead laid out by its report settings (D180): orientation, paper, prepared by, generated on. */
+  private async render(tx: Tx, tenantId: string, owner: string, r: ReportResult, format: "csv" | "pdf"): Promise<Buffer> {
     if (format === "csv") return Buffer.from(toCsv([r.columns.map((c) => c.label), ...r.rows.map((row) => r.columns.map((c) => row[c.key]))]), "utf8");
-    const lines = [r.title.toUpperCase(), `Generated ${r.generatedAt}`, ...(r.masked.length > 0 ? [`Masked columns: ${r.masked.join(", ")}`] : []), ""];
-    const widths = r.columns.map((c) => Math.min(24, Math.max(c.label.length, ...r.rows.map((row) => String(row[c.key] ?? "").length))));
-    const cell = (s: unknown, w: number, num: boolean) => (num ? String(s ?? "").padStart(w) : String(s ?? "").padEnd(w)).slice(0, w);
-    lines.push(r.columns.map((c, i) => cell(c.label, widths[i]!, false)).join(" "));
-    for (const row of r.rows) lines.push(r.columns.map((c, i) => cell(row[c.key], widths[i]!, c.type === "number" || c.type === "money")).join(" "));
-    return buildPdf(lines.map((l) => l.slice(0, 100)));
+    const settings = await loadDocumentSettings(tx, tenantId);
+    const L = settings.report;
+    const [who] = L.showPreparedBy ? await tx.query(`SELECT display_name, email FROM app_user WHERE id = $1`, [owner]) : [];
+    const subtitle = [
+      L.showGeneratedOn ? `Generated ${new Date(r.generatedAt).toLocaleString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" })}` : null,
+      who ? `Prepared by ${who["display_name"] ?? who["email"]}` : null,
+      `${r.rowCount} ${r.rowCount === 1 ? "row" : "rows"}`,
+    ].filter(Boolean).join(" · ");
+    const num = (t: ColumnType) => t === "number" || t === "money";
+    const pdf = await renderPdf({
+      branding: brandingOf(settings),
+      showLogo: L.showLogo,
+      paper: L.paper,
+      orientation: L.orientation,
+      title: r.title,
+      date: new Date(r.generatedAt),
+      blocks: [
+        { type: "title", text: r.title, subtitle },
+        ...(r.masked.length > 0 ? [{ type: "note" as const, text: `Masked columns: ${r.masked.join(", ")}` }] : []),
+        {
+          type: "table",
+          columns: r.columns.map((c) => ({ label: c.label, align: num(c.type) ? ("right" as const) : ("left" as const), width: num(c.type) ? 1 : 1.4 })),
+          rows: r.rows.map((row) => r.columns.map((c) => (row[c.key] === null || row[c.key] === undefined ? "" : String(row[c.key])))),
+          empty: "No rows",
+        },
+      ],
+    });
+    return Buffer.from(pdf);
   }
 
   private async storeExport(tx: Tx, tenantId: string, owner: string, r: ReportResult, format: "csv" | "pdf", scheduleId: string | null): Promise<ExportView> {
-    const bytes = this.render(r, format);
+    const bytes = await this.render(tx, tenantId, owner, r, format);
     const id = newId();
     const sealed = await this.d.cipher.encrypt(tenantId, bytes, `report_export.${id}`, tx);
     const storageKey = `tenants/${tenantId}/reports/${id}`;

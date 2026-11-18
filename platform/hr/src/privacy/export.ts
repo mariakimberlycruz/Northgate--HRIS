@@ -14,7 +14,7 @@ import { fail, iso, need, uuidOr404, type PrivacyDeps } from "./common.js";
 
 const GOV = ["sss_no", "philhealth_no", "pagibig_no", "tin"] as const;
 const SENSITIVE = [...GOV, "salary", "bank_account"] as const;
-const SECTIONS = ["profile", "employment", "compensation", "governmentIds", "documents", "leave", "attendance", "payslips", "notices", "consent", "privacyRequests", "account"] as const;
+const SECTIONS = ["profile", "employment", "compensation", "governmentIds", "documents", "leave", "attendance", "payslips", "notices", "consent", "privacyRequests", "certificates", "account"] as const;
 
 const formatSchema = z.object({ format: z.enum(["json", "text"]).default("json"), requestId: z.string().uuid().optional() }).strict();
 const bodySchema = z.object({ format: z.enum(["json", "text"]).default("json") }).strict();
@@ -62,6 +62,15 @@ export class ExportService {
       [employeeId],
     );
     const latest = comp[comp.length - 1];
+    const payItems = await tx.query(
+      `SELECT c.name, c.kind, i.amount::text AS amount, to_char(i.start_date,'YYYY-MM-DD') AS s, to_char(i.end_date,'YYYY-MM-DD') AS e, to_char(i.stopped_from,'YYYY-MM-DD') AS stop, i.note
+         FROM employee_pay_item i JOIN pay_component c ON c.id = i.component_id WHERE i.employee_id = $1 AND i.deleted_at IS NULL ORDER BY i.start_date`,
+      [employeeId],
+    );
+    const certificates = await tx.query(
+      `SELECT purpose, include_salary, status, reference_no, created_at, decided_at FROM coe_request WHERE employee_id = $1 AND deleted_at IS NULL ORDER BY created_at`,
+      [employeeId],
+    );
     const docs = await tx.query(
       `SELECT d.title, d.doc_type, d.status, to_char(d.expires_on,'YYYY-MM-DD') AS exp, (SELECT count(*)::int FROM document_version v WHERE v.document_id = d.id) AS versions FROM document d WHERE d.employee_id = $1 AND d.deleted_at IS NULL ORDER BY d.created_at`,
       [employeeId],
@@ -100,6 +109,7 @@ export class ExportService {
         salary: shown("salary", Boolean(latest?.["has_salary"])),
         bank_account: shown("bank_account", Boolean(latest?.["has_bank"])),
         history: comp.map((c) => ({ payBasis: c["pay_basis"], dailyRateFactor: c["daily_rate_factor"], minimumWageEarner: c["is_minimum_wage_earner"], from: c["f"], to: c["t"], reason: c["reason"] })),
+        payItems: payItems.map((i) => ({ item: i["name"], kind: i["kind"], from: i["s"], to: i["e"], stoppedFrom: i["stop"], note: i["note"], ...(values ? { amountPerPay: i["amount"] } : {}) })),
       },
       governmentIds: govIds,
       documents: docs.map((x) => ({ title: x["title"], type: x["doc_type"], status: x["status"], expiresOn: x["exp"], versions: x["versions"] })),
@@ -108,6 +118,7 @@ export class ExportService {
       payslips: slips.map((s) => ({ periodStart: s["ps"], periodEnd: s["pe"], payDate: s["pd"], status: s["status"], ...(values ? { gross: s["gross"], net: s["net"] } : {}) })),
       notices: notices.map((n) => ({ title: n["title"], at: iso(n["created_at"]), readAt: iso(n["read_at"]) })),
       consent: consent.map((c) => ({ purpose: c.purposeLabel, legalBasis: c.legalBasis, status: c.status, source: c.source, effectiveOn: c.effectiveOn, recordedAt: c.recordedAt })),
+      certificates: certificates.map((c) => ({ purpose: c["purpose"], salaryStated: c["include_salary"], status: c["status"], referenceNo: c["reference_no"], requestedAt: iso(c["created_at"]), decidedAt: iso(c["decided_at"]) })),
       privacyRequests: requests.map((r) => ({ type: r["request_type"], status: r["status"], channel: r["channel"], receivedOn: r["recv"], dueOn: r["due"], decision: r["decision"] })),
       account: acct ? { email: acct["email"], status: acct["status"], twoStepEnrolled: Boolean(acct["mfa"]) } : null,
     };
@@ -135,7 +146,7 @@ export class ExportService {
     };
     const heads: Record<string, string> = {
       profile: "Profile", employment: "Employment history", compensation: "Pay", governmentIds: "Government numbers", documents: "Documents", leave: "Leave", attendance: "Time and attendance", payslips: "Payslips",
-      notices: "Notices sent to you", consent: "Consent and legal basis", privacyRequests: "Privacy requests", account: "Sign-in account",
+      notices: "Notices sent to you", consent: "Consent and legal basis", privacyRequests: "Privacy requests", certificates: "Certificates of employment", account: "Sign-in account",
     };
     for (const k of SECTIONS) {
       lines.push(`== ${heads[k]} ==`);

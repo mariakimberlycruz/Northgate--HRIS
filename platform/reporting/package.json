@@ -19,6 +19,7 @@
     "@northgate/platform-hr": "workspace:*",
     "@northgate/platform-identity": "workspace:*",
     "@northgate/platform-payroll": "workspace:*",
+    "@northgate/platform-pdf": "workspace:*",
     "@northgate/platform-tenant": "workspace:*",
     "@northgate/validation": "workspace:*",
     "decimal.js": "^10.6.0",

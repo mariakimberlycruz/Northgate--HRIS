@@ -8,7 +8,9 @@ import { businessDate } from "@northgate/platform-hr";
 import { authorize, type Principal } from "@northgate/platform-identity";
 import type { FieldCipher } from "@northgate/platform-tenant";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
-import { buildPdf, parseCsv, renderBankFile, toCsv, validateLayout, type BankRecord } from "./files.js";
+import { loadDocumentSettings, renderPdf } from "@northgate/platform-pdf";
+import { parseCsv, renderBankFile, toCsv, validateLayout, type BankRecord } from "./files.js";
+import { payslipSpec } from "./payslip.js";
 
 type Row = Record<string, any>;
 const fail = (status: number, code: string, message: string, details?: unknown) => new DomainError(status, code, message, details);
@@ -215,39 +217,44 @@ export class PayrollOutputsService {
     return this.d.db.withTenant(tenantId, async (tx) => {
       const run = await this.runRow(tx, runId, true);
       this.lockedRun(run);
-      const [tenant] = await tx.query(`SELECT name FROM tenant WHERE id = $1`, [tenantId]);
+      const settings = await loadDocumentSettings(tx, tenantId);
       const unverified = (await tx.query(`SELECT 1 FROM payroll_line l JOIN rule_version v ON v.id = l.rule_version_id WHERE l.run_id = $1 AND v.verification <> 'verified' LIMIT 1`, [runId])).length > 0;
+      // the person's job on the pay date (the employment record covering it), for the payslip header
       const people = await tx.query(
-        `SELECT re.*, e.employee_no, e.first_name, e.middle_name, e.last_name FROM payroll_run_employee re JOIN employee e ON e.id = re.employee_id WHERE re.run_id = $1 AND re.status = 'computed' ORDER BY e.employee_no`,
-        [runId],
+        `SELECT re.*, e.employee_no, e.first_name, e.middle_name, e.last_name, pos.title AS position_title, dep.name AS department_name
+           FROM payroll_run_employee re JOIN employee e ON e.id = re.employee_id
+           LEFT JOIN LATERAL (SELECT position_id, department_id FROM employment m WHERE m.employee_id = e.id AND m.deleted_at IS NULL AND m.superseded_by IS NULL AND m.effective_from <= $2::date
+                               AND (m.effective_to IS NULL OR m.effective_to >= $2::date) ORDER BY m.effective_from DESC LIMIT 1) job ON true
+           LEFT JOIN position pos ON pos.id = job.position_id LEFT JOIN department dep ON dep.id = job.department_id
+          WHERE re.run_id = $1 AND re.status = 'computed' ORDER BY e.employee_no`,
+        [runId, run["pd"]],
       );
       let generated = 0;
       let unchanged = 0;
       for (const p of people) {
         const lines = await tx.query(`SELECT component_code, description, kind, amount, quantity, rate FROM payroll_line WHERE run_employee_id = $1 ORDER BY seq`, [p["id"]]);
-        const out: string[] = [];
-        const row = (label: string, amount: string) => out.push(`  ${label.padEnd(44).slice(0, 44)}${amount.padStart(14)}`);
-        out.push(String(tenant?.["name"] ?? "").toUpperCase(), "PAYSLIP", "");
-        out.push(`Employee   : ${personName(p)} (${p["employee_no"]})`);
-        out.push(`Pay group  : ${run["group_code"]}`);
-        out.push(`Period     : ${run["ps"]} to ${run["pe"]}`);
-        out.push(`Pay date   : ${run["pd"]}`, "");
-        out.push("EARNINGS");
-        for (const l of lines.filter((x) => x["kind"] === "earning" || (x["kind"] === "adjustment" && D(x["amount"]).gt(0)))) row(`${l["description"]}${l["quantity"] ? ` (${D(l["quantity"]).toDecimalPlaces(2)})` : ""}`, m2(l["amount"]));
-        row("GROSS PAY", m2(p["gross"]));
-        out.push("", "DEDUCTIONS");
-        for (const l of lines.filter((x) => x["kind"] === "deduction" || x["kind"] === "tax" || (x["kind"] === "adjustment" && D(x["amount"]).lt(0)))) row(String(l["description"]), m2(D(l["amount"]).abs().times(l["kind"] === "adjustment" || D(l["amount"]).gte(0) ? 1 : -1)));
-        row("TOTAL DEDUCTIONS", m2(p["total_deductions"]));
-        out.push("", `  ${"NET PAY".padEnd(44)}${m2(p["net"]).padStart(14)}`);
         const flags = (p["review_flags"] as Array<Record<string, any>> | null) ?? [];
-        for (const f of flags) if (f["type"] === "deferred_deduction") out.push("", `  Deferred to a later pay: ${f["description"]} ${f["amount"]}`);
-        const employer = lines.filter((x) => x["kind"] === "employer_contribution");
-        if (employer.length > 0) {
-          out.push("", "EMPLOYER CONTRIBUTIONS (paid by the employer, not deducted from you)");
-          for (const l of employer) row(String(l["description"]), m2(l["amount"]));
-        }
-        if (unverified) out.push("", "DEVELOPMENT ONLY: statutory rules used for this payslip have not been verified by a payroll specialist.");
-        const bytes = buildPdf(out);
+        // year to date: this and earlier locked, paid or posted runs with a pay date in the same calendar year
+        const [ytd] = settings.payslip.showYearToDate
+          ? await tx.query(
+              `SELECT COALESCE(sum(re.gross),0) AS gross, COALESCE(sum(re.net),0) AS net,
+                      COALESCE((SELECT sum(l.amount) FROM payroll_line l JOIN payroll_run r2 ON r2.id = l.run_id
+                                 WHERE l.employee_id = $1 AND l.kind = 'tax' AND r2.status IN ('locked','paid','posted') AND r2.deleted_at IS NULL
+                                   AND date_part('year', r2.pay_date) = date_part('year', $2::date) AND r2.pay_date <= $2::date), 0) AS tax
+                 FROM payroll_run_employee re JOIN payroll_run r ON r.id = re.run_id
+                WHERE re.employee_id = $1 AND re.status = 'computed' AND r.status IN ('locked','paid','posted') AND r.deleted_at IS NULL
+                  AND date_part('year', r.pay_date) = date_part('year', $2::date) AND r.pay_date <= $2::date`,
+              [p["employee_id"], run["pd"]],
+            )
+          : [];
+        const bytes = Buffer.from(await renderPdf(payslipSpec(settings, {
+          employeeName: personName(p), employeeNo: p["employee_no"], position: p["position_title"], department: p["department_name"], payGroup: run["group_code"],
+          periodStart: run["ps"], periodEnd: run["pe"], payDate: run["pd"], gross: p["gross"], totalDeductions: p["total_deductions"], net: p["net"],
+          lines: lines.map((l) => ({ code: l["component_code"], description: l["description"], kind: l["kind"], amount: l["amount"], quantity: l["quantity"], rate: l["rate"] })),
+          deferred: flags.filter((f) => f["type"] === "deferred_deduction").map((f) => ({ description: String(f["description"]), amount: String(f["amount"]) })),
+          ytd: ytd ? { gross: String(ytd["gross"]), tax: String(ytd["tax"]), net: String(ytd["net"]) } : null,
+          unverified,
+        })));
         const [prev] = await tx.query(`SELECT sha256 FROM payroll_output WHERE run_id = $1 AND kind = 'payslip' AND employee_id = $2 ORDER BY generated_at DESC LIMIT 1`, [runId, p["employee_id"]]);
         if (prev && prev["sha256"] === sha(bytes)) {
           unchanged++;

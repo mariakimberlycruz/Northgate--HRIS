@@ -21,7 +21,7 @@ const requireSelectors = sdkPatterns.map(
 );
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", "**/node_modules/**", "**/coverage/**", "infra/terraform/**/.terraform/**", "apps/mobile/**"] },
+  { ignores: ["**/dist/**", "**/node_modules/**", "**/coverage/**", "infra/terraform/**/.terraform/**", "apps/mobile/**", "outputs/**"] },
   ...tseslint.configs.recommended,
   {
     files: ["**/*.{ts,tsx,mjs,js}"],

@@ -24,6 +24,7 @@ import { EmployeesController } from "./controllers/employees.controller.js";
 import { NotificationsController } from "./controllers/notifications.controller.js";
 import { OrgController } from "./controllers/org.controller.js";
 import { PrivacyController, PrivacySelfController } from "./controllers/privacy.controller.js";
+import { CoeController, DocumentSettingsController } from "./controllers/coe.controller.js";
 import { HealthController } from "./health.controller.js";
 import { AuthGuard, ErrorFilter, SERVICES } from "./http.js";
 
@@ -48,6 +49,8 @@ export class AppModule {
         OrgController,
         PrivacyController,
         PrivacySelfController,
+        DocumentSettingsController,
+        CoeController,
         DocumentsController,
         RulesController,
         LeaveController,

@@ -151,7 +151,8 @@ describe("payslips under a payroll hold are never touched", () => {
 
   it("the other payroll outputs (register, bank file, journal) are not per-person files and no erasure or purge removes them", async () => {
     await ctx.services.payrollOutputs.generateRegister(T(), W.officer, runId);
-    const before = (await q(`SELECT storage_key FROM payroll_output WHERE kind = 'register'`)).map((r) => r.storage_key as string);
+    // this company's registers only: other test files share the database (not this file's storage) and may make registers at the same time
+    const before = (await q(`SELECT storage_key FROM payroll_output WHERE kind = 'register' AND tenant_id = $1`, [T()])).map((r) => r.storage_key as string);
     expect(before.length).toBeGreaterThan(0);
     const p = await leaver("e");
     await erase(p);

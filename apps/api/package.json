@@ -25,6 +25,7 @@
     "@northgate/platform-leave": "workspace:*",
     "@northgate/platform-notifications": "workspace:*",
     "@northgate/platform-payroll": "workspace:*",
+    "@northgate/platform-pdf": "workspace:*",
     "@northgate/platform-portal": "workspace:*",
     "@northgate/platform-reporting": "workspace:*",
     "@northgate/platform-rules": "workspace:*",

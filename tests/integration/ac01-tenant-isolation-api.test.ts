@@ -101,6 +101,13 @@ beforeAll(async () => {
   for (const p of ["", "/compute", "/review", "/approve", "/lock", "/pay", "/post", "/void", "/exclude", "/include", "/employees", "/lines", "/verify"]) targets[`/v1/payroll/runs/{id}${p}`] = bRun.id;
   targets["/v1/payroll/adjustments/{id}/cancel"] = bAdj.id;
   for (const p of ["", "/cancel"]) targets[`/v1/payroll/loans/{id}${p}`] = bLoan.id;
+  // D181, D182: a recurring pay item and a certificate request that belong to tenant B
+  const bItem = await ctx.services.payroll.createComponent(B.tenantId, bOwnerP, { code: "BITEM", name: "B item", kind: "earning", source: "item" });
+  const bPayItem = await ctx.services.payroll.createPayItem(B.tenantId, bOfficer, { employeeId: bLeaveEmp, componentId: bItem.id, amount: "10", startDate: "2025-03-01" });
+  targets["/v1/payroll/pay-items/{id}/stop"] = bPayItem.id;
+  const bCoe = await ctx.services.coe.request(B.tenantId, bUserP, { purpose: "B" });
+  for (const p of ["/issue", "/reject", "/pdf"]) targets[`/v1/coe/{id}${p}`] = bCoe.id;
+  targets["/v1/me/coe/{id}/cancel"] = bCoe.id;
   // Block 12: outputs of a run, a parallel-run import, and downloads (tenant B has no output to point at yet, so an import's id stands in: it is B's, and A must not see it)
   const bImport = await ctx.services.payrollOutputs.importParallel(B.tenantId, bOfficer, { payGroupId: bGroup.id, periodStart: "2025-03-01", periodEnd: "2025-03-15", label: "B import", csv: ["employee_no,component_code,amount", "B1,BASIC,1.00"].join(String.fromCharCode(10)) });
   for (const p of ["/outputs", "/payslips", "/register", "/bank-file", "/journal", "/variance"]) targets[`/v1/payroll/runs/{id}${p}`] = bRun.id;

@@ -19,6 +19,7 @@
     "@northgate/platform-db": "workspace:*",
     "@northgate/platform-hr": "workspace:*",
     "@northgate/platform-identity": "workspace:*",
+    "@northgate/platform-pdf": "workspace:*",
     "@northgate/platform-rules": "workspace:*",
     "@northgate/platform-tenant": "workspace:*",
     "@northgate/validation": "workspace:*",

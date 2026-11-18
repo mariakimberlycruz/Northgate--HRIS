@@ -61,7 +61,9 @@ const memberInput = z.object({ employeeId: z.string(), effectiveFrom: z.string()
 const componentInput = z
   .object({
     code: z.string().regex(/^[A-Z][A-Z0-9_]{0,15}$/), name: z.string().trim().min(1).max(100), kind: z.enum(["earning", "deduction", "employer_contribution", "tax"]),
-    source: z.enum(["rule", "allowance"]), ruleKey: z.string().max(80).optional(), taxable: z.boolean().optional(), preTax: z.boolean().optional(), sortOrder: z.number().int().min(0).max(10000).optional(),
+    // rule: worked out by a statutory/company rule; allowance: a monthly amount on the compensation record; item: a pay type the company
+    // defines (D181), given per person as a recurring pay item or once as a named one-off payment
+    source: z.enum(["rule", "allowance", "item"]), ruleKey: z.string().max(80).optional(), taxable: z.boolean().optional(), preTax: z.boolean().optional(), sortOrder: z.number().int().min(0).max(10000).optional(),
     // when the component applies (a year-end adjustment replaces the ordinary withholding in the last period of the year or at separation)
     applyWhen: z.enum(["always", "year_end", "not_year_end"]).optional(),
     // a monthly figure (a contribution) in a semi-monthly group: all of it, split equally over the periods, or all in the last period of the month
@@ -74,10 +76,18 @@ const componentInput = z
 const runInput = z.object({ payGroupId: z.string(), periodStart: z.string(), periodEnd: z.string(), payDate: z.string() }).strict();
 const adjustmentInput = z
   .object({
-    employeeId: z.string(), description: z.string().trim().min(1).max(200), amount: z.string().regex(MONEY_RE), taxable: z.boolean().optional(), effectiveDate: z.string().optional(),
+    employeeId: z.string(), description: z.string().trim().min(1).max(200).optional(), amount: z.string().regex(MONEY_RE), taxable: z.boolean().optional(), effectiveDate: z.string().optional(),
     reason: z.string().trim().min(1).max(500), correctsRunId: z.string().optional(),
+    // a named one-off payment or deduction (D181): the pay item it is; the amount is then positive and the item decides earning or deduction
+    componentId: z.string().optional(),
   })
   .strict();
+const payItemInput = z
+  .object({
+    employeeId: z.string(), componentId: z.string(), amount: z.string().regex(/^\d{1,14}(\.\d{1,4})?$/), startDate: z.string(), endDate: z.string().optional(), note: z.string().trim().max(200).optional(),
+  })
+  .strict();
+const stopPayItemInput = z.object({ stopFrom: z.string() }).strict();
 const loanInput = z
   .object({
     employeeId: z.string(), description: z.string().trim().min(1).max(200), principal: z.string().regex(/^\d{1,14}(\.\d{1,4})?$/), periodicRate: z.string().regex(/^0(\.\d{1,8})?$/).optional(),
@@ -152,6 +162,7 @@ export interface AdjustmentView {
   correctsRunId: string | null;
   status: string;
   appliedRunId: string | null;
+  componentId: string | null;
 }
 export interface InstallmentView {
   id: string;
@@ -200,8 +211,28 @@ const lineView = (r: Row): LineView => ({
 });
 const adjustmentView = (r: Row): AdjustmentView => ({
   id: r["id"], employeeId: r["employee_id"], description: r["description"], amount: money(r["amount"]), taxable: r["taxable"], effectiveDate: r["eff_s"], reason: r["reason"],
-  correctsRunId: r["corrects_run_id"], status: r["status"], appliedRunId: r["applied_run_id"],
+  correctsRunId: r["corrects_run_id"], status: r["status"], appliedRunId: r["applied_run_id"], componentId: r["component_id"] ?? null,
 });
+export interface PayItemView {
+  id: string;
+  employeeId: string;
+  componentId: string;
+  componentCode: string;
+  componentName: string;
+  kind: "earning" | "deduction";
+  amount: string;
+  startDate: string;
+  endDate: string | null;
+  note: string | null;
+  stoppedFrom: string | null;
+  createdAt: string;
+}
+const payItemView = (r: Row): PayItemView => ({
+  id: r["id"], employeeId: r["employee_id"], componentId: r["component_id"], componentCode: r["code"], componentName: r["name"], kind: r["kind"], amount: money(r["amount"]),
+  startDate: r["start_s"], endDate: r["end_s"] ?? null, note: r["note"] ?? null, stoppedFrom: r["stop_s"] ?? null, createdAt: (r["created_at"] as Date).toISOString(),
+});
+const PAY_ITEM_SELECT = `SELECT i.*, c.code, c.name, c.kind, c.taxable, c.pre_tax, c.sort_order, to_char(i.start_date,'YYYY-MM-DD') AS start_s, to_char(i.end_date,'YYYY-MM-DD') AS end_s,
+  to_char(i.stopped_from,'YYYY-MM-DD') AS stop_s FROM employee_pay_item i JOIN pay_component c ON c.id = i.component_id`;
 const installmentView = (r: Row): InstallmentView => ({
   id: r["id"], seq: r["seq"], dueDate: r["due_s"], principalPart: money(r["principal_part"]), interestPart: money(r["interest_part"]), amount: money(r["amount"]), status: r["status"], runId: r["run_id"],
 });
@@ -339,7 +370,9 @@ export class PayrollService {
     const v = parseWith(componentInput, input);
     if (RESERVED_CODES.has(v.code)) throw fail(400, "reserved_code", `${v.code} is used by the payroll engine itself.`);
     if (v.source === "allowance" && v.kind !== "earning") throw fail(400, "validation_error", "Invalid request: an allowance is an earning.");
-    if ((v.source === "rule") !== (v.ruleKey !== undefined)) throw fail(400, "validation_error", "Invalid request: a rule component needs ruleKey, an allowance does not take one.");
+    if (v.source === "item" && v.kind !== "earning" && v.kind !== "deduction") throw fail(400, "validation_error", "Invalid request: a pay item is an earning or a deduction.");
+    if (v.source === "item" && (v.remitAgency !== undefined || v.applyWhen !== undefined || v.monthlyBasis !== undefined)) throw fail(400, "validation_error", "Invalid request: a pay item has no remittance agency, timing or monthly basis.");
+    if ((v.source === "rule") !== (v.ruleKey !== undefined)) throw fail(400, "validation_error", "Invalid request: a rule component needs ruleKey, an allowance or pay item does not take one.");
     if (v.preTax && v.kind !== "deduction") throw fail(400, "validation_error", "Invalid request: only a deduction can be pre-tax.");
     if ((v.remitAgency === undefined) !== (v.remitPart === undefined)) throw fail(400, "validation_error", "Invalid request: remitAgency and remitPart go together.");
     if (v.remitPart !== undefined && !((v.remitPart === "employee" && v.kind === "deduction") || ((v.remitPart === "employer" || v.remitPart === "ec") && v.kind === "employer_contribution") || (v.remitPart === "tax" && v.kind === "tax"))) {
@@ -764,7 +797,12 @@ export class PayrollService {
           continue;
         }
         const comp = comps[0]!;
-        const adjustments = await tx.query(`SELECT *, to_char(effective_date,'YYYY-MM-DD') AS eff_s FROM payroll_adjustment WHERE employee_id = $1 AND applied_run_id = $2 ORDER BY effective_date, created_at, id`, [employeeId, runId]);
+        const adjustments = await tx.query(
+          `SELECT a.*, to_char(a.effective_date,'YYYY-MM-DD') AS eff_s, c.code AS component_code, c.pre_tax AS component_pre_tax
+             FROM payroll_adjustment a LEFT JOIN pay_component c ON c.id = a.component_id WHERE a.employee_id = $1 AND a.applied_run_id = $2 ORDER BY a.effective_date, a.created_at, a.id`,
+          [employeeId, runId],
+        );
+        const payItems = await this.payItemsFor(tx, employeeId, run["ps"], run["pe"], re["computed_at"] as Date);
         const installments = await tx.query(
           `SELECT i.*, l.description AS loan_description, l.priority, l.installments AS n_total, to_char(i.due_date,'YYYY-MM-DD') AS due_s FROM loan_installment i JOIN loan l ON l.id = i.loan_id WHERE l.employee_id = $1 AND i.run_id = $2 ORDER BY i.due_date, i.seq`,
           [employeeId, runId],
@@ -782,7 +820,7 @@ export class PayrollService {
         ]);
         let r2;
         try {
-          r2 = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, secret["salary"]!, ytd);
+          r2 = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, payItems, secret["salary"]!, ytd);
         } catch (e) {
           if (!(e instanceof EmployeeProblem)) throw e;
           diff(employeeId, "recompute", "computed", e.message);
@@ -831,9 +869,12 @@ export class PayrollService {
       const comp = comps[0]!;
 
       const adjustments = await tx.query(
-        `SELECT *, to_char(effective_date,'YYYY-MM-DD') AS eff_s FROM payroll_adjustment WHERE employee_id = $1 AND status = 'pending' AND deleted_at IS NULL AND effective_date <= $2::date ORDER BY effective_date, created_at, id`,
+        `SELECT a.*, to_char(a.effective_date,'YYYY-MM-DD') AS eff_s, c.code AS component_code, c.pre_tax AS component_pre_tax
+           FROM payroll_adjustment a LEFT JOIN pay_component c ON c.id = a.component_id
+          WHERE a.employee_id = $1 AND a.status = 'pending' AND a.deleted_at IS NULL AND a.effective_date <= $2::date ORDER BY a.effective_date, a.created_at, a.id`,
         [employeeId, run["pe"]],
       );
+      const payItems = await this.payItemsFor(tx, employeeId, run["ps"], run["pe"], null);
       const installments = await tx.query(
         `SELECT i.*, l.description AS loan_description, l.priority, l.installments AS n_total, to_char(i.due_date,'YYYY-MM-DD') AS due_s FROM loan_installment i JOIN loan l ON l.id = i.loan_id
           WHERE l.employee_id = $1 AND l.status = 'active' AND i.status = 'scheduled' AND i.due_date <= $2::date ORDER BY i.due_date, i.seq`,
@@ -848,8 +889,9 @@ export class PayrollService {
         ps: run["ps"], pe: run["pe"], pd: run["pd"], hpd: String(group["hours_per_day"]), freq: group["frequency"], hired: emp["hired_s"], sep: emp["sep_s"],
         comp: [comp["id"], comp["version"], comp["pay_basis"], comp["daily_rate_factor"], comp["is_minimum_wage_earner"], comp["allowances"]],
         days: days.map((x) => [x["workDate"], x["status"], x["dayType"], x["scheduledMinutes"], x["workedMinutes"], x["lateMinutes"], x["undertimeMinutes"], x["otMinutesApproved"], x["ndMinutes"]]),
-        adj: adjustments.map((a) => [a["id"], String(a["amount"]), a["taxable"]]), loans: installments.map((i) => [i["id"], String(i["amount"])]),
+        adj: adjustments.map((a) => [a["id"], String(a["amount"]), a["taxable"], a["component_code"] ?? null, a["component_pre_tax"] ?? null]), loans: installments.map((i) => [i["id"], String(i["amount"])]),
         rules: rules.map((r) => [r.code, r.versionId]), allowances: allowanceComps.map((a) => [a.code, a.taxable, a.sortOrder]),
+        items: payItems.map((i) => [i["id"], String(i["amount"]), i["code"], i["kind"], i["taxable"], i["pre_tax"], i["sort_order"]]),
       }));
       if (rowRes["status"] === "computed" && rowRes["input_hash"] === hash) return "skipped";
 
@@ -858,7 +900,7 @@ export class PayrollService {
         { key: "salary", blob: comp["basic_rate_enc"], aad: `employee_compensation.basic_rate_enc.${comp["id"]}` },
       ]);
 
-      const out = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, secret["salary"]!, ytd);
+      const out = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, payItems, secret["salary"]!, ytd);
       await tx.query(`DELETE FROM payroll_line WHERE run_employee_id = $1`, [rowRes["id"]]);
       let seq = 0;
       for (const l of out.lines) {
@@ -886,7 +928,7 @@ export class PayrollService {
   }
 
   /** The pipeline for one person, in memory: attendance, basic pay, earnings, gross, contributions, tax, other deductions, net. */
-  private work(run: Row, group: Row, allRules: ComponentRule[], allowanceComps: AllowanceComp[], emp: Row, comp: Row, days: Array<Record<string, any>>, adjustments: Row[], installments: Row[], salary: string, ytd: { taxable: string; tax: string }) {
+  private work(run: Row, group: Row, allRules: ComponentRule[], allowanceComps: AllowanceComp[], emp: Row, comp: Row, days: Array<Record<string, any>>, adjustments: Row[], installments: Row[], payItems: Row[], salary: string, ytd: { taxable: string; tax: string }) {
     type Line = {
       code: string; description: string; kind: string; amount: Decimal; quantity?: Decimal | undefined; rate?: Decimal | undefined; taxable: boolean; preTax: boolean;
       formulaRef?: string | undefined; ruleVersionId?: string | undefined; refType?: string | undefined; refId?: string | undefined;
@@ -985,12 +1027,23 @@ export class PayrollService {
         },
       });
     }
+    // recurring pay items the company defined (D181): an amount every pay, as entered (not pro-rated), in the same order as the components
+    const itemLine = (i: Row): Line => ({
+      code: i["code"], description: i["note"] ? `${i["name"]} (${i["note"]})` : i["name"], kind: i["kind"], amount: round2(i["amount"]),
+      taxable: i["kind"] === "earning" && Boolean(i["taxable"]), preTax: i["kind"] === "deduction" && Boolean(i["pre_tax"]), refType: "employee_pay_item", refId: i["id"],
+    });
+    for (const i of payItems.filter((x) => x["kind"] === "earning")) items.push({ sort: i["sort_order"], code: i["code"], make: () => itemLine(i) });
     items.sort((x, y) => x.sort - y.sort || (x.code < y.code ? -1 : 1));
     for (const it of items) {
       const l = it.make();
       if (l) earn(l);
     }
-    const adjustmentLine = (a: Row): Line => ({ code: "ADJ", description: a["description"], kind: "adjustment", amount: round2(a["amount"]), taxable: new Decimal(a["amount"]).gt(0) && a["taxable"], preTax: false, refType: "payroll_adjustment", refId: a["id"] });
+    // a one-off: free text (code ADJ) or a named pay item (its code); a named pre-tax deduction reduces taxable income like a recurring one
+    const adjustmentLine = (a: Row): Line => ({
+      code: a["component_code"] ?? "ADJ", description: a["description"], kind: "adjustment", amount: round2(a["amount"]), taxable: new Decimal(a["amount"]).gt(0) && a["taxable"],
+      preTax: new Decimal(a["amount"]).lt(0) && Boolean(a["component_pre_tax"]), refType: "payroll_adjustment", refId: a["id"],
+    });
+    const preTaxAdjustment = (a: Row) => new Decimal(a["amount"]).lt(0) && Boolean(a["component_pre_tax"]);
     for (const a of adjustments.filter((x) => new Decimal(x["amount"]).gt(0))) earn(adjustmentLine(a));
 
     // gross is everything so far; taxable income is the taxable part of it
@@ -1022,6 +1075,15 @@ export class PayrollService {
       fixedDeductions = fixedDeductions.plus(l.amount);
       refresh();
     }
+    // pre-tax pay items the company defined, recurring then one-off: they reduce taxable income before tax is worked out
+    for (const l of [...payItems.filter((x) => x["kind"] === "deduction" && x["pre_tax"]).map(itemLine), ...adjustments.filter(preTaxAdjustment).map(adjustmentLine)]) {
+      lines.push(l);
+      const abs = l.amount.abs();
+      preTaxTotal = preTaxTotal.plus(abs);
+      taxable = taxable.minus(abs);
+      fixedDeductions = fixedDeductions.plus(abs);
+      refresh();
+    }
     let employer = new Decimal(0);
     for (const r of rules.filter((x) => x.kind === "employer_contribution")) {
       const v = nonNegative(r);
@@ -1044,7 +1106,12 @@ export class PayrollService {
       lines.push(l);
       fixedDeductions = fixedDeductions.plus(l.amount);
     }
-    for (const a of adjustments.filter((x) => new Decimal(x["amount"]).lt(0))) {
+    for (const i of payItems.filter((x) => x["kind"] === "deduction" && !x["pre_tax"])) {
+      const l = itemLine(i);
+      lines.push(l);
+      fixedDeductions = fixedDeductions.plus(l.amount);
+    }
+    for (const a of adjustments.filter((x) => new Decimal(x["amount"]).lt(0) && !preTaxAdjustment(x))) {
       const l = adjustmentLine(a);
       lines.push(l);
       fixedDeductions = fixedDeductions.plus(l.amount.abs());
@@ -1218,19 +1285,106 @@ export class PayrollService {
     const eff = v.effectiveDate ?? this.today();
     if (!isDate(eff)) throw fail(400, "validation_error", "Invalid request: effectiveDate must be a real date.");
     if (!isUuid(v.employeeId)) throw notFound("Employee");
+    if (v.componentId === undefined && v.description === undefined) throw fail(400, "validation_error", "Invalid request: give a description, or the pay item (componentId) this payment is.");
+    if (v.componentId !== undefined && new Decimal(v.amount).isNegative()) throw fail(400, "validation_error", "Invalid request: for a named pay item give a positive amount; the item decides whether it is paid or deducted.");
     return this.d.db.withTenant(tenantId, async (tx) => {
       if ((await tx.query(`SELECT 1 FROM employee WHERE id = $1 AND deleted_at IS NULL`, [v.employeeId])).length === 0) throw notFound("Employee");
       if (v.correctsRunId !== undefined) {
         if (!isUuid(v.correctsRunId) || (await tx.query(`SELECT 1 FROM payroll_run WHERE id = $1`, [v.correctsRunId])).length === 0) throw notFound("Payroll run");
       }
+      let description = v.description ?? "";
+      let amount = new Decimal(v.amount);
+      let taxable = v.taxable ?? true;
+      if (v.componentId !== undefined) {
+        const c = await this.itemComponent(tx, v.componentId);
+        description = v.description ?? c["name"];
+        amount = c["kind"] === "deduction" ? amount.neg() : amount;
+        taxable = c["kind"] === "earning" ? Boolean(c["taxable"]) : false;
+      }
       const id = newId();
       await tx.query(
-        `INSERT INTO payroll_adjustment (id, tenant_id, employee_id, description, amount, taxable, effective_date, reason, corrects_run_id, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7::date,$8,$9,$10)`,
-        [id, tenantId, v.employeeId, v.description, new Decimal(v.amount).toFixed(4), v.taxable ?? true, eff, v.reason, v.correctsRunId ?? null, principal.userId],
+        `INSERT INTO payroll_adjustment (id, tenant_id, employee_id, description, amount, taxable, effective_date, reason, corrects_run_id, component_id, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7::date,$8,$9,$10,$11)`,
+        [id, tenantId, v.employeeId, description, amount.toFixed(4), taxable, eff, v.reason, v.correctsRunId ?? null, v.componentId ?? null, principal.userId],
       );
-      await recordAudit(tx, { tenantId, action: "payroll_adjustment.create", entity: "payroll_adjustment", entityId: id, actorUserId: principal.userId, reason: v.reason, after: { employeeId: v.employeeId, amount: money(v.amount), correctsRunId: v.correctsRunId ?? null }, occurredAt: this.d.clock.now() });
+      await recordAudit(tx, { tenantId, action: "payroll_adjustment.create", entity: "payroll_adjustment", entityId: id, actorUserId: principal.userId, reason: v.reason, after: { employeeId: v.employeeId, amount: money(amount), correctsRunId: v.correctsRunId ?? null, componentId: v.componentId ?? null }, occurredAt: this.d.clock.now() });
       return adjustmentView((await tx.query(`SELECT *, to_char(effective_date,'YYYY-MM-DD') AS eff_s FROM payroll_adjustment WHERE id = $1`, [id]))[0]!);
     });
+  }
+
+  /** An active pay item component (source 'item'), or a 400 naming the problem. */
+  private async itemComponent(tx: Tx, componentId: string): Promise<Row> {
+    if (!isUuid(componentId)) throw fail(400, "validation_error", "Invalid request: componentId must be an id.");
+    const [c] = await tx.query(`SELECT * FROM pay_component WHERE id = $1 AND deleted_at IS NULL`, [componentId]);
+    if (!c) throw fail(400, "unknown_component", "There is no such pay item.");
+    if (c["source"] !== "item") throw fail(400, "not_a_pay_item", `${c["code"]} is not a pay item the company defined (it is a ${c["source"]} component).`);
+    if (!c["active"]) throw fail(409, "component_inactive", `${c["code"]} is switched off.`);
+    return c;
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Recurring pay items (D181): an amount every pay, from a start date to an optional end date. Never edited in place.
+  // ---------------------------------------------------------------------------------------------------------------
+
+  async createPayItem(tenantId: string, principal: Principal, input: unknown): Promise<PayItemView> {
+    this.need(principal, tenantId, "payroll.prepare");
+    const v = parseWith(payItemInput, input);
+    if (!isUuid(v.employeeId)) throw notFound("Employee");
+    if (!isDate(v.startDate) || (v.endDate !== undefined && !isDate(v.endDate))) throw fail(400, "validation_error", "Invalid request: startDate and endDate must be real dates.");
+    if (v.endDate !== undefined && v.endDate < v.startDate) throw fail(400, "validation_error", "Invalid request: endDate is before startDate.");
+    if (new Decimal(v.amount).isZero()) throw fail(400, "validation_error", "Invalid request: the amount cannot be zero.");
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      if ((await tx.query(`SELECT 1 FROM employee WHERE id = $1 AND deleted_at IS NULL`, [v.employeeId])).length === 0) throw notFound("Employee");
+      const c = await this.itemComponent(tx, v.componentId);
+      const id = newId();
+      await tx.query(
+        // created_at from the service clock, like computed_at, so "as it was when the run was computed" compares like with like
+        `INSERT INTO employee_pay_item (id, tenant_id, employee_id, component_id, amount, start_date, end_date, note, created_by, created_at) VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9,$10)`,
+        [id, tenantId, v.employeeId, v.componentId, new Decimal(v.amount).toFixed(4), v.startDate, v.endDate ?? null, v.note || null, principal.userId, this.d.clock.now()],
+      );
+      await recordAudit(tx, { tenantId, action: "pay_item.create", entity: "employee_pay_item", entityId: id, actorUserId: principal.userId, after: { employeeId: v.employeeId, component: c["code"], amount: money(v.amount), startDate: v.startDate, endDate: v.endDate ?? null }, occurredAt: this.d.clock.now() });
+      return payItemView((await tx.query(`${PAY_ITEM_SELECT} WHERE i.id = $1`, [id]))[0]!);
+    });
+  }
+
+  async listPayItems(tenantId: string, principal: Principal, o: { employeeId?: unknown; includeStopped?: unknown }): Promise<{ items: PayItemView[] }> {
+    this.need(principal, tenantId, "payroll.read");
+    if (o.employeeId !== undefined && !isUuid(o.employeeId)) throw fail(400, "validation_error", "employeeId must be an id.");
+    const all = o.includeStopped === "true" || o.includeStopped === true;
+    const rows = await this.d.db.withTenant(tenantId, (tx) =>
+      tx.query(`${PAY_ITEM_SELECT} WHERE i.deleted_at IS NULL AND ($1::uuid IS NULL OR i.employee_id = $1) AND ($2 OR i.stopped_at IS NULL) ORDER BY i.employee_id, c.kind, c.sort_order, c.code, i.start_date LIMIT 2000`, [o.employeeId ?? null, all]),
+    );
+    return { items: rows.map(payItemView) };
+  }
+
+  /** Stops a recurring item from a date on (pays whose period starts on or after it no longer get it). Pays already computed keep it. */
+  async stopPayItem(tenantId: string, principal: Principal, id: string, input: unknown): Promise<PayItemView> {
+    if (!isUuid(id)) throw notFound("Pay item");
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const [row] = await tx.query(`SELECT * FROM employee_pay_item WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+      if (!row) throw notFound("Pay item");
+      this.need(principal, tenantId, "payroll.prepare");
+      const v = parseWith(stopPayItemInput, input);
+      if (!isDate(v.stopFrom)) throw fail(400, "validation_error", "Invalid request: stopFrom must be a real date.");
+      if (row["stopped_at"]) throw fail(409, "already_stopped", "This pay item is already stopped.");
+      await tx.query(`UPDATE employee_pay_item SET stopped_at = $2, stopped_from = $3::date, stopped_by = $4, updated_by = $4 WHERE id = $1`, [id, this.d.clock.now(), v.stopFrom, principal.userId]);
+      await recordAudit(tx, { tenantId, action: "pay_item.stop", entity: "employee_pay_item", entityId: id, actorUserId: principal.userId, after: { stopFrom: v.stopFrom }, occurredAt: this.d.clock.now() });
+      return payItemView((await tx.query(`${PAY_ITEM_SELECT} WHERE i.id = $1`, [id]))[0]!);
+    });
+  }
+
+  /**
+   * The recurring items that apply to a pay period: started by its end, not ended before its start, and not stopped from its start or
+   * earlier. `asOf` (a past computation time) reads the rows as they were then, so a locked run is recomputed from the same inputs.
+   */
+  private async payItemsFor(tx: Tx, employeeId: string, ps: string, pe: string, asOf: Date | null): Promise<Row[]> {
+    return tx.query(
+      `${PAY_ITEM_SELECT}
+        WHERE i.employee_id = $1 AND i.deleted_at IS NULL AND i.start_date <= $3::date AND (i.end_date IS NULL OR i.end_date >= $2::date)
+          AND ($4::timestamptz IS NULL OR i.created_at <= $4)
+          AND (i.stopped_at IS NULL OR i.stopped_from > $2::date OR ($4::timestamptz IS NOT NULL AND i.stopped_at >= $4))
+        ORDER BY c.sort_order, c.code, i.start_date, i.id`,
+      [employeeId, ps, pe, asOf],
+    );
   }
 
   async listAdjustments(tenantId: string, principal: Principal, o: { employeeId?: unknown; status?: unknown }): Promise<{ items: AdjustmentView[] }> {

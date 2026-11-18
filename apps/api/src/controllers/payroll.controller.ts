@@ -179,6 +179,27 @@ export class PayrollController {
     return this.s.payroll.rulesStatus(principal.tenantId, principal);
   }
 
+  // recurring pay items (D181): an amount every pay for one person, from a company-defined pay item
+  @Get("pay-items")
+  async payItems(@Query("employeeId") employeeId: string | undefined, @Query("includeStopped") includeStopped: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.listPayItems(principal.tenantId, principal, { employeeId, includeStopped });
+  }
+
+  @Post("pay-items")
+  @HttpCode(201)
+  async createPayItem(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.createPayItem(principal.tenantId, principal, body);
+  }
+
+  @Post("pay-items/:id/stop")
+  @HttpCode(200)
+  async stopPayItem(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.stopPayItem(principal.tenantId, principal, id, body);
+  }
+
   @Get("adjustments")
   async adjustments(@Query("employeeId") employeeId: string | undefined, @Query("status") status: string | undefined, @Req() req: HttpRequest) {
     const { principal } = authOf(req);

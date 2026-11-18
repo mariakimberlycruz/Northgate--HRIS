@@ -20,6 +20,7 @@ packages:
   - "platform/notifications"
   - "platform/hr"
   - "platform/documents"
+  - "platform/pdf"
 
 # msgpackr-extract is an optional native speed-up (BullMQ falls back to pure JS). Explicitly not run.
 allowBuilds:

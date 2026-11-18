@@ -5,6 +5,7 @@ import { Body, ErrorNote } from "../ui/kit";
 import { Page } from "../ui/shell";
 import { AccessLogScreen, AnnouncementsScreen, AuditScreen, DashboardScreen, IntegrationsScreen, PlatformPackScreen, ReportsScreen, RulesScreen, RuleSetScreen, SettingsScreen, UsersScreen } from "./admin";
 import { ApprovalsScreen, WorkflowScreen, WorkflowsScreen } from "./approvals";
+import { CertificatesScreen } from "./certificates";
 import { DirectoryScreen, LeaveScreen, NotificationsScreen, PayslipsScreen, TeamScreen, TimeScreen } from "./ess";
 import { MoreScreen } from "./more";
 import { ImportScreen, OrgScreen } from "./org";
@@ -24,6 +25,7 @@ const ess: RouteDef[] = [
   { pattern: "/leave", label: "Leave", section: "ess", menu: true, icon: "airplane-outline", gate: can("leave.request"), render: ({ me }) => <LeaveScreen me={me} /> },
   { pattern: "/approvals", label: "Approvals", section: "ess", menu: true, icon: "checkbox-outline", gate: approver, render: () => <ApprovalsScreen /> },
   { pattern: "/payslips", label: "Payslips", section: "ess", menu: true, icon: "receipt-outline", gate: can("payslip.read"), render: () => <PayslipsScreen /> },
+  { pattern: "/certificates", label: "Certificates", section: "ess", menu: true, icon: "ribbon-outline", gate: (m) => m.employee !== null && can("coe.request")(m), render: () => <CertificatesScreen /> },
   { pattern: "/team", label: "My team", section: "ess", menu: true, icon: "people-circle-outline", gate: (m) => m.isManager, render: ({ me }) => <TeamScreen me={me} /> },
   { pattern: "/directory", label: "Directory", section: "ess", menu: true, icon: "book-outline", gate: can("directory.read"), render: ({ query }) => <DirectoryScreen {...(query["q"] ? { initial: query["q"] } : {})} /> },
   { pattern: "/notifications", label: "Notifications", section: "ess", menu: true, icon: "notifications-outline", gate: anyone, render: () => <NotificationsScreen /> },

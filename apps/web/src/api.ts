@@ -148,6 +148,24 @@ export async function download(path: string, filename: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+/** Sends a body and opens the file that comes back (a document preview) in a new tab; saves it if the browser blocks the tab. */
+export async function openPosted(path: string, body: unknown, filename: string): Promise<void> {
+  let res = await raw("POST", path, body, access);
+  if (res.status === 401 && (await refresh())) res = await raw("POST", path, body, access);
+  if (!res.ok) return fail(res);
+  const url = URL.createObjectURL(await res.blob());
+  const tab = window.open(url, "_blank", "noopener");
+  if (!tab) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 export async function login(input: { tenantSlug: string; email: string; password: string; totpCode?: string }): Promise<{ needsEnrollment: boolean }> {
   const res = await raw("POST", "/v1/auth/login", { ...input, ...(input.totpCode ? { totpCode: input.totpCode } : {}) });
   if (!res.ok) return fail(res);

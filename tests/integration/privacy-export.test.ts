@@ -24,7 +24,7 @@ describe("an employee's own export", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body).toMatchObject({ format: "json", filename: expect.stringMatching(/^my-data-.*\.json$/) });
     const data = JSON.parse(r.body.content);
-    expect(Object.keys(data.sections).sort()).toEqual(["account", "attendance", "compensation", "consent", "documents", "employment", "governmentIds", "leave", "notices", "payslips", "privacyRequests", "profile"].sort());
+    expect(Object.keys(data.sections).sort()).toEqual(["account", "attendance", "compensation", "consent", "documents", "employment", "governmentIds", "leave", "notices", "payslips", "privacyRequests", "profile", "certificates"].sort());
     expect(data.sections.profile).toMatchObject({ employeeNo: W.emp.employeeNo, firstName: expect.any(String), workEmail: W.emp.email.length ? expect.any(String) : expect.anything() });
     expect(data.sections.consent.length).toBe(1);
     expect(data.sections.employment.length).toBeGreaterThan(0);

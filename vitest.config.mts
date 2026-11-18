@@ -23,6 +23,7 @@ export default defineConfig({
       "@northgate/platform-notifications": src("./platform/notifications/src/index.ts"),
       "@northgate/platform-hr": src("./platform/hr/src/index.ts"),
       "@northgate/platform-documents": src("./platform/documents/src/index.ts"),
+      "@northgate/platform-pdf": src("./platform/pdf/src/index.ts"),
       "@northgate/platform-workflow": src("./platform/workflow/src/index.ts"),
       "@northgate/validation": src("./packages/validation/src/index.ts"),
     },

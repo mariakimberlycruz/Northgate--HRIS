@@ -70,6 +70,10 @@ export const PERMISSIONS = [
   "privacy.read",
   "privacy.manage",
   "privacy.purge",
+  // certificates of employment and document settings (D182, D180)
+  "coe.request",
+  "coe.manage",
+  "document.manage",
 ] as const;
 const KNOWN = new Set<string>(PERMISSIONS);
 // rules.verify belongs to the platform: the vendor's payroll specialist verifies statutory rules for every tenant
@@ -100,6 +104,9 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     privileged: true,
     fieldRules: ["salary", "bank_account", "sss_no", "philhealth_no", "pagibig_no", "tin"],
     grants: [
+      { permission: "coe.request", scope: "own" },
+      { permission: "coe.manage", scope: "tenant" },
+      { permission: "document.manage", scope: "tenant" },
       { permission: "user.read", scope: "tenant" },
       { permission: "user.manage", scope: "tenant" },
       { permission: "role.read", scope: "tenant" },
@@ -136,6 +143,9 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     // salary and bank account are granted separately (BRS 4); government IDs are needed for HR records
     fieldRules: ["sss_no", "philhealth_no", "pagibig_no", "tin"],
     grants: [
+      { permission: "coe.request", scope: "own" },
+      { permission: "coe.manage", scope: "tenant" },
+      { permission: "document.manage", scope: "tenant" },
       { permission: "user.read", scope: "company" },
       { permission: "user.manage", scope: "company" },
       { permission: "role.read", scope: "company" },
@@ -165,6 +175,8 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     privileged: true,
     fieldRules: ["salary", "bank_account", "sss_no", "philhealth_no", "pagibig_no", "tin"],
     grants: [
+      { permission: "coe.request", scope: "own" },
+      { permission: "coe.manage", scope: "tenant" },
       { permission: "user.read", scope: "own" },
       { permission: "employee.read", scope: "company" },
       { permission: "compensation.manage", scope: "company" },
@@ -186,6 +198,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     privileged: true,
     fieldRules: ["salary"],
     grants: [
+      { permission: "coe.request", scope: "own" },
       { permission: "user.read", scope: "own" },
       { permission: "employee.read", scope: "company" },
       { permission: "org.read", scope: "company" },
@@ -201,6 +214,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     name: "Manager",
     privileged: false,
     grants: [
+      { permission: "coe.request", scope: "own" },
       { permission: "user.read", scope: "team" },
       { permission: "user.read", scope: "own" },
       { permission: "employee.read", scope: "team" },
@@ -224,6 +238,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     // their own salary and IDs: the record-level scope (own) is what limits this to themselves
     fieldRules: ["salary", "bank_account", "sss_no", "philhealth_no", "pagibig_no", "tin"],
     grants: [
+      { permission: "coe.request", scope: "own" },
       { permission: "user.read", scope: "own" },
       { permission: "employee.read", scope: "own" },
       { permission: "org.read", scope: "tenant" },
@@ -240,6 +255,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     name: "Auditor / Read-only",
     privileged: false,
     grants: [
+      { permission: "coe.request", scope: "own" },
       { permission: "user.read", scope: "tenant" },
       { permission: "role.read", scope: "tenant" },
       { permission: "employee.read", scope: "company" },
@@ -257,6 +273,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     privileged: true,
     // no field rules: the officer never reads a government number, bank account or salary (an export for a request shows only that they are on file)
     grants: [
+      { permission: "coe.request", scope: "own" },
       { permission: "user.read", scope: "own" },
       { permission: "directory.read", scope: "tenant" },
       { permission: "privacy.read", scope: "tenant" },

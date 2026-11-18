@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseCsv } from "@northgate/platform-payroll";
+import { pdfText } from "./pdf-text";
 import { createTestContext, type TestContext } from "./harness";
 import { payrollWorld, type PayrollWorld } from "./payroll-helpers";
 
@@ -134,8 +135,8 @@ describe("exports", () => {
   it("a PDF export is a PDF, and a masked column stays masked in the file", async () => {
     const ex = await R().exportReport(T(), W.mgr.principal, "employee_roster", { format: "pdf" });
     const { bytes } = await R().downloadExport(T(), W.mgr.principal, ex.id);
-    const text = bytes.toString("latin1");
-    expect(text.startsWith("%PDF-")).toBe(true);
+    expect(bytes.toString("latin1").startsWith("%PDF-")).toBe(true);
+    const text = pdfText(bytes);
     expect(text).toContain("Masked columns: basic_rate");
     expect(text).not.toMatch(/26100|26,100/);
     const csv = await R().exportReport(T(), W.mgr.principal, "employee_roster", { format: "csv" });

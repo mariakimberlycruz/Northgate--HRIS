@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseCsv } from "@northgate/platform-payroll";
 import { createTestContext, type TestContext } from "./harness";
+import { pdfText, printed } from "./pdf-text";
 import { payrollWorld, type PayrollWorld } from "./payroll-helpers";
 
 // Block 12: payslips, register, bank file, journal, remittance and BIR data, variance, and the parallel-run comparison (AC-27), on the
@@ -53,10 +54,10 @@ describe("payslips", () => {
     const emp = (await q(`SELECT employee_no FROM employee WHERE id = $1`, [W.emp.empId]))[0].employee_no as string;
     const mine = outs.find((o) => o.employeeId === W.emp.empId)!;
     const { bytes } = await O().download(T(), W.officer, mine.id);
-    const text = bytes.toString("latin1");
-    expect(text.startsWith("%PDF-")).toBe(true);
+    expect(bytes.toString("latin1").startsWith("%PDF-")).toBe(true);
+    const text = pdfText(bytes);
     expect(text).toContain(emp);
-    expect(text).toContain((await nets(first))[emp]!.net.toFixed(2));
+    expect(text).toContain(printed((await nets(first))[emp]!.net));
     void net;
     // what sits in object storage is ciphertext, never the PDF
     const [row] = await q(`SELECT storage_key FROM payroll_output WHERE id = $1`, [mine.id]);
