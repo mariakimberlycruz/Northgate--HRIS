@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ApiError, download, login, request, type Announcement, type BalanceLine, type DirectoryItem, type LeaveRequest, type Me, type Notice, type Payslip, type Task } from "./api";
 import { Enrollment } from "./staff/enroll";
+import { MyTimeDashboard } from "./mytime";
+import { TeamTimeCard } from "./teamtime";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, messageOf, PageHeading, Status, todayIso, useLoad } from "./ui";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -97,7 +99,10 @@ export function HomePage({ me }: { me: Me }) {
       ) : (
         <p className="muted">Your account has no employee record, so leave and payslips are not available.</p>
       )}
+      {me.employee ? <MyTimeDashboard me={me} /> : null}
+      {me.isManager ? <TeamTimeCard me={me} /> : null}
       <div className="grid">
+        {me.employee ? null : (
         <Card title="Leave balances">
           {balances.loading ? <Loading what="balances" /> : <ErrorNote error={balances.error} />}
           {balances.data && balances.data.balances.length === 0 ? <p className="muted">No leave balances yet.</p> : null}
@@ -113,7 +118,8 @@ export function HomePage({ me }: { me: Me }) {
             Request leave
           </a>
         </Card>
-        {me.isManager || pending > 0 ? (
+        )}
+        {!me.employee && (me.isManager || pending > 0) ? (
           <Card title="Waiting for your decision">
             {tasks.loading ? <Loading what="approvals" /> : <ErrorNote error={tasks.error} />}
             <p className="big" aria-live="polite">
@@ -164,10 +170,10 @@ export function HomePage({ me }: { me: Me }) {
 // Leave: request center
 // ---------------------------------------------------------------------------------------------------------------------
 
-export function LeavePage({ me }: { me: Me }) {
+export function LeavePage({ me, initialType }: { me: Me; initialType?: string }) {
   const balances = useLoad(() => (me.employee ? request<{ balances: BalanceLine[] }>("GET", `/v1/leave/employees/${me.employee.id}/balance`) : Promise.resolve({ balances: [] })), [me.employee?.id]);
   const mine = useLoad(() => request<{ items: LeaveRequest[] }>("GET", `/v1/leave/requests?employeeId=${me.employee?.id ?? ""}`), [me.employee?.id]);
-  const [typeId, setType] = useState("");
+  const [typeId, setType] = useState(initialType ?? "");
   const [start, setStart] = useState(todayIso());
   const [end, setEnd] = useState(todayIso());
   const [part, setPart] = useState("full");
@@ -430,7 +436,7 @@ export function PayslipsPage() {
 // Team (managers)
 // ---------------------------------------------------------------------------------------------------------------------
 
-export function TeamPage() {
+export function TeamPage({ me }: { me: Me }) {
   const from = todayIso();
   const to = new Date(Date.parse(`${from}T00:00:00Z`) + 30 * 86_400_000).toISOString().slice(0, 10);
   const people = useLoad(() => request<{ items: DirectoryItem[] }>("GET", "/v1/directory?limit=200"), []);
@@ -440,6 +446,7 @@ export function TeamPage() {
   return (
     <>
       <PageHeading>My team</PageHeading>
+      <TeamTimeCard me={me} />
       <Card title="Who is away in the next 30 days">
         {cal.loading ? <Loading what="the calendar" /> : <ErrorNote error={cal.error} />}
         {cal.data && cal.data.entries.length === 0 ? <p className="muted">No one on your team has leave planned.</p> : null}
@@ -484,9 +491,9 @@ export function TeamPage() {
 // Directory
 // ---------------------------------------------------------------------------------------------------------------------
 
-export function DirectoryPage() {
-  const [q, setQ] = useState("");
-  const [term, setTerm] = useState("");
+export function DirectoryPage({ initial = "" }: { initial?: string }) {
+  const [q, setQ] = useState(initial);
+  const [term, setTerm] = useState(initial);
   const [page, setPage] = useState(0);
   const size = 20;
   useEffect(() => {

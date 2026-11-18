@@ -23,6 +23,9 @@ pnpm --filter @northgate/web build   # static files in apps/web/dist
 ```
 Sign in with a company id (the tenant slug), work email and password. The screens: home, leave, approvals (managers), payslips, my team (managers), directory, notifications. It is installable on a phone (manifest and a service worker that keeps the app shell and never an API response).
 
+## The phone app (iOS and Android)
+React Native (Expo) in `apps/mobile`, over the same `/v1` API, with every screen of the web app plus an operations overview, a time clock and biometric unlock. It is not part of the pnpm workspace; see `apps/mobile/README.md` to run and build it.
+
 ## Layout
 See BRS 16.1. `platform/adapters` is the only place provider SDKs may be imported (enforced by lint).
 The scheduler role's entry point lives in `apps/worker` (`scheduler.ts`); one image runs all three roles via `ROLE`.

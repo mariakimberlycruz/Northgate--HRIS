@@ -1,6 +1,6 @@
 // Keeps the app shell so Northgate opens when the connection is poor. It never stores a response from the API (/v1): pay, leave and
 // directory data must not sit in a cache on a shared phone.
-const CACHE = "northgate-shell-v1";
+const CACHE = "northgate-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {

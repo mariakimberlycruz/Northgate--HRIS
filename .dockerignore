@@ -7,3 +7,4 @@
 infra/terraform/**/.terraform
 inputs
 outputs
+apps/mobile

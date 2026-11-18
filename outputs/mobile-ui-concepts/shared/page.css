@@ -1,0 +1,43 @@
+/* Gallery chrome + phone frame (shared, neutral). Concept CSS styles only what is inside .screen. */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: #E9EAEE; color: #16181D; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.pg { max-width: 2040px; margin: 0 auto; padding: 28px 32px 48px; }
+.pg-h { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+.pg-back { color: #4A5160; text-decoration: none; font-size: 13px; border: 1px solid #C9CCD4; border-radius: 99px; padding: 6px 12px; background: #fff; }
+.pg-back:hover { background: #F4F5F7; }
+.pg-t { display: flex; align-items: center; gap: 14px; }
+.pg-n { font: 600 13px/1 ui-monospace, Menlo, monospace; background: #16181D; color: #fff; border-radius: 8px; padding: 8px 10px; }
+.pg-t h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+.pg-t p { margin: 2px 0 0; color: #5B6270; }
+.pg-sw { display: flex; gap: 6px; margin-left: auto; }
+.pg-sw i { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #C9CCD4; }
+.pg-d { max-width: 980px; color: #3A404C; margin: 14px 0 22px; }
+.pg-row { display: flex; gap: 26px; overflow-x: auto; padding: 4px 4px 18px; }
+figure { margin: 0; flex: none; }
+figcaption { font-size: 12px; color: #5B6270; margin: 0 0 8px 6px; font-weight: 600; letter-spacing: .02em; }
+.phone { position: relative; width: 360px; height: 760px; border-radius: 48px; padding: 10px; background: #111317; box-shadow: 0 30px 60px -20px rgba(15, 20, 30, .45), inset 0 0 0 2px #2A2D33; }
+.notch { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); width: 104px; height: 28px; border-radius: 20px; background: #000; z-index: 30; }
+.screen { position: relative; width: 100%; height: 100%; border-radius: 38px; overflow: hidden; display: flex; flex-direction: column; isolation: isolate; }
+.scroll { flex: 1; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.scroll::-webkit-scrollbar { display: none; }
+.toast { position: absolute; left: 50%; bottom: 104px; transform: translate(-50%, 16px); opacity: 0; transition: .25s; z-index: 40; background: #16181D; color: #fff; padding: 10px 16px; border-radius: 14px; font-size: 13px; white-space: nowrap; pointer-events: none; box-shadow: 0 10px 24px rgba(0,0,0,.3); }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+[data-row] { transition: opacity .25s; }
+[data-row].done { opacity: .45; }
+[data-sheet] { position: absolute; inset: 0; z-index: 35; display: none; }
+[data-sheet].open { display: block; }
+button { font: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 3px solid #4C8DFF; outline-offset: 2px; }
+.pg-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 12px; }
+.pg-notes div { background: #fff; border: 1px solid #D9DCE2; border-radius: 14px; padding: 14px 16px; }
+.pg-notes h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #5B6270; }
+.pg-notes p { margin: 0; font-size: 13px; color: #2A2F38; }
+.pg-notes code { font: 12px ui-monospace, Menlo, monospace; background: #F1F2F5; padding: 1px 5px; border-radius: 5px; }
+.pg-foot { color: #6B7280; font-size: 12px; margin-top: 18px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+.pg-web { overflow-x: auto; padding: 4px 4px 18px; }
+.phone.web { width: 1280px; height: 780px; border-radius: 14px; padding: 0; background: #fff; box-shadow: 0 30px 60px -24px rgba(15,20,30,.4), 0 0 0 1px #C9CCD4; }
+.phone.web .screen { border-radius: 14px; }
+.phone.web .toast { bottom: 40px; }

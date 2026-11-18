@@ -185,9 +185,14 @@ describe("keyboard and screen-reader behaviour", () => {
 // ---------------------------------------------------------------------------------------------------------------------
 // Colour contrast, worked out from the real stylesheet (jsdom cannot lay the page out)
 // ---------------------------------------------------------------------------------------------------------------------
-describe("colour contrast from the stylesheet (WCAG 1.4.3 and 1.4.11)", () => {
+describe("colour contrast from the stylesheet, light and dark themes (WCAG 1.4.3 and 1.4.11)", () => {
   const css = readFileSync(join(__dirname, "styles.css"), "utf8");
-  const vars = Object.fromEntries([...css.matchAll(/--([a-z-]+):\s*(#[0-9a-fA-F]{6})/g)].map((m) => [m[1]!, m[2]!]));
+  // each theme is one block of custom properties: light is :root (the default), dark is :root[data-theme="dark"]
+  const block = (selector: string): Record<string, string> => {
+    const start = css.indexOf(`${selector} {`);
+    const body = css.slice(start, css.indexOf("}", start));
+    return Object.fromEntries([...body.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})/g)].map((m) => [m[1]!, m[2]!]));
+  };
   const lum = (hex: string): number => {
     const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
     return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
@@ -196,13 +201,25 @@ describe("colour contrast from the stylesheet (WCAG 1.4.3 and 1.4.11)", () => {
     const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
     return (hi! + 0.05) / (lo! + 0.05);
   };
-  const text: Array<[string, string, string]> = [
-    ["body text", vars["ink"]!, "#ffffff"], ["muted text", vars["muted"]!, "#ffffff"], ["muted on the soft background", vars["muted"]!, vars["soft"]!], ["brand text and links", vars["brand"]!, "#ffffff"],
-    ["header and primary button", vars["brand-ink"]!, vars["brand"]!], ["success note", vars["ok-ink"]!, vars["ok-bg"]!], ["error note", vars["err-ink"]!, vars["err-bg"]!], ["navigation text", vars["ink"]!, vars["soft"]!],
-    ["approved badge", "#065f46", "#ecfdf5"], ["pending badge", "#92400e", "#fffbeb"], ["declined badge", "#991b1b", "#fef2f2"], ["hovered button", vars["brand"]!, "#eff6ff"], ["primary button, hovered", "#ffffff", "#1e3a8a"],
-    ["unverified-rules banner", "#78350f", "#fffbeb"], ["information banner", "#1e3a8a", "#eff6ff"], ["subnav link", vars["brand"]!, "#ffffff"], ["subnav link, current", vars["brand-ink"]!, vars["brand"]!],
-  ];
-  for (const [what, fg, bg] of text) it(`${what} is at least 4.5:1`, () => expect(ratio(fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5));
-  const nonText: Array<[string, string, string]> = [["input and card borders", vars["line"]!, "#ffffff"], ["focus ring", vars["focus"]!, "#ffffff"], ["focus ring on the blue header", "#ffffff", vars["brand"]!]];
-  for (const [what, fg, bg] of nonText) it(`${what} are at least 3:1`, () => expect(ratio(fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(3));
+  for (const [theme, selector] of [["light", ":root"], ["dark", ':root[data-theme="dark"]']] as const) {
+    const v = block(selector);
+    it(`${theme}: every colour the checks need is defined`, () => {
+      for (const k of ["bg", "surface", "surface2", "ink", "muted", "faint", "brand", "brand-ink", "brand-hover", "brand-soft", "line", "soft", "ok-bg", "ok-ink", "err-bg", "err-ink", "warn-bg", "warn-ink", "info-bg", "info-ink", "focus"]) expect(v[k], `${theme} --${k}`).toMatch(/^#/);
+    });
+    const text: Array<[string, string, string]> = [
+      ["body text on the page", v["ink"]!, v["bg"]!], ["body text on a card", v["ink"]!, v["surface"]!], ["body text in a field", v["ink"]!, v["surface2"]!],
+      ["muted text on a card", v["muted"]!, v["surface"]!], ["muted text on the page", v["muted"]!, v["bg"]!], ["muted text on the soft background", v["muted"]!, v["soft"]!], ["faint text on a card", v["faint"]!, v["surface"]!],
+      ["brand text and links on a card", v["brand"]!, v["surface"]!], ["brand text on the page", v["brand"]!, v["bg"]!], ["current navigation item", v["brand"]!, v["brand-soft"]!],
+      ["primary button", v["brand-ink"]!, v["brand"]!], ["primary button, hovered", v["brand-ink"]!, v["brand-hover"]!],
+      ["success note and badge", v["ok-ink"]!, v["ok-bg"]!], ["error note and badge", v["err-ink"]!, v["err-bg"]!], ["warning banner and badge", v["warn-ink"]!, v["warn-bg"]!], ["information banner and badge", v["info-ink"]!, v["info-bg"]!],
+      ["navigation text", v["muted"]!, v["surface"]!],
+    ];
+    for (const [what, fg, bg] of text) it(`${theme}: ${what} is at least 4.5:1`, () => expect(ratio(fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5));
+    const nonText: Array<[string, string, string]> = [["input borders", v["line"]!, v["surface2"]!], ["focus ring on a card", v["focus"]!, v["surface"]!], ["focus ring on the page", v["focus"]!, v["bg"]!]];
+    for (const [what, fg, bg] of nonText) it(`${theme}: ${what} are at least 3:1`, () => expect(ratio(fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(3));
+  }
+  it("the queue count on the navigation is readable", () => {
+    expect(css).toContain("background: #f5b83d; color: #1a1200;");
+    expect(ratio("#1a1200", "#f5b83d")).toBeGreaterThanOrEqual(4.5);
+  });
 });

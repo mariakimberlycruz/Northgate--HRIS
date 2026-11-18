@@ -1,4 +1,4 @@
-import { staffCan, type RouteDef } from "../routes";
+import { auditRoles, staffCan, type RouteDef } from "../routes";
 import { AccessLogPage, AuditPage } from "./admin-logs";
 import { DashboardPage, ReportsPage } from "./admin-reports";
 import { PlatformPackPage, RulesPage, RuleSetPage } from "./admin-rules";
@@ -57,7 +57,6 @@ const payroll: RouteDef[] = [
 ];
 
 const platformStaff = (m: { roles: string[] }) => m.roles.some((r) => ["platform_super_admin", "payroll_specialist"].includes(r));
-const auditRoles = (m: { roles: string[] }) => m.roles.some((r) => ["owner", "auditor"].includes(r));
 const admin: RouteDef[] = [
   { pattern: "/reports", label: "Reports", section: "admin", menu: true, gate: staffCan("report.read"), render: ({ me }) => <ReportsPage me={me} /> },
   { pattern: "/reports/dashboard", label: "Dashboard", section: "admin", menu: true, gate: staffCan("report.read"), render: () => <DashboardPage /> },

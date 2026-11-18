@@ -2,6 +2,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
+import { applyTheme, savedTheme } from "./theme";
+
+// dark by default (the concept), light on request; set before the first render so the page does not flash
+applyTheme(savedTheme());
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

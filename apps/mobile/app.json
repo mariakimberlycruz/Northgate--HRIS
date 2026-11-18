@@ -1,0 +1,55 @@
+{
+  "expo": {
+    "name": "Northgate HRIS",
+    "slug": "northgate-hris",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "ph.northgate.hris",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Unlock Northgate HRIS with Face ID."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0F172A",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "ph.northgate.hris"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "output": "single",
+      "name": "Northgate HRIS",
+      "shortName": "Northgate",
+      "themeColor": "#0F172A",
+      "backgroundColor": "#F6F8FB"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-sharing",
+      "expo-font",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Unlock Northgate HRIS with Face ID."
+        }
+      ]
+    ],
+    "scheme": "northgate",
+    "extra": {
+      "apiUrl": "http://192.168.1.10:3000"
+    },
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

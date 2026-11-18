@@ -1,5 +1,7 @@
 packages:
   - "apps/*"
+  # the React Native app has its own npm install (apps/mobile/README.md), so the server install, lint and tests are unchanged
+  - "!apps/mobile"
   - "packages/validation"
   - "platform/adapters"
   - "platform/db"
