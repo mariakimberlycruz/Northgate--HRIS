@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ApiError, download, login, request, type Announcement, type BalanceLine, type DirectoryItem, type LeaveRequest, type Me, type Notice, type Payslip, type Task } from "./api";
-import { DevSignIn } from "./devsignin";
+import { demoCode, DevSignIn } from "./devsignin";
 import { Enrollment } from "./staff/enroll";
 import { MyTimeDashboard } from "./mytime";
 import { TeamTimeCard } from "./teamtime";
@@ -31,22 +31,25 @@ export function LoginPage() {
     await signIn(tenantSlug, email, password);
   }
 
-  async function signIn(tenant: string, mail: string, pw: string) {
+  async function signIn(tenant: string, mail: string, pw: string, code?: string): Promise<boolean> {
     setBusy(true);
     setError(null);
     try {
-      const r = await login({ tenantSlug: tenant.trim(), email: mail.trim(), password: pw, ...(needCode ? { totpCode: totpCode.trim() } : {}) });
+      const c = code ?? (needCode ? totpCode.trim() : "");
+      const r = await login({ tenantSlug: tenant.trim(), email: mail.trim(), password: pw, ...(c ? { totpCode: c } : {}) });
       try {
         localStorage.setItem("ng.company", tenant.trim());
       } catch {
         /* optional */
       }
       if (r.needsEnrollment) setEnrolling(true);
+      return true;
     } catch (err) {
       if (err instanceof ApiError && err.code === "mfa_required") {
         setNeedCode(true);
         setError("Enter the 6-digit code from your authenticator app.");
       } else setError(err instanceof ApiError && err.status === 401 ? "The company, email or password is not right. Please check and try again." : messageOf(err));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -85,7 +88,17 @@ export function LoginPage() {
             setTenant(company);
             setEmail(mail);
             setPassword(pw);
-            void signIn(company, mail, pw);
+            void (async () => {
+              // a demo staff account with its two-step key in .env.local signs in with the current code; a code is accepted once, so if
+              // this 30-second code was just used, wait for the next one and try again
+              const first = await demoCode(mail);
+              if (first && !(await signIn(company, mail, pw, first.code))) {
+                setError("Waiting for the next two-step code (a few seconds)…");
+                await new Promise((r) => setTimeout(r, first.msLeft + 500));
+                const next = await demoCode(mail);
+                if (next) await signIn(company, mail, pw, next.code);
+              } else if (!first) await signIn(company, mail, pw);
+            })();
           }}
         />
       ) : null}

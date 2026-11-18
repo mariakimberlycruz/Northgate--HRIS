@@ -24,3 +24,19 @@ describe("developer sign-in", () => {
     host.remove();
   });
 });
+
+describe("developer sign-in two-step code", () => {
+  it("gives the same code as an authenticator app (the project's demo-totp script) for a key in .env.local, and nothing for other people", async () => {
+    const script = "../../../scripts/demo-totp.mjs"; // plain JavaScript, typed here
+    const { totpNow } = (await import(/* @vite-ignore */ script)) as { totpNow: (key: string) => string };
+    const { demoCode } = await import("./devsignin");
+    const key = "JBSWY3DPEHPK3PXP"; // a made-up key, used in authenticator documentation everywhere
+    vi.stubEnv("VITE_DEMO_TOTP_KEYS", `owner@acme-demo.test=${key}`);
+    const got = await demoCode("Owner@acme-demo.test");
+    expect(got?.code).toBe(totpNow(key));
+    expect(got!.msLeft).toBeGreaterThan(0);
+    expect(got!.msLeft).toBeLessThanOrEqual(30_000);
+    expect(await demoCode("ana.reyes@acme-demo.test")).toBeNull();
+    vi.unstubAllEnvs();
+  });
+});
