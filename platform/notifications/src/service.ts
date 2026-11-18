@@ -2,7 +2,8 @@ import type { EmailAdapter } from "@northgate/platform-adapters";
 import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
 import type { OutboxMessage, OutboxService } from "@northgate/platform-jobs";
 import { DomainError, notFound } from "@northgate/validation";
-import { buildEmailHtml, renderTemplate, stripLineBreaks, TEMPLATES, validateOverride, type Brand } from "./templates.js";
+import { noticeDetails, type NoticeDetails } from "./details.js";
+import { buildEmailHtml, buildEmailText, renderTemplate, stripLineBreaks, TEMPLATES, validateOverride, type Brand } from "./templates.js";
 import { isValidHm, isValidTimeZone, nextAllowed, nextLocalTime, type QuietHours } from "./time.js";
 
 type Row = Record<string, any>;
@@ -100,6 +101,8 @@ export interface NotificationOptions {
   /** Attempts after which a delivery is marked failed. Must match the outbox's maxAttempts. */
   maxAttempts?: number;
   /** The company's own mail server when it has one switched on (D188), else null: the system's server (`email`) is used. */
+  /** The web app's address, for the button in an e-mail (APP_BASE_URL). Without it, e-mails have no button. */
+  appBaseUrl?: string;
   mailFor?: (tenantId: string) => Promise<{ send(m: Parameters<EmailAdapter["send"]>[0]): Promise<void> } | null>;
 }
 
@@ -112,6 +115,7 @@ export interface NotificationOptions {
 export class NotificationService {
   private readonly maxAttempts: number;
   private readonly mailFor: NotificationOptions["mailFor"];
+  private readonly appBaseUrl: string | undefined;
 
   constructor(
     private readonly db: Db,
@@ -123,6 +127,7 @@ export class NotificationService {
   ) {
     this.maxAttempts = opts.maxAttempts ?? 8;
     this.mailFor = opts.mailFor;
+    this.appBaseUrl = opts.appBaseUrl;
   }
 
   /** Subscribes this service to the events it understands. */
@@ -161,9 +166,13 @@ export class NotificationService {
           };
       const title = stripLineBreaks(renderTemplate(text.subject, vars));
       const body = renderTemplate(text.body, vars).trim();
+      // the request and decision as they are now, kept with the notice so the e-mail sent later shows them (D194)
+      const details = m.topic.startsWith("workflow.") ? await noticeDetails(tx, m.topic, p) : null;
+      if (details && typeof p["reason"] === "string") details.decision = details.decision.filter(([k, v]) => !(k === "Comment" && v === p["reason"])); // already in the message
       const data = {
         instanceId: p["instanceId"] ?? null, entityType: p["entityType"] ?? null, entityId: p["entityId"] ?? null, stepKey: p["stepKey"] ?? null,
         documentId: p["documentId"] ?? null, employeeId: p["employeeId"] ?? null,
+        ...(details ? { details } : {}),
       };
 
       for (const u of users) {
@@ -234,8 +243,8 @@ export class NotificationService {
               `SELECT n.title, n.body FROM notification_delivery x JOIN notification n ON n.id = x.notification_id WHERE x.digest_id = $1 ORDER BY n.id`,
               [deliveryId],
             )
-          : await tx.query(`SELECT title, body FROM notification WHERE id = $1`, [d["notification_id"]]);
-      return { d, u, items, brand: await this.brandIn(tx) };
+          : await tx.query(`SELECT title, body, data FROM notification WHERE id = $1`, [d["notification_id"]]);
+      return { d, u, items, brand: await this.emailBrandIn(tx) };
     });
     if (!loaded) return;
     const { d, u, items, brand } = loaded;
@@ -260,6 +269,13 @@ export class NotificationService {
       htmlBody = items[0]!["body"];
     }
     const footer = brand.footerText ? `\n\n${brand.footerText}` : `\n\n${brand.displayName}`;
+    // a single notice carries its request, decision and button (D194); a digest is a list of titles
+    const stored = d["kind"] === "digest" ? null : ((items[0]!["data"] as Row | null)?.["details"] as NoticeDetails | undefined) ?? null;
+    const extras = {
+      facts: stored?.facts ?? [],
+      decision: stored?.decision ?? [],
+      action: stored?.action && this.appBaseUrl ? { label: stored.action.label, url: `${this.appBaseUrl.replace(/\/+$/, "")}/#${stored.action.path}` } : null,
+    };
 
     try {
       // the company's own mail server when it has one switched on, else the system's
@@ -268,9 +284,10 @@ export class NotificationService {
       await sender.send({
         to: u["email"],
         subject,
-        text: text + footer,
-        html: buildEmailHtml({ brand, title: subject, body: htmlBody }),
+        text: d["kind"] === "digest" ? text + footer : buildEmailText({ body: text, ...extras }, footer.trim()),
+        html: buildEmailHtml({ brand, title: subject, body: htmlBody, ...extras }),
         fromName: brand.displayName,
+        ...(brand.logo ? { attachments: [{ filename: `logo.${brand.logo.type === "png" ? "png" : "jpg"}`, content: brand.logo.bytes, contentType: `image/${brand.logo.type}`, cid: "logo" }] } : {}),
       });
     } catch (err) {
       const message = (err instanceof Error ? err.message : String(err)).slice(0, 500);
@@ -442,6 +459,17 @@ export class NotificationService {
 
   async getBranding(tenantId: string): Promise<BrandingView> {
     return this.db.withTenant(tenantId, (tx) => this.brandIn(tx));
+  }
+
+  /**
+   * The letterhead of an e-mail (D194): the notification branding when the company set one, otherwise its Documents and branding
+   * (legal name, colour, footer), and the logo from Documents and branding either way.
+   */
+  private async emailBrandIn(tx: Tx): Promise<Brand> {
+    const [b] = await tx.query(`SELECT display_name, primary_color, footer_text FROM tenant_branding WHERE deleted_at IS NULL`);
+    const [d] = await tx.query(`SELECT legal_name, primary_color, footer_text, logo, logo_type FROM document_settings WHERE deleted_at IS NULL LIMIT 1`);
+    const base = b ? await this.brandIn(tx) : d ? { displayName: d["legal_name"] ?? (await this.brandIn(tx)).displayName, primaryColor: d["primary_color"] ?? DEFAULT_COLOR, footerText: d["footer_text"] ?? null } : await this.brandIn(tx);
+    return { ...base, logo: d?.["logo"] ? { bytes: new Uint8Array(d["logo"] as Buffer), type: d["logo_type"] as "png" | "jpeg" } : null };
   }
 
   private async brandIn(tx: Tx): Promise<Brand> {

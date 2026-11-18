@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { request, type DirectoryItem, type LeaveRequest, type Task } from "../api";
 import { Dialog, SubNav, statusLabel } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, messageOf, PageHeading, Status, useLoad } from "../ui";
@@ -40,7 +40,7 @@ export const FLOW_LABEL: Record<string, string> = {
 };
 const flowName = (key: string) => FLOW_LABEL[key] ?? statusLabel(key);
 
-export function ApprovalsInboxPage() {
+export function ApprovalsInboxPage({ instance }: { instance?: string | null } = {}) {
   const tasks = useLoad(() => request<{ tasks: Task[] }>("GET", "/v1/workflows/tasks"), []);
   const people = useLoad(() => request<{ items: DirectoryItem[] }>("GET", "/v1/directory?limit=200"), []);
   const details = useLoad(async () => {
@@ -76,6 +76,14 @@ export function ApprovalsInboxPage() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [open, setOpen] = useState<Task | null>(null);
+  // opened from an e-mail's "Review and approve" button (D194): show that request, or say it no longer waits for this person
+  const [linkNote, setLinkNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!instance || !tasks.data) return;
+    const hit = tasks.data.tasks.find((t) => t.instanceId === instance);
+    if (hit) setOpen(hit);
+    else setLinkNote("The request in that e-mail is no longer waiting for your decision: it was already decided, withdrawn, or passed to someone else.");
+  }, [instance, tasks.data]);
   const name = useMemo(() => new Map((people.data?.items ?? []).map((p) => [p.id, p.name])), [people.data]);
 
   async function decide(t: Task, verb: "approve" | "reject") {
@@ -119,6 +127,7 @@ export function ApprovalsInboxPage() {
       <PageHeading>Approvals</PageHeading>
       <ErrorNote error={error ?? tasks.error} />
       <Status message={done} />
+      <Status message={linkNote} />
       {tasks.loading ? <Loading what="requests" /> : null}
       {tasks.data && tasks.data.tasks.length === 0 ? <p className="muted">Nothing is waiting for you.</p> : null}
       <ul className="plain cards">

@@ -138,7 +138,7 @@ export function buildServices(o: ServicesOptions): Services {
     outbox,
     workflow,
     mailSettings,
-    notifications: new NotificationService(db, clock, outbox, o.email ?? null, { mailFor: (t) => mailSettings.mailFor(t) }),
+    notifications: new NotificationService(db, clock, outbox, o.email ?? null, { mailFor: (t) => mailSettings.mailFor(t), appBaseUrl: o.webBaseUrl ?? "http://localhost:5173" }),
     org: new OrgService(db, clock),
     employees,
     privacy,

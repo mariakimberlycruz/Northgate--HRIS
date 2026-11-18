@@ -26,7 +26,7 @@ const ESS_ROUTES: RouteDef[] = [
   { pattern: "/home", label: "My home", section: "ess", menu: true, gate: (m) => isStaff(m) && m.employee !== null, render: ({ me }) => <HomePage me={me} /> },
   { pattern: "/time", label: "Time clock", section: "ess", menu: true, gate: (m) => m.employee !== null && can("attendance.punch", "attendance.request")(m), render: ({ me }) => <TimeClockPage me={me} /> },
   { pattern: "/leave", label: "Leave", section: "ess", menu: true, gate: can("leave.request"), render: ({ me, query }) => <LeavePage me={me} initialType={query.get("type") ?? undefined} /> },
-  { pattern: "/approvals", label: "Approvals", section: "ess", menu: true, gate: approverGate, render: () => <ApprovalsInboxPage /> },
+  { pattern: "/approvals", label: "Approvals", section: "ess", menu: true, gate: approverGate, render: ({ query }) => <ApprovalsInboxPage instance={query.get("instance")} /> },
   { pattern: "/payslips", label: "Payslips", section: "ess", menu: true, gate: can("payslip.read"), render: () => <PayslipsPage /> },
   { pattern: "/certificates", label: "Certificates", section: "ess", menu: true, gate: (m) => m.employee !== null && can("coe.request")(m), render: ({ me }) => <CertificatesPage me={me} /> },
   { pattern: "/team", label: "My team", section: "ess", menu: true, gate: (m) => m.isManager, render: ({ me }) => <TeamPage me={me} /> },

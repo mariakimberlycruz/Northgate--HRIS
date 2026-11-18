@@ -10,6 +10,8 @@ export interface EmailMessage {
   html?: string;
   /** Display name shown as the sender (the tenant's brand). The address itself is fixed by configuration. */
   fromName?: string;
+  /** Inline images (the company logo, shown with src="cid:<cid>"). */
+  attachments?: Array<{ filename: string; content: Uint8Array; contentType: string; cid: string }>;
 }
 
 export interface EmailAdapter {
@@ -76,6 +78,7 @@ export function createEmail(provider: EmailProvider, options: EmailOptions = {})
         subject: oneLine(m.subject, 300),
         text: m.text,
         ...(m.html ? { html: m.html } : {}),
+        ...(m.attachments?.length ? { attachments: m.attachments.map((x) => ({ filename: x.filename, content: Buffer.from(x.content), contentType: x.contentType, cid: x.cid })) } : {}),
       });
     },
   };

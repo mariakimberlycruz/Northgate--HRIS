@@ -39,7 +39,7 @@ const outbox = new OutboxService(db, systemClock);
 const email = cfg.emailProvider === "smtp" ? createEmail("smtp", { smtpUrl: cfg.smtpUrl!, from: cfg.emailFrom! }) : null;
 // a company with its own mail server switched on sends through it, from its own address (D188); the rest use the system server above
 const mailSettings = new MailSettingsService({ db, clock: systemClock, cipher, allowLocalHosts: process.env["MAIL_ALLOW_LOCAL_HOSTS"] === "true" });
-const notifications = new NotificationService(db, systemClock, outbox, email, { mailFor: (t) => mailSettings.mailFor(t) });
+const notifications = new NotificationService(db, systemClock, outbox, email, { mailFor: (t) => mailSettings.mailFor(t), appBaseUrl: cfg.appBaseUrl });
 notifications.register(outbox);
 // Escalations climb the real reporting lines (employment records).
 const workflow = new WorkflowService(db, systemClock, outbox, new PgOrgResolver(systemClock));

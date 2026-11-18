@@ -22,14 +22,14 @@ const DOC_VARS = ["employeeName", "docType", "expiresOn", "whenLine"] as const;
 export const TEMPLATES: Record<string, TemplateDef> = Object.fromEntries(
   [
     t("workflow.task_assigned", false, "Approval needed: {{requesterName}}'s {{entityType}}",
-      "{{requesterName}} submitted a {{entityType}} that is waiting for your decision (step: {{stepKey}}).\nOpen Northgate to approve or reject it."),
+      "Hello,\n\n{{requesterName}} has submitted a {{entityType}} that needs your approval. Please review the details below and approve or decline it in Northgate HRIS."),
     t("workflow.reminder", false, "Reminder: {{requesterName}}'s {{entityType}} is still waiting",
-      "The {{entityType}} from {{requesterName}} is waiting for your decision (step: {{stepKey}}) and its deadline is getting close.\nOpen Northgate to approve or reject it."),
+      "Hello,\n\nThis is a reminder that the {{entityType}} from {{requesterName}} is still waiting for your decision, and its deadline is getting close. Please review it in Northgate HRIS."),
     t("workflow.escalated", true, "Escalated to you: {{requesterName}}'s {{entityType}}",
-      "The {{entityType}} from {{requesterName}} was not decided in time and has been escalated to you (step: {{stepKey}}).\nOpen Northgate to approve or reject it."),
-    t("workflow.approved", false, "Your {{entityType}} was approved", "Your {{entityType}} has been approved.\n{{reasonLine}}"),
-    t("workflow.rejected", false, "Your {{entityType}} was rejected", "Your {{entityType}} has been rejected.\n{{reasonLine}}"),
-    t("workflow.cancelled", false, "Your {{entityType}} was cancelled", "Your {{entityType}} has been cancelled.\n{{reasonLine}}"),
+      "Hello,\n\nThe {{entityType}} from {{requesterName}} was not decided in time and has been escalated to you. Please review it in Northgate HRIS as soon as you can."),
+    t("workflow.approved", false, "Your {{entityType}} was approved", "Hello,\n\nGood news: your {{entityType}} has been approved. The details are below.\n{{reasonLine}}"),
+    t("workflow.rejected", false, "Your {{entityType}} was rejected", "Hello,\n\nYour {{entityType}} was not approved. The details are below. If you have questions, please talk to your manager or HR.\n{{reasonLine}}"),
+    t("workflow.cancelled", false, "Your {{entityType}} was cancelled", "Hello,\n\nYour {{entityType}} has been cancelled. The details are below.\n{{reasonLine}}"),
     t("workflow.expired", false, "Your {{entityType}} expired without a decision",
       "Your {{entityType}} expired because nobody was able to decide it in time. Please submit it again or contact HR.\n{{reasonLine}}"),
     { key: "document.expiring", category: "hr" as const, urgent: false, subject: "Document expiring: {{docType}} for {{employeeName}}",
@@ -60,23 +60,68 @@ export interface Brand {
   displayName: string;
   primaryColor: string;
   footerText: string | null;
+  /** The company logo from Documents and branding, sent inside the e-mail (content id `logo`) rather than linked (D194). */
+  logo?: { bytes: Uint8Array; type: "png" | "jpeg" } | null;
 }
 
-/** A simple branded HTML email. Every value is escaped, and the colour is re-checked here as a last line of defence. */
-export function buildEmailHtml(o: { brand: Brand; title: string; body: string }): string {
+export interface EmailExtras {
+  /** Labelled facts about the request: who, what, when, how long, their reason. */
+  facts?: Array<[string, string]>;
+  /** On a decision: who decided, when, their comment. */
+  decision?: Array<[string, string]>;
+  /** One button; the URL is built by the caller from the web app's address and is checked to be http(s) here. */
+  action?: { label: string; url: string } | null;
+  /** Shown under the footer: why the person got this e-mail. */
+  reason?: string;
+}
+
+/**
+ * The branded HTML e-mail (D194): letterhead (logo and company name on the brand colour), title, message, a details panel, the
+ * decision, one button with the plain link under it (for mail apps that hide buttons), and a footer. Table layout and inline styles,
+ * because mail apps ignore style sheets. Every value is escaped; the colour and the button URL are re-checked here as a last defence.
+ */
+export function buildEmailHtml(o: { brand: Brand; title: string; body: string } & EmailExtras): string {
   const color = /^#[0-9a-fA-F]{6}$/.test(o.brand.primaryColor) ? o.brand.primaryColor : "#1F4E79";
   const bodyHtml = escapeHtml(o.body).replace(/\r?\n/g, "<br>");
-  const footer = o.brand.footerText ? `<tr><td style="padding:12px 24px;color:#6b7280;font-size:12px">${escapeHtml(o.brand.footerText)}</td></tr>` : "";
+  const url = o.action && /^https?:\/\/[^\s"'<>]+$/i.test(o.action.url) ? o.action.url : null;
+  const rows = (title: string, list: Array<[string, string]> | undefined) =>
+    list && list.length > 0
+      ? [
+          `<tr><td style="padding:0 32px 20px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e5e7eb;border-radius:8px;border-collapse:separate">`,
+          `<tr><td colspan="2" style="padding:10px 16px;background:#f9fafb;border-bottom:1px solid #e5e7eb;border-radius:8px 8px 0 0;font-size:12px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase;color:#6b7280">${escapeHtml(title)}</td></tr>`,
+          ...list.map(([k, v], i) => `<tr><td style="padding:9px 16px;font-size:13px;color:#6b7280;width:38%;vertical-align:top${i ? ";border-top:1px solid #f3f4f6" : ""}">${escapeHtml(k)}</td><td style="padding:9px 16px;font-size:14px;color:#111827;vertical-align:top${i ? ";border-top:1px solid #f3f4f6" : ""}">${escapeHtml(v)}</td></tr>`),
+          `</table></td></tr>`,
+        ].join("")
+      : "";
+  const head = o.brand.logo
+    ? `<img src="cid:logo" alt="${escapeHtml(o.brand.displayName)}" height="40" style="display:block;height:40px;max-width:200px;border:0">`
+    : `<span style="font-size:18px;font-weight:bold;color:#111827">${escapeHtml(o.brand.displayName)}</span>`;
   return [
-    `<!doctype html><html><body style="margin:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#111827">`,
-    `<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:24px">`,
-    `<table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border-radius:6px">`,
-    `<tr><td style="background:${color};color:#ffffff;padding:16px 24px;font-size:18px">${escapeHtml(o.brand.displayName)}</td></tr>`,
-    `<tr><td style="padding:24px"><h1 style="font-size:18px;margin:0 0 12px">${escapeHtml(o.title)}</h1>`,
-    `<p style="font-size:14px;line-height:1.5;margin:0">${bodyHtml}</p></td></tr>`,
-    footer,
-    `</table></td></tr></table></body></html>`,
+    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escapeHtml(o.title)}</title></head>`,
+    `<body style="margin:0;padding:0;background:#f4f5f7;font-family:Segoe UI,Arial,Helvetica,sans-serif;color:#111827">`,
+    `<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:28px 12px">`,
+    `<table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:10px;border-top:4px solid ${color}">`,
+    `<tr><td style="padding:22px 32px 18px;border-bottom:1px solid #f3f4f6">${head}</td></tr>`,
+    `<tr><td style="padding:26px 32px 8px"><h1 style="font-size:20px;line-height:1.3;margin:0 0 14px;color:#111827">${escapeHtml(o.title)}</h1>`,
+    `<p style="font-size:15px;line-height:1.6;margin:0 0 18px;color:#374151">${bodyHtml}</p></td></tr>`,
+    rows("Request details", o.facts),
+    rows("Decision", o.decision),
+    url
+      ? `<tr><td style="padding:4px 32px 26px"><table role="presentation" cellspacing="0" cellpadding="0"><tr><td style="border-radius:6px;background:${color}"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px">${escapeHtml(o.action!.label)}</a></td></tr></table>` +
+        `<p style="font-size:12px;line-height:1.5;color:#6b7280;margin:12px 0 0">Or copy this link into your browser:<br><a href="${escapeHtml(url)}" style="color:${color};word-break:break-all">${escapeHtml(url)}</a></p></td></tr>`
+      : "",
+    `<tr><td style="padding:18px 32px 24px;border-top:1px solid #f3f4f6;font-size:12px;line-height:1.5;color:#6b7280">`,
+    o.brand.footerText ? `${escapeHtml(o.brand.footerText)}<br>` : `${escapeHtml(o.brand.displayName)}<br>`,
+    escapeHtml(o.reason ?? "You received this e-mail because you use Northgate HRIS. You can choose which e-mails you get under Notifications in Northgate."),
+    `</td></tr></table></td></tr></table></body></html>`,
   ].join("");
+}
+
+/** The same content as plain text, for mail apps that show text only. */
+export function buildEmailText(o: { body: string } & EmailExtras, footer: string): string {
+  const block = (title: string, list?: Array<[string, string]>) => (list && list.length > 0 ? `\n\n${title}\n${list.map(([k, v]) => `  ${k}: ${v}`).join("\n")}` : "");
+  const link = o.action && /^https?:\/\//i.test(o.action.url) ? `\n\n${o.action.label}: ${o.action.url}` : "";
+  return `${o.body}${block("Request details", o.facts)}${block("Decision", o.decision)}${link}\n\n${footer}`;
 }
 
 const bad = (message: string) => new DomainError(400, "invalid_template", `Invalid template: ${message}`);
