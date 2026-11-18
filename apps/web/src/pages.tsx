@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ApiError, download, login, request, type Announcement, type BalanceLine, type DirectoryItem, type LeaveRequest, type Me, type Notice, type Payslip, type Task } from "./api";
+import { DevSignIn } from "./devsignin";
 import { Enrollment } from "./staff/enroll";
 import { MyTimeDashboard } from "./mytime";
 import { TeamTimeCard } from "./teamtime";
@@ -27,12 +28,16 @@ export function LoginPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    await signIn(tenantSlug, email, password);
+  }
+
+  async function signIn(tenant: string, mail: string, pw: string) {
     setBusy(true);
     setError(null);
     try {
-      const r = await login({ tenantSlug: tenantSlug.trim(), email: email.trim(), password, ...(needCode ? { totpCode: totpCode.trim() } : {}) });
+      const r = await login({ tenantSlug: tenant.trim(), email: mail.trim(), password: pw, ...(needCode ? { totpCode: totpCode.trim() } : {}) });
       try {
-        localStorage.setItem("ng.company", tenantSlug.trim());
+        localStorage.setItem("ng.company", tenant.trim());
       } catch {
         /* optional */
       }
@@ -71,6 +76,19 @@ export function LoginPage() {
           {busy ? "Signing in…" : "Sign in"}
         </button>
       </form>
+      {import.meta.env.DEV && import.meta.env["VITE_DEMO_PASSWORD"] ? (
+        <DevSignIn
+          busy={busy}
+          onPick={(mail) => {
+            const company = String(import.meta.env["VITE_DEMO_COMPANY"] || "acme-demo");
+            const pw = String(import.meta.env["VITE_DEMO_PASSWORD"]);
+            setTenant(company);
+            setEmail(mail);
+            setPassword(pw);
+            void signIn(company, mail, pw);
+          }}
+        />
+      ) : null}
     </main>
   );
 }

@@ -381,3 +381,8 @@ td.wrap, .wrap { overflow-wrap: anywhere; }
 /* Manager's team time in / time out card */
 .teamtime-tools { display: flex; align-items: flex-end; gap: 0.5rem; flex-wrap: wrap; }
 .teamtime-tools .field { margin: 0; flex: 0 0 auto; }
+
+/* Developer sign-in (dev server only, see devsignin.tsx) */
+.dev-signin { margin-top: 1.5rem; padding: 0.9rem 1rem; border: 1px dashed var(--warn-ink); border-radius: 8px; background: var(--warn-bg); max-width: 28rem; }
+.dev-signin h2 { font-size: 0.95rem; margin: 0 0 0.25rem; color: var(--warn-ink); }
+.dev-signin-list { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }

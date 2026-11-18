@@ -24,6 +24,26 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => rmSync(out, { recursive: true, force: true }));
 
+describe("development-only code", () => {
+  // Vitest runs in "test" mode, where import.meta.env.DEV is true, so this check makes its own build in "production" mode, as a deployment does.
+  it("the developer sign-in and the demo accounts are not in the production bundle", async () => {
+    const prod = mkdtempSync(join(tmpdir(), "northgate-web-prod-"));
+    const nodeEnv = process.env["NODE_ENV"];
+    process.env["NODE_ENV"] = "production"; // Vitest sets "test", and Vite keeps an existing NODE_ENV; a deployment builds with "production"
+    try {
+      await build({ root, mode: "production", logLevel: "silent", build: { outDir: prod, emptyOutDir: true } });
+      const bundle = readdirSync(join(prod, "assets")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(prod, "assets", f), "utf8")).join("\n");
+      expect(bundle).not.toContain("jsxDEV");
+      expect(bundle).not.toContain("Developer sign-in");
+      expect(bundle).not.toContain("acme-demo.test");
+      expect(bundle).not.toMatch(/Demo-[A-Za-z0-9]{12}-1a/);
+    } finally {
+      process.env["NODE_ENV"] = nodeEnv;
+      rmSync(prod, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
 describe("Content-Security-Policy", () => {
   it("is in the built page, first in the head, with nothing loosened", () => {
     expect(html).toContain(`http-equiv="Content-Security-Policy"`);

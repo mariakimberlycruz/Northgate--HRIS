@@ -10,6 +10,8 @@ import { useTheme } from "../ui/theme";
 // Signing in, two-step set-up, activating an invited account, and the biometric lock. Same flow and wording as the web app.
 
 const LOGO = require("../../assets/brand-icon.png");
+// Development builds only: a release build has __DEV__ false, Metro folds this to null and never bundles ./devsignin.
+const DevSignIn: typeof import("./devsignin").DevSignIn | null = __DEV__ ? require("./devsignin").DevSignIn : null;
 
 function Frame({ title, intro, children }: { title: string; intro?: string; children: React.ReactNode }) {
   const { c } = useTheme();
@@ -51,13 +53,14 @@ export function LoginScreen() {
     void prefs.get("company").then((v) => v && setTenant(v));
   }, []);
 
-  async function submit() {
+  async function submit(o?: { tenant: string; mail: string; pw: string; srv: string }) {
+    const t = o?.tenant ?? tenantSlug;
     setBusy(true);
     setError(null);
     try {
-      await setServer(server);
-      const r = await login({ tenantSlug: tenantSlug.trim(), email: email.trim(), password, ...(needCode ? { totpCode: totpCode.trim() } : {}) });
-      await prefs.set("company", tenantSlug.trim());
+      await setServer(o?.srv ?? server);
+      const r = await login({ tenantSlug: t.trim(), email: (o?.mail ?? email).trim(), password: o?.pw ?? password, ...(needCode ? { totpCode: totpCode.trim() } : {}) });
+      await prefs.set("company", t.trim());
       if (r.needsEnrollment) setEnrolling(true);
     } catch (err) {
       if (err instanceof ApiError && err.code === "mfa_required") {
@@ -89,6 +92,21 @@ export function LoginScreen() {
         )}
         <Button small kind="ghost" label={showServer ? "Done" : "Change server"} onPress={() => setShowServer(!showServer)} />
       </Card>}
+      {DevSignIn && process.env.EXPO_PUBLIC_DEMO_PASSWORD ? (
+        <DevSignIn
+          busy={busy}
+          onPick={(mail) => {
+            const tenant = process.env.EXPO_PUBLIC_DEMO_COMPANY || "acme-demo";
+            const pw = process.env.EXPO_PUBLIC_DEMO_PASSWORD ?? "";
+            const srv = process.env.EXPO_PUBLIC_DEMO_SERVER || server;
+            setTenant(tenant);
+            setEmail(mail);
+            setPassword(pw);
+            setServerText(srv);
+            void submit({ tenant, mail, pw, srv });
+          }}
+        />
+      ) : null}
       <Button kind="ghost" label="I have an invitation or a reset link" onPress={() => setActivating(true)} />
     </Frame>
   );
