@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { request, saveText, qs, type Me } from "../api";
 import { Banner, Confirm, Dialog, Form, Pager, SelectField, SubNav, TextField, statusLabel, useAction } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
+import { MyDetailsCard } from "../mydetails";
 
 // Privacy tooling for the company's data protection officer, HR and the owner (BRS 7.5): data subject requests, retention and purge,
 // consent and legal basis, and the personal data breach register. Screens hide what a role cannot do; every action is refused again by
@@ -1431,6 +1432,7 @@ export function MyDataPage() {
     <>
       <PageHeading>My data</PageHeading>
       <p className="muted">What the company holds about you, and how to ask for a copy, a correction or an erasure. Erasure is not possible where the law requires the company to keep a record, and you will be told which.</p>
+      <MyDetailsCard />
       <Card title="Download my data">
         <p>
           The file holds your profile, employment history, pay details, government numbers, documents list, leave, attendance, payslips, notices, consent statements and requests. Your government numbers, bank account and salary are in it, and reading them is logged as read by you. Keep the file somewhere safe.

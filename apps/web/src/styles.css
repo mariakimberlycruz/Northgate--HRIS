@@ -393,3 +393,9 @@ td.wrap, .wrap { overflow-wrap: anywhere; }
 .logo-box { width: 180px; height: 72px; border: 1px dashed var(--line); border-radius: 8px; display: flex; align-items: center; justify-content: center; background: #fff; padding: 6px; }
 .logo-box img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .toggles { display: grid; gap: 0.1rem; margin: 0.5rem 0 1rem; }
+
+/* My details on My data (mydetails.tsx) */
+dl.details { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.6rem 1.2rem; margin: 0.5rem 0 1rem; }
+dl.details dt { font-size: 0.74rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+dl.details dd { margin: 0.1rem 0 0; overflow-wrap: anywhere; }
+dl.details dd.mono { font-family: var(--mono); color: var(--ink); }

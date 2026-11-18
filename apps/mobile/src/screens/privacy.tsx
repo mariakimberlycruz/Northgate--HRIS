@@ -4,6 +4,7 @@ import type { Me } from "../lib/access";
 import { request, saveText } from "../lib/api";
 import { fmtDate, fmtInstant, qs, statusLabel } from "../lib/format";
 import { go } from "../lib/nav";
+import { MyDetailsCard } from "./mydetails";
 import { Badge, Banner, Body, Button, Card, Check, Confirm, DateField, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, Note, Pager, RowWrap, Segments, SelectField, statusTone, T, TextField, useAction, useLoad } from "../ui/kit";
 
 // Privacy tooling for the data protection officer, HR and the owner (BRS 7.5): data subject requests, retention and purge, consent and
@@ -693,6 +694,7 @@ export function MyDataScreen() {
   return (
     <Body>
       <T v="muted">What the company holds about you, and how to ask for a copy, a correction or an erasure. Erasure is not possible where the law requires the company to keep a record, and you will be told which.</T>
+      <MyDetailsCard />
       <Card title="Download my data">
         <T>The file holds your profile, employment history, pay details, government numbers, documents list, leave, attendance, payslips, notices, consent statements and requests. Reading them is logged as read by you. Keep the file somewhere safe.</T>
         <SelectField label="Format" value={format} onChange={setFormat} options={[{ value: "text", label: "Readable text" }, { value: "json", label: "JSON" }]} />

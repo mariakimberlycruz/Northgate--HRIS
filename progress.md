@@ -611,3 +611,4 @@
 - Every concept has the same 5 screens, fake data, light and dark themes, and widths of 1440, 1024 and 390. Thumbnails are in `thumbs/`, and the gallery with scores is `index.html`, published as a private artifact.
 - Recommended: 03 (the phone app's design, D173) plus 05's inspector panel and 04's status bar.
 - Waiting on the owner's choice. Nothing in `apps/web` has changed. Implementation plan: Tailwind v4 (`@tailwindcss/vite` 4.3.5, which supports Vite 8), tokens in `@theme`, CSP and the contrast test kept. The decision gets recorded when it's made.
+- My details (D184): `apps/web/src/mydetails.tsx` (+ `mydetails.test.tsx`, 3 tests incl. axe) and `apps/mobile/src/screens/mydetails.tsx`, at the top of My data on both. Web src suite 85/85, typecheck and lint clean, mobile 8/8. Live as Ana on the desktop stack: reveal 200 and logged with the fields only; a colleague's numbers 403.
