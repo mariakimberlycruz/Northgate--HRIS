@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { request, qs, type Me } from "./api";
 import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction } from "./kit";
 import { flagsOf, hhmm, type Day } from "./ops";
+import { LateCard } from "./lates";
 import { can } from "./routes";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, Status, todayIso, useLoad } from "./ui";
 
@@ -124,6 +125,7 @@ export function TimeClockPage({ me }: { me: Me }) {
           </Card>
         ) : null}
       </div>
+      <LateCard employeeId={emp.id} />
       <Card title="My attendance">
         <div className="row">
           <button type="button" className="small" onClick={() => setFrom(minusDays(todayIso(), from === minusDays(todayIso(), 14) ? 60 : 14))}>

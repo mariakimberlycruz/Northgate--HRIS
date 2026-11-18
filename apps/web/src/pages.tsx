@@ -4,6 +4,8 @@ import { demoCode, DevSignIn } from "./devsignin";
 import { Enrollment } from "./staff/enroll";
 import { MyTimeDashboard } from "./mytime";
 import { TeamTimeCard } from "./teamtime";
+import { LateCard } from "./lates";
+import { can } from "./routes";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, messageOf, PageHeading, Status, todayIso, useLoad } from "./ui";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -131,6 +133,7 @@ export function HomePage({ me }: { me: Me }) {
         <p className="muted">Your account has no employee record, so leave and payslips are not available.</p>
       )}
       {me.employee ? <MyTimeDashboard me={me} /> : null}
+      {me.employee && can("attendance.read")(me) ? <LateCard employeeId={me.employee.id} /> : null}
       {me.isManager ? <TeamTimeCard me={me} /> : null}
       <div className="grid">
         {me.employee ? null : (

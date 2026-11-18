@@ -399,3 +399,17 @@ dl.details { display: grid; grid-template-columns: repeat(auto-fill, minmax(14re
 dl.details dt { font-size: 0.74rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 dl.details dd { margin: 0.1rem 0 0; overflow-wrap: anywhere; }
 dl.details dd.mono { font-family: var(--mono); color: var(--ink); }
+
+/* Late arrivals (lates.tsx) */
+.late-card .card-head { align-items: center; }
+.late-nav { display: flex; gap: 0.4rem; }
+.late-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.late-kpis .kpi h3 { margin: 0; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.late-months { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.5rem; align-items: end; height: 120px; margin: 0.5rem 0 1rem; }
+.late-month { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 0.2rem; height: 100%; padding: 0.3rem 0; background: transparent; border: 1px solid transparent; border-radius: 8px; cursor: pointer; min-height: 44px; }
+.late-month.on { border-color: var(--brand); background: var(--brand-soft); }
+.late-bar { display: block; width: 60%; max-width: 34px; height: 60px; }
+.late-bar rect { fill: var(--warn-ink); opacity: 0.85; }
+.late-count { font-weight: 700; font-variant-numeric: tabular-nums; }
+.late-label { font-size: 0.75rem; color: var(--muted); }
+@media (max-width: 30rem) { .late-kpis { grid-template-columns: 1fr; } }

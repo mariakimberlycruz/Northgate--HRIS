@@ -10,6 +10,7 @@ import { useDirectoryNames } from "../ui/shared";
 import { invalidateQueue } from "../ui/shell";
 import { NUM, useTheme } from "../ui/theme";
 import { TeamTimeCard } from "./teamtime";
+import { LateCard } from "./lates";
 
 // Employee self-service: home, leave, payslips, my team, directory, notifications, and (new on the phone) the time clock with overtime
 // and punch-correction requests, which the API already offered to every employee (attendance.punch / attendance.request, own scope).
@@ -34,6 +35,7 @@ export function HomeScreen({ me }: { me: Me }) {
       </View>
       <Grid min={400}>
       {me.employee && can("attendance.punch")(me) ? <ClockCard employeeId={me.employee.id} compact /> : null}
+      {me.employee && can("attendance.read")(me) ? <LateCard employeeId={me.employee.id} /> : null}
       {me.isManager ? <TeamTimeCard me={me} /> : null}
       <Card title="Leave balances" right={<Button small kind="ghost" label="Request leave" onPress={() => go("/leave")} />}>
         <LoadState l={balances} what="balances" empty="No leave balances yet." isEmpty={(d) => d.balances.length === 0} />
@@ -149,6 +151,7 @@ export function TimeScreen({ me }: { me: Me }) {
   return (
     <Body>
       {can("attendance.punch")(me) ? <ClockCard employeeId={emp.id} /> : null}
+      <LateCard employeeId={emp.id} />
       {can("attendance.request")(me) ? (
         <RowWrap>
           <Button icon="add" label="Request overtime" onPress={() => setSheet("ot")} />

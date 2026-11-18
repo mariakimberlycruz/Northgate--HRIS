@@ -85,3 +85,15 @@ test("a team member's day for the manager", () => {
   assert.equal(full.workedMin, 9 * 60 + 10);
   assert.equal(teamDay([p("1", "in", "08:00"), p("2", "out", "12:00"), p("3", "in", "13:00")], true).state, "in");
 });
+
+test("late arrivals per month and their days", async () => {
+  const { addMonth, lateByMonth, lateRows } = await import("./ops.ts");
+  const days = [{ workDate: "2026-11-03", lateMinutes: 12 }, { workDate: "2026-11-10", lateMinutes: 0 }, { workDate: "2026-11-17", lateMinutes: 25 }, { workDate: "2026-10-30", lateMinutes: 5 }];
+  const at = (d: string, t: string) => new Date(`${d}T${t}:00+08:00`).toISOString();
+  assert.deepEqual(lateRows(days, [{ direction: "in", punchedAt: at("2026-11-17", "08:25") }, { direction: "in", punchedAt: at("2026-11-17", "13:00") }], "2026-11"), [
+    { date: "2026-11-17", minutes: 25, timeIn: at("2026-11-17", "08:25") },
+    { date: "2026-11-03", minutes: 12, timeIn: null },
+  ]);
+  assert.deepEqual(lateByMonth(days, ["2026-10", "2026-11"]), [{ month: "2026-10", count: 1, minutes: 5 }, { month: "2026-11", count: 2, minutes: 37 }]);
+  assert.equal(addMonth("2026-12", 1), "2027-01");
+});

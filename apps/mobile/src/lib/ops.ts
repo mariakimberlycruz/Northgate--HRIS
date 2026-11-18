@@ -137,3 +137,29 @@ export function teamDay(punches: TeamPunch[], isToday: boolean): TeamDay {
 }
 
 export const TEAM_STATE_LABEL: Record<TeamState, string> = { in: "Clocked in", out: "Clocked out", none: "No time in", "missing-out": "No time out" };
+
+/** Late arrivals (D198), same rules as the web app: the late days of a month with the first time in, and the count per month. */
+export interface LateDay {
+  workDate: string;
+  lateMinutes: number;
+}
+const manilaDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date(iso));
+export const addMonth = (month: string, n: number): string => {
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+};
+export function lateRows(days: LateDay[], punches: Array<{ direction: string; punchedAt: string }>, month: string): Array<{ date: string; minutes: number; timeIn: string | null }> {
+  const firstIn = new Map<string, string>();
+  for (const p of [...punches].sort((a, b) => a.punchedAt.localeCompare(b.punchedAt))) if (p.direction === "in" && !firstIn.has(manilaDay(p.punchedAt))) firstIn.set(manilaDay(p.punchedAt), p.punchedAt);
+  return days
+    .filter((d) => d.lateMinutes > 0 && d.workDate.slice(0, 7) === month)
+    .sort((a, b) => b.workDate.localeCompare(a.workDate))
+    .map((d) => ({ date: d.workDate, minutes: d.lateMinutes, timeIn: firstIn.get(d.workDate) ?? null }));
+}
+export function lateByMonth(days: LateDay[], months: string[]): Array<{ month: string; count: number; minutes: number }> {
+  return months.map((month) => {
+    const late = days.filter((d) => d.lateMinutes > 0 && d.workDate.slice(0, 7) === month);
+    return { month, count: late.length, minutes: late.reduce((n, d) => n + d.lateMinutes, 0) };
+  });
+}
