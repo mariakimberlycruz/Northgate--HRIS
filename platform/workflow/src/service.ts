@@ -665,6 +665,107 @@ export class WorkflowService {
     });
   }
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // Named approvers per employee, and the approval map (D199). The caller checks workflow.manage.
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /** The named approver for the person who asks (their employee record), for this kind of request or for all kinds. */
+  private async overrideFor(tx: Tx, requesterUserId: string, workflowKey?: string): Promise<string | null> {
+    const [o] = await tx.query(
+      `SELECT o.approver_user_id FROM approver_override o JOIN employee e ON e.id = o.employee_id
+        WHERE e.user_id = $1 AND e.deleted_at IS NULL AND o.deleted_at IS NULL AND (o.workflow_key = $2 OR o.workflow_key IS NULL)
+        ORDER BY (o.workflow_key IS NULL), o.created_at DESC LIMIT 1`,
+      [requesterUserId, workflowKey ?? null],
+    );
+    return (o?.["approver_user_id"] as string | undefined) ?? null;
+  }
+
+  async listOverrides(tenantId: string): Promise<{ items: Array<{ id: string; employeeId: string; approverUserId: string; workflowKey: string | null; note: string | null }> }> {
+    const rows = await this.db.withTenant(tenantId, (tx) => tx.query(`SELECT * FROM approver_override WHERE deleted_at IS NULL ORDER BY created_at`));
+    return { items: rows.map((r) => ({ id: r["id"], employeeId: r["employee_id"], approverUserId: r["approver_user_id"], workflowKey: r["workflow_key"] ?? null, note: r["note"] ?? null })) };
+  }
+
+  /** Sets (or replaces) an employee's named approver, for all kinds of request or one. */
+  async setOverride(tenantId: string, actorUserId: string, input: unknown): Promise<{ id: string }> {
+    const v = (input ?? {}) as Record<string, unknown>;
+    const employeeId = v["employeeId"];
+    const approverUserId = v["approverUserId"];
+    const workflowKey = v["workflowKey"] === undefined || v["workflowKey"] === null || v["workflowKey"] === "" ? null : v["workflowKey"];
+    const note = typeof v["note"] === "string" && v["note"].trim() ? v["note"].trim().slice(0, 200) : null;
+    const extra = Object.keys(v).filter((k) => !["employeeId", "approverUserId", "workflowKey", "note"].includes(k));
+    if (extra.length > 0) throw new DomainError(400, "validation_error", `Invalid request: unknown field ${extra.join(", ")}.`);
+    if (!isUuid(employeeId) || !isUuid(approverUserId)) throw new DomainError(400, "validation_error", "Invalid request: employeeId and approverUserId must be ids.");
+    if (workflowKey !== null && (typeof workflowKey !== "string" || !/^[a-z][a-z0-9_]{1,63}$/.test(workflowKey))) throw new DomainError(400, "validation_error", "Invalid request: workflowKey is not a request kind.");
+    return this.db.withTenant(tenantId, async (tx) => {
+      const [e] = await tx.query(`SELECT id, user_id FROM employee WHERE id = $1 AND deleted_at IS NULL`, [employeeId]);
+      if (!e) throw notFound("Employee");
+      if ((await this.activeUsers(tx, [approverUserId as string])).size === 0) throw new DomainError(400, "invalid_approver", "The approver must be an active user of this company.");
+      if (e["user_id"] === approverUserId) throw new DomainError(400, "invalid_approver", "A person cannot approve their own requests.");
+      const now = this.clock.now();
+      await tx.query(`UPDATE approver_override SET deleted_at = $3, updated_by = $4 WHERE employee_id = $1 AND COALESCE(workflow_key, '*') = COALESCE($2::text, '*') AND deleted_at IS NULL`, [employeeId, workflowKey, now, actorUserId]);
+      const id = newId();
+      await tx.query(`INSERT INTO approver_override (id, tenant_id, employee_id, approver_user_id, workflow_key, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [id, tenantId, employeeId, approverUserId, workflowKey, note, actorUserId]);
+      await recordAudit(tx, { tenantId, action: "workflow_approver.set", entity: "approver_override", entityId: id, actorUserId, after: { employeeId, approverUserId, workflowKey }, occurredAt: now });
+      return { id };
+    });
+  }
+
+  async removeOverride(tenantId: string, actorUserId: string, id: string): Promise<void> {
+    if (!isUuid(id)) throw notFound("Approver");
+    await this.db.withTenant(tenantId, async (tx) => {
+      const [o] = await tx.query(`SELECT id FROM approver_override WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+      if (!o) throw notFound("Approver");
+      await tx.query(`UPDATE approver_override SET deleted_at = $2, updated_by = $3 WHERE id = $1`, [id, this.clock.now(), actorUserId]);
+      await recordAudit(tx, { tenantId, action: "workflow_approver.remove", entity: "approver_override", entityId: id, actorUserId, occurredAt: this.clock.now() });
+    });
+  }
+
+  /**
+   * Who would approve each active employee's request of this kind under the published definition, step by step, worked out with the
+   * same rules as a real request (named approvers, managers, department heads, roles, named users). For the approval tree.
+   */
+  async approvalMap(tenantId: string, workflowKey: string): Promise<{
+    key: string; version: number;
+    steps: Array<{ id: string; approver: ApproverRule; condition: string | null }>;
+    people: Array<{ employeeId: string; userId: string; name: string; employeeNo: string; steps: Array<{ stepId: string; approvers: Array<{ userId: string; name: string }>; via: string }> }>;
+  }> {
+    return this.db.withTenant(tenantId, async (tx) => {
+      const [d] = await tx.query(`SELECT version, definition FROM workflow_definition WHERE key = $1 AND status = 'published' AND deleted_at IS NULL`, [workflowKey]);
+      if (!d) throw notFound("Published workflow");
+      const def = d["definition"] as WorkflowDefinition;
+      const c: Ctx = { tx, tenantId, now: this.clock.now() };
+      const people = await tx.query(
+        `SELECT e.id, e.user_id, e.first_name, e.last_name, e.employee_no FROM employee e
+          WHERE e.deleted_at IS NULL AND e.erased_at IS NULL AND e.user_id IS NOT NULL AND e.status IN ('active', 'on_leave')
+          ORDER BY e.last_name, e.first_name LIMIT 1000`,
+      );
+      const nameCache = new Map<string, string>();
+      const nameOf = async (userId: string) => {
+        if (!nameCache.has(userId)) {
+          const [n] = await tx.query(`SELECT COALESCE(e.first_name || ' ' || e.last_name, u.display_name, u.email) AS n FROM app_user u LEFT JOIN employee e ON e.user_id = u.id AND e.deleted_at IS NULL WHERE u.id = $1`, [userId]);
+          nameCache.set(userId, String(n?.["n"] ?? "Someone"));
+        }
+        return nameCache.get(userId)!;
+      };
+      const out = [];
+      for (const p of people) {
+        const steps = [];
+        for (const s of def.steps) {
+          const named = s.approver.type === "direct_manager" ? await this.overrideFor(tx, p["user_id"], workflowKey) : null;
+          const { candidates } = await this.resolve(c, s.approver, p["user_id"], workflowKey);
+          const eligible = candidates.filter((u) => u !== p["user_id"]);
+          steps.push({
+            stepId: s.id,
+            approvers: await Promise.all(eligible.slice(0, 20).map(async (u) => ({ userId: u, name: await nameOf(u) }))),
+            via: eligible.length === 0 ? "nobody" : named ? "named" : s.approver.type,
+          });
+        }
+        out.push({ employeeId: p["id"], userId: p["user_id"], name: `${p["first_name"]} ${p["last_name"]}`, employeeNo: p["employee_no"], steps });
+      }
+      return { key: workflowKey, version: d["version"], steps: def.steps.map((s) => ({ id: s.id, approver: s.approver, condition: s.condition ?? null })), people: out };
+    });
+  }
+
   private async activeUsers(tx: Tx, ids: string[]): Promise<Set<string>> {
     if (ids.length === 0) return new Set();
     const rows = await tx.query(`SELECT id FROM app_user WHERE id = ANY($1::uuid[]) AND status = 'active' AND deleted_at IS NULL`, [ids]);
@@ -683,7 +784,12 @@ export class WorkflowService {
   }
 
   /** Who the rule points at, before the requester is removed. `anchor` is the person whose manager is "next" on escalation. */
-  private async resolve(c: Ctx, rule: ApproverRule, requester: string): Promise<{ candidates: string[]; anchor: string | null }> {
+  private async resolve(c: Ctx, rule: ApproverRule, requester: string, workflowKey?: string): Promise<{ candidates: string[]; anchor: string | null }> {
+    // a named approver for this employee (D199) takes the place of their direct manager; escalation then climbs from them
+    if (rule.type === "direct_manager") {
+      const named = await this.overrideFor(c.tx, requester, workflowKey);
+      if (named) return { candidates: [...(await this.activeUsers(c.tx, [named]))], anchor: named };
+    }
     switch (rule.type) {
       case "role":
         return { candidates: await this.roleHolders(c.tx, rule.role), anchor: null };
@@ -792,7 +898,7 @@ export class WorkflowService {
 
   private async activateStep(c: Ctx, inst: Inst, step: Row): Promise<"active" | "skipped" | "none"> {
     const rule = step["approver"] as ApproverRule;
-    const { candidates, anchor } = await this.resolve(c, rule, inst.requesterUserId);
+    const { candidates, anchor } = await this.resolve(c, rule, inst.requesterUserId, inst.definitionKey);
     const eligible = candidates.filter((u) => u !== inst.requesterUserId);
     const isManager = rule.type === "direct_manager" || rule.type === "n_level_manager" || rule.type === "department_head";
 

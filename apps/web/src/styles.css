@@ -413,3 +413,19 @@ dl.details dd.mono { font-family: var(--mono); color: var(--ink); }
 .late-count { font-weight: 700; font-variant-numeric: tabular-nums; }
 .late-label { font-size: 0.75rem; color: var(--muted); }
 @media (max-width: 30rem) { .late-kpis { grid-template-columns: 1fr; } }
+
+/* Approval workflows: step editor and approval tree (staff/workflow-editor.tsx) */
+.wf-step { display: grid; gap: 0.25rem; }
+.wf-cond { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.75rem; }
+.wf-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem; }
+.wf-tree, .wf-tree ul { list-style: none; margin: 0; padding: 0; }
+.wf-tree > li { margin: 0 0 1rem; }
+.wf-tree ul { margin-left: 1.1rem; padding-left: 1rem; border-left: 2px solid var(--line); }
+.wf-tree ul > li { position: relative; }
+.wf-tree ul > li::before { content: ""; position: absolute; left: -1rem; top: 1.25rem; width: 0.85rem; border-top: 2px solid var(--line); }
+.wf-node { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 1rem; padding: 0.55rem 0.8rem; margin: 0.35rem 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface, transparent); }
+.wf-approver { border-color: var(--brand); background: var(--brand-soft); }
+.wf-chain { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.wf-chip { font-size: 0.82rem; padding: 0.15rem 0.5rem; border-radius: 999px; border: 1px solid var(--line); }
+.wf-chip.named { border-color: var(--brand); }
+.wf-chip.none { border-color: var(--warn-ink); color: var(--warn-ink); }

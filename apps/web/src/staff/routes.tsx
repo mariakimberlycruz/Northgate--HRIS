@@ -6,7 +6,7 @@ import { AnnouncementsPage, SettingsPage } from "./admin-settings";
 import { ApiKeysPage, WebhooksPage } from "./integration";
 import { UsersPage } from "./admin-users";
 import { AttendancePage, RequestsPage, ShiftsPage } from "./attendance";
-import { WorkflowsPage, WorkflowViewPage } from "./approvals";
+import { ApprovalTreePage, ApproversPage, WorkflowEditPage, WorkflowsHomePage } from "./workflow-editor";
 import { BalancesPage, CalendarPage, LeaveSetupPage } from "./leave";
 import { ImportPage, OrgPage } from "./org";
 import { BreakdownPage, OutputsPage, RunPage, RunsPage, VariancePage } from "./payroll";
@@ -38,8 +38,10 @@ const time: RouteDef[] = [
   { pattern: "/shifts", label: "Shifts and schedules", section: "time", menu: true, gate: staffCan("attendance.read"), render: ({ me }) => <ShiftsPage me={me} /> },
   { pattern: "/attendance", label: "Attendance", section: "time", menu: true, gate: staffCan("attendance.read"), render: ({ me }) => <AttendancePage me={me} /> },
   { pattern: "/attendance/requests", label: "Overtime and corrections", section: "time", menu: true, gate: staffCan("attendance.read"), render: ({ me }) => <RequestsPage me={me} /> },
-  { pattern: "/workflows", label: "Approval workflows", section: "time", menu: true, gate: staffCan("workflow.manage"), render: () => <WorkflowsPage /> },
-  { pattern: "/workflows/:id", label: "Approval workflow", section: "time", gate: staffCan("workflow.manage"), render: ({ params }) => <WorkflowViewPage id={params["id"]!} /> },
+  { pattern: "/workflows", label: "Approval workflows", section: "time", menu: true, gate: staffCan("workflow.manage"), render: ({ me }) => <WorkflowsHomePage me={me} /> },
+  { pattern: "/workflows/tree", label: "Approval tree", section: "time", gate: staffCan("workflow.manage"), render: ({ query }) => <ApprovalTreePage initialKey={query.get("key") ?? undefined} /> },
+  { pattern: "/workflows/approvers", label: "Approver per employee", section: "time", gate: staffCan("workflow.manage"), render: () => <ApproversPage /> },
+  { pattern: "/workflows/:id", label: "Approval workflow", section: "time", gate: staffCan("workflow.manage"), render: ({ params }) => <WorkflowEditPage id={params["id"]!} /> },
 ];
 
 

@@ -60,6 +60,38 @@ export class WorkflowController {
     return this.s.workflow.publish(principal.tenantId, principal.userId, id);
   }
 
+  // --- named approvers per employee, and who approves whom (D199, workflow.manage) --------------------------------
+
+  @Get("approvers")
+  async approvers(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    requirePermission(principal, "workflow.manage", { tenantId: principal.tenantId });
+    return this.s.workflow.listOverrides(principal.tenantId);
+  }
+
+  @Post("approvers")
+  @HttpCode(201)
+  async setApprover(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    requirePermission(principal, "workflow.manage", { tenantId: principal.tenantId });
+    return this.s.workflow.setOverride(principal.tenantId, principal.userId, body);
+  }
+
+  @Delete("approvers/:id")
+  @HttpCode(204)
+  async removeApprover(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    requirePermission(principal, "workflow.manage", { tenantId: principal.tenantId });
+    await this.s.workflow.removeOverride(principal.tenantId, principal.userId, id);
+  }
+
+  @Get("approval-map/:key")
+  async approvalMap(@Param("key") key: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    requirePermission(principal, "workflow.manage", { tenantId: principal.tenantId });
+    return this.s.workflow.approvalMap(principal.tenantId, key);
+  }
+
   // --- my work -----------------------------------------------------------------------------------------------------
 
   @Get("tasks")

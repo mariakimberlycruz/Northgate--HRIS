@@ -143,6 +143,10 @@ beforeAll(async () => {
   targets["/v1/workflows/instances/{id}/reject"] = inst.id;
   targets["/v1/workflows/instances/{id}/cancel"] = inst.id;
   targets["/v1/workflows/delegations/{id}"] = delegation.id;
+  // D199: a named approver that belongs to tenant B, and a workflow only B has published (A has no map for it)
+  const bOverride = await wf.setOverride(B.tenantId, bOwnerId, { employeeId: bLeaveEmp, approverUserId: bOwnerId });
+  targets["/v1/workflows/approvers/{id}"] = bOverride.id;
+  targets["/v1/workflows/approval-map/{key}"] = "b_flow";
 });
 afterAll(() => ctx.close());
 
