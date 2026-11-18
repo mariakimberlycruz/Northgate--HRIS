@@ -14,6 +14,7 @@ import { OutputsHubPage, ParallelPage } from "./payroll-outputs";
 import { AdjustmentsPage, ComponentsPage, GroupsPage, LoansPage, OpeningYtdPage } from "./payroll-setup";
 import { PayItemsPage } from "./pay-items";
 import { CoeQueuePage, DocumentSettingsPage } from "./documents";
+import { MailSettingsPage } from "./mail-settings";
 import { EmployeeListPage, EmployeeNewPage, EmployeeProfilePage } from "./people";
 import { BreachesPage, BreachPage, ConsentPage, PrivacyRequestPage, PrivacyRequestsPage, RetentionPage } from "./privacy";
 
@@ -65,6 +66,7 @@ const admin: RouteDef[] = [
   { pattern: "/reports/dashboard", label: "Dashboard", section: "admin", menu: true, gate: staffCan("report.read"), render: () => <DashboardPage /> },
   { pattern: "/admin/announcements", label: "Announcements", section: "admin", menu: true, gate: staffCan("announcement.manage"), render: () => <AnnouncementsPage /> },
   { pattern: "/admin/documents", label: "Documents and branding", section: "admin", menu: true, gate: staffCan("document.manage"), render: ({ me }) => <DocumentSettingsPage me={me} /> },
+  { pattern: "/admin/email", label: "Email settings", section: "admin", menu: true, gate: staffCan("tenant.manage", "tenant.read"), render: ({ me }) => <MailSettingsPage me={me} /> },
   { pattern: "/admin/certificates", label: "Certificates of employment", section: "admin", menu: true, gate: staffCan("coe.manage"), render: () => <CoeQueuePage /> },
   { pattern: "/admin/settings", label: "Company settings", section: "admin", menu: true, gate: staffCan("tenant.read"), render: ({ me }) => <SettingsPage me={me} /> },
   { pattern: "/admin/users", label: "Users and roles", section: "admin", menu: true, gate: staffCan("user.read"), render: ({ me }) => <UsersPage me={me} /> },

@@ -99,6 +99,8 @@ export const NOTIFICATION_TOPICS = Object.keys(EVENTS);
 export interface NotificationOptions {
   /** Attempts after which a delivery is marked failed. Must match the outbox's maxAttempts. */
   maxAttempts?: number;
+  /** The company's own mail server when it has one switched on (D188), else null: the system's server (`email`) is used. */
+  mailFor?: (tenantId: string) => Promise<{ send(m: Parameters<EmailAdapter["send"]>[0]): Promise<void> } | null>;
 }
 
 /**
@@ -109,6 +111,7 @@ export interface NotificationOptions {
  */
 export class NotificationService {
   private readonly maxAttempts: number;
+  private readonly mailFor: NotificationOptions["mailFor"];
 
   constructor(
     private readonly db: Db,
@@ -119,6 +122,7 @@ export class NotificationService {
     opts: NotificationOptions = {},
   ) {
     this.maxAttempts = opts.maxAttempts ?? 8;
+    this.mailFor = opts.mailFor;
   }
 
   /** Subscribes this service to the events it understands. */
@@ -179,7 +183,7 @@ export class NotificationService {
 
   /** Decides if, when and how a person gets an email for a notice. */
   private async queueEmail(tx: Tx, tenantId: string, userId: string, notificationId: string, category: string, urgent: boolean, now: Date): Promise<void> {
-    if (!this.email) return;
+    if (!this.email && !this.mailFor) return;
     const [pref] = await tx.query(`SELECT enabled FROM notification_preference WHERE user_id = $1 AND category = $2 AND channel = 'email' AND deleted_at IS NULL`, [userId, category]);
     if (pref && pref["enabled"] === false) return;
     const s = await this.settingsRow(tx, userId);
@@ -216,7 +220,14 @@ export class NotificationService {
     const loaded = await this.db.withTenant(m.tenantId, async (tx) => {
       const [d] = await tx.query(`SELECT * FROM notification_delivery WHERE id = $1`, [deliveryId]);
       if (!d || (d["status"] !== "pending" && d["status"] !== "failed")) return null; // already sent, skipped or never existed
-      const [u] = await tx.query(`SELECT email, status, deleted_at FROM app_user WHERE id = $1`, [d["user_id"]]);
+      // where notices go (D188): the work e-mail HR set on the person's employee record, else the sign-in e-mail. Invitations and password
+      // resets never use this: they always go to the sign-in e-mail (InvitationMailer), so editing a work e-mail cannot take over an account.
+      const [u] = await tx.query(
+        `SELECT COALESCE(NULLIF(btrim(e.email_work), ''), a.email) AS email, a.status, a.deleted_at
+           FROM app_user a LEFT JOIN LATERAL (SELECT email_work FROM employee WHERE user_id = a.id AND deleted_at IS NULL AND erased_at IS NULL ORDER BY created_at DESC LIMIT 1) e ON true
+          WHERE a.id = $1`,
+        [d["user_id"]],
+      );
       const items =
         d["kind"] === "digest"
           ? await tx.query(
@@ -251,8 +262,10 @@ export class NotificationService {
     const footer = brand.footerText ? `\n\n${brand.footerText}` : `\n\n${brand.displayName}`;
 
     try {
-      if (!this.email) throw new Error("Email is not configured.");
-      await this.email.send({
+      // the company's own mail server when it has one switched on, else the system's
+      const sender = (this.mailFor ? await this.mailFor(m.tenantId) : null) ?? this.email;
+      if (!sender) throw new Error("Email is not configured.");
+      await sender.send({
         to: u["email"],
         subject,
         text: text + footer,

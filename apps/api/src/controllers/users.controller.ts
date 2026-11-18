@@ -34,7 +34,7 @@ export class UsersController {
     const { principal } = authOf(req);
     requirePermission(principal, "user.manage", { tenantId: principal.tenantId });
     const input = parse(schemas.inviteUser, body);
-    this.s.invitations.assertAvailable(); // before anything is created
+    await this.s.invitations.assertAvailable(principal.tenantId); // before anything is created
     // the link is e-mailed to the person and never returned here (D162): the answer says only whether the mail went
     const r = await this.s.users.invite(principal.tenantId, input, { userId: principal.userId, roles: principal.roles });
     const emailed = await this.mail("invitation", principal.tenantId, input.email, input.displayName, r.inviteToken);
@@ -43,7 +43,7 @@ export class UsersController {
 
   private async mail(kind: "invitation" | "password_reset", tenantId: string, to: string, displayName: string, token: string): Promise<boolean> {
     const t = await this.s.tenants.get(tenantId);
-    return this.s.invitations.send({ kind, to, displayName, companyName: t.name, slug: t.slug, token, ttlDays: INVITE_TTL_DAYS });
+    return this.s.invitations.send({ kind, to, displayName, companyName: t.name, slug: t.slug, token, ttlDays: INVITE_TTL_DAYS, tenantId });
   }
 
   @Put(":id/roles")
@@ -87,7 +87,7 @@ export class UsersController {
   @HttpCode(200)
   async resetPassword(@Param("id") id: string, @Req() req: HttpRequest) {
     const { principal, actor } = this.actor(req, id);
-    this.s.invitations.assertAvailable();
+    await this.s.invitations.assertAvailable(principal.tenantId);
     const r = await this.s.users.resetPassword(principal.tenantId, id, actor);
     const u = await this.s.users.get(principal.tenantId, id);
     const emailed = await this.mail("password_reset", principal.tenantId, u.email, u.displayName, r.inviteToken);
@@ -99,7 +99,7 @@ export class UsersController {
   @HttpCode(200)
   async resendInvitation(@Param("id") id: string, @Req() req: HttpRequest) {
     const { principal, actor } = this.actor(req, id);
-    this.s.invitations.assertAvailable();
+    await this.s.invitations.assertAvailable(principal.tenantId);
     const r = await this.s.users.reissueInvite(principal.tenantId, id, actor);
     return { emailed: await this.mail("invitation", principal.tenantId, r.email, r.displayName, r.inviteToken) };
   }

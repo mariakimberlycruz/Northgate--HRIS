@@ -25,6 +25,7 @@ import { NotificationsController } from "./controllers/notifications.controller.
 import { OrgController } from "./controllers/org.controller.js";
 import { PrivacyController, PrivacySelfController } from "./controllers/privacy.controller.js";
 import { CoeController, DocumentSettingsController } from "./controllers/coe.controller.js";
+import { MailSettingsController } from "./controllers/mail-settings.controller.js";
 import { HealthController } from "./health.controller.js";
 import { AuthGuard, ErrorFilter, SERVICES } from "./http.js";
 
@@ -50,6 +51,7 @@ export class AppModule {
         PrivacyController,
         PrivacySelfController,
         DocumentSettingsController,
+        MailSettingsController,
         CoeController,
         DocumentsController,
         RulesController,

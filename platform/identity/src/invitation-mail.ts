@@ -17,6 +17,8 @@ export class InvitationMailer {
   constructor(
     private readonly sender: MailSender | null,
     private readonly webBaseUrl: string,
+    /** The company's own mail server when it has one switched on (D188); otherwise the system sender above is used. */
+    private readonly senderFor?: (tenantId: string) => Promise<MailSender | null>,
   ) {}
 
   get available(): boolean {
@@ -24,23 +26,33 @@ export class InvitationMailer {
   }
 
   /** Checked before anything is created, so that "nobody could be told" never leaves a person invited with a link nobody has. */
-  assertAvailable(): void {
-    if (!this.sender) throw new DomainError(503, "email_not_configured", "Invitations are sent by e-mail and the e-mail provider is not configured. Set it up first (EMAIL_PROVIDER and SMTP_URL).");
+  async assertAvailable(tenantId?: string): Promise<void> {
+    if (this.sender) return;
+    // no system mail server: a company that has switched on its own (D188) can still invite
+    if (tenantId && this.senderFor && (await this.senderFor(tenantId).catch(() => null))) return;
+    throw new DomainError(503, "email_not_configured", "Invitations are sent by e-mail and no mail server is set up. Set the company's mail server in Email settings, or the system's (EMAIL_PROVIDER and SMTP_URL).");
   }
 
   link(slug: string, token: string): string {
     return `${this.webBaseUrl.replace(/\/+$/, "")}/#/activate?company=${encodeURIComponent(slug)}&token=${encodeURIComponent(token)}`;
   }
 
-  async send(o: { kind: InvitationKind; to: string; displayName: string; companyName: string; slug: string; token: string; ttlDays: number }): Promise<boolean> {
-    if (!this.sender) return false;
+  /** `to` is always the sign-in e-mail: a link that sets a password must never follow an editable work e-mail. */
+  async send(o: { kind: InvitationKind; to: string; displayName: string; companyName: string; slug: string; token: string; ttlDays: number; tenantId?: string }): Promise<boolean> {
+    let sender: MailSender | null = this.sender;
+    try {
+      if (o.tenantId && this.senderFor) sender = (await this.senderFor(o.tenantId)) ?? this.sender;
+    } catch {
+      return false;
+    }
+    if (!sender) return false;
     const link = this.link(o.slug, o.token);
     const text =
       o.kind === "invitation"
         ? `Hello ${o.displayName},\n\nYou have been invited to ${o.companyName} on Northgate HRIS.\n\nTo set your password and sign in, open this link. It works once and expires in ${o.ttlDays} days:\n\n${link}\n\nIf you were not expecting this invitation, ignore this message: nothing happens until the link is used.\n`
         : `Hello ${o.displayName},\n\nAn administrator of ${o.companyName} has reset your Northgate HRIS password. Your old password no longer works and you have been signed out everywhere.\n\nTo choose a new password, open this link. It works once and expires in ${o.ttlDays} days:\n\n${link}\n\nIf you did not expect this, tell your administrator.\n`;
     try {
-      await this.sender.send({
+      await sender.send({
         to: o.to,
         subject: o.kind === "invitation" ? `You are invited to ${o.companyName} on Northgate HRIS` : `Reset your Northgate HRIS password (${o.companyName})`,
         text,

@@ -24,7 +24,7 @@ export class PlatformTenantsController {
   async create(@Body() body: unknown, @Req() req: HttpRequest) {
     const principal = this.guard(req);
     const input = parse(schemas.createTenant, body);
-    this.s.invitations.assertAvailable(); // before a company is created that nobody could be invited to
+    await this.s.invitations.assertAvailable(); // before a company is created that nobody could be invited to
     const { tenantId, inviteToken } = await this.s.provisioning.provisionTenant(input, principal.userId);
     // the owner's link is e-mailed to the owner and never returned to the platform administrator (D162)
     const emailed = await this.s.invitations.send({ kind: "invitation", to: input.ownerEmail, displayName: input.ownerName, companyName: input.name, slug: input.slug, token: inviteToken, ttlDays: INVITE_TTL_DAYS });

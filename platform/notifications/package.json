@@ -15,7 +15,9 @@
   "dependencies": {
     "@northgate/platform-adapters": "workspace:*",
     "@northgate/platform-db": "workspace:*",
+    "@northgate/platform-identity": "workspace:*",
     "@northgate/platform-jobs": "workspace:*",
-    "@northgate/validation": "workspace:*"
+    "@northgate/validation": "workspace:*",
+    "zod": "^4.0.0"
   }
 }

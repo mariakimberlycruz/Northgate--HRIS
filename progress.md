@@ -612,3 +612,20 @@
 - Recommended: 03 (the phone app's design, D173) plus 05's inspector panel and 04's status bar.
 - Waiting on the owner's choice. Nothing in `apps/web` has changed. Implementation plan: Tailwind v4 (`@tailwindcss/vite` 4.3.5, which supports Vite 8), tokens in `@theme`, CSP and the contrast test kept. The decision gets recorded when it's made.
 - My details (D184): `apps/web/src/mydetails.tsx` (+ `mydetails.test.tsx`, 3 tests incl. axe) and `apps/mobile/src/screens/mydetails.tsx`, at the top of My data on both. Web src suite 85/85, typecheck and lint clean, mobile 8/8. Live as Ana on the desktop stack: reveal 200 and logged with the fields only; a colleague's numbers 403.
+- **Owner chose concept 03 Adaptive Split ("exactly like this") and Tailwind. Implemented in `apps/web` (D185).** The work:
+  - Added Tailwind v4 with the `tw:` prefix.
+  - Rewrote `styles.css` with 03's colours and components.
+  - Built the new shell in `App.tsx`.
+  - Rebuilt Overview (`staff/overview.tsx`), Employees (`staff/people.tsx`), Approvals (`staff/approvals.tsx`, list + detail) and the pay run's stepper and totals (`staff/payroll.tsx`).
+  - Added `useClock` and `ClockHero` in `time.tsx`.
+  - Made light the default theme.
+- Tests:
+  - 85 web unit tests and 72 web browser tests pass. The browser tests ran against the `hris-docs-test-pg` container with `TEST_PG_ADMIN_URL=postgres://northgate:northgate_dev@localhost:55441/postgres`.
+  - Lint and build are clean.
+  - Two tests were changed on purpose: the side-menu default in `mytime.test.tsx`, and the Approvals layout in `e2e/time.test.tsx`.
+- Prototype vs app comparison: `outputs/web-ui-concepts/build-check/` (also a private artifact).
+- Not committed. The working tree also holds earlier uncommitted work.
+- Fix after the owner's report (Reports page broken): the top bar's class `top` clashed with the existing `row top` used by ten screens (Reports, Payroll, Attendance, Privacy and others). That turned each row of fields into a 60 px sticky bar. Renamed the top bar to `topbar`. A script now checks that every class added for concept 03 is unused elsewhere. Also removed the extra 6 px above every second report tile.
+- **Leave counts follow each person's schedule (D186).** The owner asked about night shift. Working-day leave now uses the person's roster, then their shift's rest days, then the company rest days. Night shifts count as one day on the date they start. New test in `tests/integration/leave-requests.test.ts`; the leave, attendance, time-screen and accessibility tests pass (114), and the typecheck and lint are clean. Leave setup and Shifts screens explain the rule and mark shifts that end "(next day)". Not committed.
+- **File from the time chart (D187).** Each day on the My time chart has a "File…" button for a punch fix, overtime or offset with that day filled in. New test in `apps/web/src/mytime.test.tsx`; 97 web unit and time-screen browser tests pass, and the typecheck and lint are clean. Not committed.
+- E-mail routing (D188): migration `0019_tenant_mail_settings.sql`; `platform/notifications/src/mail-settings.ts` (`MailSettingsService`), notifications send to the work e-mail through the company's server when set; `InvitationMailer` uses the company's server, still to the sign-in e-mail; `/v1/mail-settings` (+ `/test`); web Administration > Email settings. Tests: `tests/integration/mail-settings.test.ts` (12). Full run 4 had 45 failures, nearly all from the test database being reset mid-run by another process (`terminating connection due to administrator command`), plus one of mine (invitations no longer refused without a mail server: fixed, `assertAvailable(tenantId)`); every failed file passed on a private database (12 files, 148 tests), web src 86/86. Live: Ben's approval e-mail went to the Gmail address set as his work e-mail (still caught by Mailpit until the owner saves Gmail settings).

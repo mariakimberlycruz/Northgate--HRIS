@@ -27,6 +27,11 @@ export interface EmailOptions {
   /** Sender address (EMAIL_FROM). */
   from?: string;
   transport?: MailTransport;
+  /**
+   * A company's own mail server as separate fields (D188), instead of smtpUrl: no secret is ever put in a URL, and connections time out.
+   * security: "ssl" = TLS from the start (usually port 465); "starttls" = plain then TLS, required (usually 587); "none" = no TLS (local only).
+   */
+  smtp?: { host: string; port: number; security: "ssl" | "starttls" | "none"; user?: string; pass?: string };
 }
 
 const ADDRESS = /^[^\s@<>,;"'()[\]\\]+@[^\s@<>,;"'()[\]\\]+\.[^\s@<>,;"'()[\]\\]+$/;
@@ -47,10 +52,19 @@ export function createEmail(provider: EmailProvider, options: EmailOptions = {})
       },
     };
   }
-  if (!options.smtpUrl && !options.transport) throw new Error("SMTP_URL is required for the smtp email provider");
+  if (!options.smtpUrl && !options.transport && !options.smtp) throw new Error("SMTP_URL is required for the smtp email provider");
   if (!options.from) throw new Error("EMAIL_FROM is required for the smtp email provider");
   const address = options.from;
-  const transport: MailTransport = options.transport ?? (nodemailer.createTransport(options.smtpUrl!) as unknown as MailTransport);
+  const s = options.smtp;
+  const transport: MailTransport =
+    options.transport ??
+    (s
+      ? (nodemailer.createTransport({
+          host: s.host, port: s.port, secure: s.security === "ssl", requireTLS: s.security === "starttls", ignoreTLS: s.security === "none",
+          ...(s.user ? { auth: { user: s.user, pass: s.pass ?? "" } } : {}),
+          connectionTimeout: 15_000, greetingTimeout: 10_000, socketTimeout: 20_000,
+        }) as unknown as MailTransport)
+      : (nodemailer.createTransport(options.smtpUrl!) as unknown as MailTransport));
 
   return {
     async send(m) {

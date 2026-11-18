@@ -12,7 +12,7 @@ import { CountryPackService, RuleService } from "@northgate/platform-rules";
 import { EmployeeImportService, EmployeeService, ErasureLedger, OrgService, PgOrgResolver, PrivacyServices, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
 import { AccessService, AuthService, InvitationMailer, ProvisioningService, RoleService, SessionService, TokenService, UserService } from "@northgate/platform-identity";
 import { OutboxService } from "@northgate/platform-jobs";
-import { NotificationService } from "@northgate/platform-notifications";
+import { MailSettingsService, NotificationService } from "@northgate/platform-notifications";
 import { WorkflowService, type OrgResolver } from "@northgate/platform-workflow";
 import {
   FieldCipher,
@@ -53,6 +53,10 @@ export interface ServicesOptions {
   /** Webhook delivery: a fake in tests; real HTTP otherwise. Local and plain-http targets are for development only. */
   webhookTransport?: WebhookTransport;
   allowLocalWebhookTargets?: boolean;
+  /** Development only (D188): let a company point its mail server at localhost or a private host (Mailpit). */
+  allowLocalMailHosts?: boolean;
+  /** Tests: how a company's own mail server is reached. */
+  makeMailAdapter?: ConstructorParameters<typeof MailSettingsService>[0]["makeAdapter"];
   webhookLagMs?: number;
 }
 
@@ -66,6 +70,7 @@ export interface Services {
   chain: AuditChainVerifier;
   outbox: OutboxService;
   workflow: WorkflowService;
+  mailSettings: MailSettingsService;
   notifications: NotificationService;
   org: OrgService;
   employees: EmployeeService;
@@ -113,6 +118,7 @@ export function buildServices(o: ServicesOptions): Services {
   const tokens = new TokenService(o.jwtSecret, clock, o.accessTtlSeconds);
   const outbox = new OutboxService(db, clock);
   const sensitive = new SensitiveReader(db, cipher, clock);
+  const mailSettings = new MailSettingsService({ db, clock, cipher, allowLocalHosts: o.allowLocalMailHosts ?? false, ...(o.makeMailAdapter ? { makeAdapter: o.makeMailAdapter } : {}) });
   const seats = new SeatService(db, o.seatCounter ?? pgActiveSeatCounter, clock);
   const users = new UserService(db, clock, seats);
   const rules = new RuleService(db, clock);
@@ -131,11 +137,12 @@ export function buildServices(o: ServicesOptions): Services {
     chain: new AuditChainVerifier(db, clock),
     outbox,
     workflow,
-    notifications: new NotificationService(db, clock, outbox, o.email ?? null),
+    mailSettings,
+    notifications: new NotificationService(db, clock, outbox, o.email ?? null, { mailFor: (t) => mailSettings.mailFor(t) }),
     org: new OrgService(db, clock),
     employees,
     privacy,
-    invitations: new InvitationMailer(o.invitationMail ?? null, o.webBaseUrl ?? "http://localhost:5173"),
+    invitations: new InvitationMailer(o.invitationMail ?? null, o.webBaseUrl ?? "http://localhost:5173", (t) => mailSettings.mailFor(t)),
     privacyLedger: privacy.ledger,
     privacySweeper: new PrivacySweeper({ db, clock, storage: o.storage ?? null }),
     imports: new EmployeeImportService(db, clock, employees),

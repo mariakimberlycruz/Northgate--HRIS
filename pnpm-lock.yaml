@@ -616,12 +616,18 @@ importers:
       '@northgate/platform-db':
         specifier: workspace:*
         version: link:../db
+      '@northgate/platform-identity':
+        specifier: workspace:*
+        version: link:../identity
       '@northgate/platform-jobs':
         specifier: workspace:*
         version: link:../jobs
       '@northgate/validation':
         specifier: workspace:*
         version: link:../../packages/validation
+      zod:
+        specifier: ^4.0.0
+        version: 4.6.7
 
   platform/payroll:
     dependencies:

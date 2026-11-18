@@ -20,6 +20,8 @@ async function bootstrap(): Promise<void> {
     scanner,
     invitationMail: config.emailProvider === "smtp" ? createEmail("smtp", { smtpUrl: config.smtpUrl!, from: config.emailFrom! }) : null,
     webBaseUrl: config.appBaseUrl,
+    // development only: a company's mail server may be Mailpit or another local host (D188)
+    allowLocalMailHosts: process.env["MAIL_ALLOW_LOCAL_HOSTS"] === "true",
     appUrl: config.databaseUrl,
     platformUrl: config.databasePlatformUrl,
     jwtSecret: await secrets.get("JWT_SIGNING_SECRET"),
