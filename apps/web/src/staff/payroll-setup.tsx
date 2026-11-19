@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ApiError, request, qs, type Me } from "../api";
-import { Confirm, Dialog, Form, SelectField, TextField, peso, statusLabel, useAction } from "../kit";
+import { Confirm, Dialog, Form, SelectField, TextField, peso, statusLabel, useAction, StatusPill } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, messageOf, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { PayrollFrame } from "./payroll";
 import { EmployeePicker, usePeople } from "./shared";
@@ -193,8 +193,7 @@ export function ComponentsPage({ me }: { me: Me }) {
   const [adding, setAdding] = useState(false);
   return (
     <PayrollFrame me={me}>
-      <PageHeading>Pay components</PageHeading>
-      <p className="muted">The parts of pay: allowances, deductions, contributions and tax. A component that gets its figure from a rule names the rule here; the rules themselves are published and verified elsewhere, never typed into this screen.</p>
+      <PageHeading info={<p>The parts of pay: allowances, deductions, contributions and tax. A component that gets its figure from a rule names the rule here; the rules themselves are published and verified elsewhere, never typed into this screen.</p>}>Pay components</PageHeading>
       {comps.loading ? <Loading what="components" /> : <ErrorNote error={comps.error} />}
       {comps.data ? (
         <DataTable caption="Pay components in use">
@@ -323,7 +322,7 @@ export function LoansPage({ me }: { me: Me }) {
                   <td>{peso(l.principal)}</td>
                   <td>{l.installments}</td>
                   <td>{fmtDate(l.firstDue)}</td>
-                  <td>{statusLabel(l.status)}</td>
+                  <td><StatusPill status={l.status} /></td>
                   {canPrepare ? (
                     <td>
                       {l.status === "active" ? (
@@ -388,8 +387,7 @@ export function AdjustmentsPage({ me }: { me: Me }) {
   const act = useAction();
   return (
     <PayrollFrame me={me}>
-      <PageHeading>Adjustments</PageHeading>
-      <p className="muted">One-off amounts added to or taken from a person's pay in the next run that covers their date. Each one needs a reason.</p>
+      <PageHeading info={<p>One-off amounts added to or taken from a person's pay in the next run that covers their date. Each one needs a reason.</p>}>Adjustments</PageHeading>
       {adj.loading ? <Loading what="adjustments" /> : <ErrorNote error={adj.error} />}
       {adj.data ? (
         <DataTable caption="Pay adjustments">
@@ -417,7 +415,7 @@ export function AdjustmentsPage({ me }: { me: Me }) {
                   <td>{peso(a.amount)}</td>
                   <td>{fmtDate(a.effectiveDate)}</td>
                   <td>{a.reason}</td>
-                  <td>{statusLabel(a.status)}</td>
+                  <td><StatusPill status={a.status} /></td>
                   {canPrepare ? (
                     <td>
                       {a.status === "pending" ? (
@@ -545,10 +543,15 @@ export function OpeningYtdPage({ me }: { me: Me }) {
 
   return (
     <PayrollFrame me={me}>
-      <PageHeading>Opening year to date</PageHeading>
-      <p>
-        For a company that starts part-way through a year: the taxable income and tax already withheld by the previous payroll, up to the last day it covers. Annualised withholding then starts from the right place. A person's figures can be replaced until they have a locked run in that year, and not after.
-      </p>
+      <PageHeading
+        info={
+          <p>
+            For a company that starts part-way through a year: the taxable income and tax already withheld by the previous payroll, up to the last day it covers. Annualised withholding then starts from the right place. A person's figures can be replaced until they have a locked run in that year, and not after.
+          </p>
+        }
+      >
+        Opening year to date
+      </PageHeading>
       <Card title="Loaded figures">
         {list.loading ? <Loading what="the figures" /> : <ErrorNote error={list.error} />}
         {list.data ? (
@@ -585,8 +588,7 @@ export function OpeningYtdPage({ me }: { me: Me }) {
         ) : null}
       </Card>
       {canManage ? (
-        <Card title="Load figures">
-          <p className="muted">Taxable income means taxable earnings less the deductions taken before tax (such as employee contributions). Ask the payroll specialist what the previous provider's register includes before loading real figures.</p>
+        <Card title="Load figures" info={<p>Taxable income means taxable earnings less the deductions taken before tax (such as employee contributions). Ask the payroll specialist what the previous provider's register includes before loading real figures.</p>}>
           <Form label="Load opening figures" onSubmit={() => run(false)}>
             <TextField label="Source of the figures" value={source} onChange={(v) => { setSource(v); setChecked(null); }} required hint="Where they came from, for example the previous provider's register for January to December 2024" />
             <Field label="Rows (CSV)" hint="First line: employee_no,tax_year,through_date,taxable_income,tax_withheld">

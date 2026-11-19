@@ -77,6 +77,14 @@ export class WorkflowController {
     return this.s.workflow.setOverride(principal.tenantId, principal.userId, body);
   }
 
+  /** An employee's approvers in order (D242): { employeeId, approverUserIds: [first, second, ...], workflowKey? }; [] removes the chain. */
+  @Put("approvers/chain")
+  async setApproverChain(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    requirePermission(principal, "workflow.manage", { tenantId: principal.tenantId });
+    return this.s.workflow.setChain(principal.tenantId, principal.userId, body);
+  }
+
   @Delete("approvers/:id")
   @HttpCode(204)
   async removeApprover(@Param("id") id: string, @Req() req: HttpRequest) {
@@ -98,6 +106,13 @@ export class WorkflowController {
   async tasks(@Req() req: HttpRequest) {
     const { principal } = authOf(req);
     return { tasks: await this.s.workflow.myTasks(principal.tenantId, principal.userId) };
+  }
+
+  /** The requests this person approved or declined, newest first (D223): the "Decided by me" list on Approvals. */
+  @Get("decided")
+  async decided(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return { items: await this.s.workflow.myDecisions(principal.tenantId, principal.userId) };
   }
 
   /** The requester, anyone who has been asked to decide it, and workflow managers may see a request and its history. */

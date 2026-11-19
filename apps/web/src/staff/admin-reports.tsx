@@ -2,6 +2,7 @@ import { useState } from "react";
 import { download, request, type Me } from "../api";
 import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction } from "../kit";
 import { Card, DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
+import { Icon } from "../icons";
 
 // 13b-4: reports and the dashboard, over the reporting layer. What a person sees is decided by the API from their role: rows they may not
 // see are not returned, and a column they may not see comes back masked (the screen says which). Saved reports, schedules and exports use
@@ -46,6 +47,24 @@ interface ExportRow {
 }
 
 const cellText = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
+/** Readable names for report options; dates get a date picker and limits a number pad (the API still checks every value). */
+const PARAM_LABEL: Record<string, string> = { from: "From", to: "To", asOf: "As of", groupBy: "Group by", maxTimes: "Times late allowed", maxMinutes: "Late minutes allowed" };
+const DATE_PARAMS = new Set(["from", "to", "asOf"]);
+const NUMBER_PARAMS = new Set(["maxTimes", "maxMinutes"]);
+/** Short, plain help under each option (the API's own descriptions are for developers). */
+const PARAM_HINT: Record<string, string> = { asOf: "Empty: today", from: "Empty: the usual start", to: "Empty: today", maxTimes: "Empty: no limit", maxMinutes: "Empty: no limit" };
+/** Choices the API accepts, shown as a picker instead of free text. */
+const GROUP_BY = [
+  { value: "department", label: "Department" },
+  { value: "status", label: "Status" },
+  { value: "employment_type", label: "Employment type" },
+  { value: "company", label: "Company" },
+  { value: "branch", label: "Branch" },
+];
+/** A small picture per report, so the tiles are easy to tell apart (D227). */
+const REPORT_ICON: Record<string, string> = { headcount: "people", roster: "directory", employee_roster: "directory", turnover: "swap", attendance_summary: "clock", late_beyond_limit: "alert", lates: "alert", leave_summary: "leave" };
+const iconFor = (r: ReportDef): string =>
+  REPORT_ICON[r.key] ?? (/late/i.test(r.title) ? "alert" : /leave/i.test(r.title) ? "leave" : /attend/i.test(r.title) ? "clock" : /turnover/i.test(r.title) ? "swap" : /roster/i.test(r.title) ? "directory" : /head/i.test(r.title) ? "people" : "chart");
 
 export function ReportsPage({ me }: { me: Me }) {
   const canManage = me.permissions.includes("report.manage");
@@ -60,7 +79,8 @@ export function ReportsPage({ me }: { me: Me }) {
   const [deleting, setDeleting] = useState<Saved | null>(null);
   const act = useAction();
   const titleOf = (key: string) => cat.data?.items.find((r) => r.key === key)?.title ?? key;
-  const paramsOf = (r: ReportDef): Record<string, string> => Object.fromEntries(Object.entries(params[r.key] ?? {}).filter(([, v]) => v.trim() !== ""));
+  const paramsOf = (r: ReportDef): Record<string, string | boolean> =>
+    Object.fromEntries(Object.entries(params[r.key] ?? {}).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, k === "includeSeparated" ? v === "true" : v]));
 
   async function run(r: ReportDef) {
     const out = await act.run(() => request<Result>("POST", `/v1/reports/${r.key}/run`, { params: paramsOf(r) }));
@@ -76,40 +96,71 @@ export function ReportsPage({ me }: { me: Me }) {
 
   return (
     <>
-      <PageHeading>Reports</PageHeading>
-      <p className="muted">Each report shows only what your role may see. A column you may not see is masked, and the report says so.</p>
+      <PageHeading info={<p>Each report shows only what your role may see. A column you may not see is masked, and the report says so.</p>}>Reports</PageHeading>
       <ErrorNote error={act.error} />
       {cat.loading ? <Loading what="reports" /> : <ErrorNote error={cat.error} />}
-      <ul className="plain cards tiles">
-        {cat.data?.items.map((r) => (
-          <li key={r.key} className="card">
-            <h2 className="h3">{r.title}</h2>
-            <p>{r.description}</p>
-            {r.params.length > 0 ? (
-              <div className="row top">
-                {r.params.map((p) => (
-                  <TextField key={p.name} label={`${r.title}: ${p.name}`} value={params[r.key]?.[p.name] ?? ""} onChange={(v) => setParams({ ...params, [r.key]: { ...params[r.key], [p.name]: v } })} hint={p.description} />
-                ))}
+      <ul className="plain rp-grid">
+        {cat.data?.items.map((r) => {
+          const set = (name: string, v: string) => setParams({ ...params, [r.key]: { ...params[r.key], [name]: v } });
+          const val = (name: string) => params[r.key]?.[name] ?? "";
+          return (
+            <li key={r.key} className="rp-tile" aria-labelledby={`rp-${r.key}`}>
+              <div className="rp-head">
+                <span className="rp-ic" aria-hidden="true">
+                  <Icon name={iconFor(r)} />
+                </span>
+                <div className="rp-title">
+                  <h2 id={`rp-${r.key}`}>{r.title}</h2>
+                  <p>{r.description}</p>
+                </div>
               </div>
-            ) : null}
-            <div className="row">
-              <button type="button" className="primary" onClick={() => void run(r)} disabled={act.busy} aria-label={`Run ${r.title}`}>
-                Run
-              </button>
-              <button type="button" onClick={() => void exportIt(r, "csv")} disabled={act.busy} aria-label={`Export ${r.title} as CSV`}>
-                Download CSV
-              </button>
-              <button type="button" onClick={() => void exportIt(r, "pdf")} disabled={act.busy} aria-label={`Export ${r.title} as PDF`}>
-                Download PDF
-              </button>
-              {canManage ? (
-                <button type="button" onClick={() => setSaving(r)} aria-label={`Save ${r.title}…`}>
-                  Save…
-                </button>
+              {r.params.length > 0 ? (
+                <fieldset className="rp-opts">
+                  <legend className="sr-only">Options for {r.title}</legend>
+                  {r.params.map((p) =>
+                    p.name === "groupBy" ? (
+                      <SelectField key={p.name} label="Group by" value={val(p.name) || "department"} onChange={(v) => set(p.name, v === "department" ? "" : v)} options={GROUP_BY} />
+                    ) : p.name === "includeSeparated" ? (
+                      <label key={p.name} className="check rp-check">
+                        <input type="checkbox" checked={val(p.name) === "true"} onChange={(e) => set(p.name, e.target.checked ? "true" : "")} /> Include people who have left
+                      </label>
+                    ) : (
+                      <TextField
+                        key={p.name}
+                        label={PARAM_LABEL[p.name] ?? statusLabel(p.name)}
+                        {...(DATE_PARAMS.has(p.name) ? { type: "date" } : {})}
+                        {...(NUMBER_PARAMS.has(p.name) ? { inputMode: "numeric" as const } : {})}
+                        value={val(p.name)}
+                        onChange={(v) => set(p.name, NUMBER_PARAMS.has(p.name) ? v.replace(/\D/g, "") : v)}
+                        {...(PARAM_HINT[p.name] ? { hint: PARAM_HINT[p.name] } : {})}
+                      />
+                    ),
+                  )}
+                </fieldset>
               ) : null}
-            </div>
-          </li>
-        ))}
+              <div className="rp-actions">
+                <button type="button" className="primary" onClick={() => void run(r)} disabled={act.busy} aria-label={`Run ${r.title}`}>
+                  <Icon name="chart" />
+                  Run report
+                </button>
+                <div className="rp-dl" role="group" aria-label={`Download ${r.title}`}>
+                  <Icon name="download" />
+                  <button type="button" onClick={() => void exportIt(r, "csv")} disabled={act.busy} aria-label={`Export ${r.title} as CSV`}>
+                    CSV
+                  </button>
+                  <button type="button" onClick={() => void exportIt(r, "pdf")} disabled={act.busy} aria-label={`Export ${r.title} as PDF`}>
+                    PDF
+                  </button>
+                </div>
+                {canManage ? (
+                  <button type="button" className="ghost rp-save" onClick={() => setSaving(r)} aria-label={`Save ${r.title}…`}>
+                    Save…
+                  </button>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
       </ul>
 
       {result ? (
@@ -199,8 +250,7 @@ export function ReportsPage({ me }: { me: Me }) {
         ) : null}
       </Card>
 
-      <Card title="Schedules">
-        <p className="muted">A scheduled report is run for you on its own and a stored copy appears under Recent downloads.</p>
+      <Card title="Schedules" info={<p>A scheduled report is run for you on its own and a stored copy appears under Recent downloads.</p>}>
         {schedules.data ? (
           <DataTable caption="Report schedules">
             <thead>
@@ -292,7 +342,7 @@ export function ReportsPage({ me }: { me: Me }) {
   );
 }
 
-function SaveDialog({ def, params, onClose, onDone }: { def: ReportDef; params: Record<string, string>; onClose: () => void; onDone: () => void }) {
+function SaveDialog({ def, params, onClose, onDone }: { def: ReportDef; params: Record<string, string | boolean>; onClose: () => void; onDone: () => void }) {
   const [name, setName] = useState("");
   const [shared, setShared] = useState(false);
   const act = useAction();
@@ -351,6 +401,16 @@ interface Metric {
   value: string | number | null;
 }
 const UNIT: Record<string, string> = { people: "people", percent: "%", years: "years", pesos: "pesos" };
+const METRIC_ICON: Record<string, string> = { people: "people", percent: "chart", years: "award", pesos: "wallet" };
+/** A figure written the way people read it: ₱1,423,313.14, 23.95%, 3.32 years, 14 people (D230). */
+function metricText(m: Metric): string {
+  if (m.value === null) return "Not available";
+  const n = Number(m.value);
+  if (!Number.isFinite(n)) return `${m.value} ${UNIT[m.unit] ?? m.unit}`;
+  if (m.unit === "pesos") return `₱${n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (m.unit === "percent") return `${n.toLocaleString("en-PH", { maximumFractionDigits: 2 })}%`;
+  return `${n.toLocaleString("en-PH", { maximumFractionDigits: 2 })} ${UNIT[m.unit] ?? m.unit}`;
+}
 
 export function DashboardPage() {
   const d = useLoad(() => request<{ asOf: string; people: number; metrics: Metric[] }>("GET", "/v1/dashboard"), []);
@@ -363,14 +423,17 @@ export function DashboardPage() {
           <p className="muted">
             As of {fmtDate(d.data.asOf)}, for {d.data.people} people you may see. Each figure says what it counts.
           </p>
-          <ul className="plain cards tiles">
+          <ul className="plain mx-grid">
             {d.data.metrics.map((m) => (
-              <li key={m.key} className="card">
-                <h2 className="h3">{m.label}</h2>
-                <p className="big">
-                  {m.value === null ? "Not available" : `${m.value} ${UNIT[m.unit] ?? m.unit}`}
-                </p>
-                <p className="muted">{m.definition}</p>
+              <li key={m.key} className="mx-tile">
+                <div className="mx-top">
+                  <span className="rp-ic" aria-hidden="true">
+                    <Icon name={METRIC_ICON[m.unit] ?? "chart"} />
+                  </span>
+                  <h2>{m.label}</h2>
+                </div>
+                <p className="mx-value">{metricText(m)}</p>
+                <p className="mx-def">{m.definition}</p>
               </li>
             ))}
           </ul>

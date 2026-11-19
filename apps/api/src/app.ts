@@ -9,6 +9,7 @@ import { SessionsController } from "./controllers/sessions.controller.js";
 import { AuditController } from "./controllers/audit.controller.js";
 import { TenantController } from "./controllers/tenant.controller.js";
 import { UsersController } from "./controllers/users.controller.js";
+import { EmployeeAccountsController } from "./controllers/employee-accounts.controller.js";
 import { WorkflowController } from "./controllers/workflow.controller.js";
 import { DocumentsController } from "./controllers/documents.controller.js";
 import { AttendanceController } from "./controllers/attendance.controller.js";
@@ -38,6 +39,7 @@ export class AppModule {
         HealthController,
         AuthController,
         UsersController,
+        EmployeeAccountsController,
         RolesController,
         SessionsController,
         TenantController,

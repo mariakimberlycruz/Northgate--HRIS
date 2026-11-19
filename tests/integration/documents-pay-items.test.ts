@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestContext, type TestContext } from "./harness";
 import { pdfText, printed } from "./pdf-text";
+import { unlockPdf } from "@northgate/platform-pdf";
 import { payrollWorld, type PayrollWorld } from "./payroll-helpers";
 
 // D180 to D182: company-defined pay items (recurring and one-off) flowing through a pay run and its recompute check; the payslip, report
@@ -113,7 +114,8 @@ describe("document settings and the payslip (D180)", () => {
   it("the payslip carries the letterhead, the logo and every pay item, and follows the payslip settings", async () => {
     await ctx.services.payrollOutputs.generatePayslips(T(), W.officer, runId);
     const mine = (await ctx.services.payrollOutputs.listOutputs(T(), W.officer, runId, { kind: "payslip" })).items.find((o) => o.employeeId === W.emp.empId)!;
-    const { bytes } = await ctx.services.payrollOutputs.download(T(), W.officer, mine.id);
+    const [who] = await q(`SELECT employee_no || '-' || to_char(birth_date,'MMDD') AS pw FROM employee WHERE id = $1`, [W.emp.empId]);
+    const bytes = Buffer.from(await unlockPdf((await ctx.services.payrollOutputs.download(T(), W.officer, mine.id)).bytes, who.pw));
     const text = pdfText(bytes);
     expect(bytes.toString("latin1")).toMatch(/\/Subtype \/Image/);
     for (const s of ["Docs Test Corporation", "Payslip", "Transportation allowance (test)", "Sales commission", "Canteen", "HMO share", "NET PAY"]) expect(text).toContain(s);
@@ -127,7 +129,7 @@ describe("document settings and the payslip (D180)", () => {
     expect(again.generated).toBe(3); // the layout changed, so each payslip has a new version
     const latest = (await ctx.services.payrollOutputs.listOutputs(T(), W.officer, runId, { kind: "payslip" })).items.filter((o) => o.employeeId === W.emp.empId);
     const newest = latest.sort((a, b) => String(b.generatedAt).localeCompare(String(a.generatedAt)))[0]!;
-    const text2 = pdfText((await ctx.services.payrollOutputs.download(T(), W.officer, newest.id)).bytes);
+    const text2 = pdfText(await unlockPdf((await ctx.services.payrollOutputs.download(T(), W.officer, newest.id)).bytes, who.pw));
     expect(text2).toContain("Pay advice");
     expect(text2).toContain("Questions? Ask payroll (test).");
     expect(text2).not.toMatch(/year to date/i);

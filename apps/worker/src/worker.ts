@@ -14,6 +14,7 @@ import { LeaveService } from "@northgate/platform-leave";
 import { RuleService } from "@northgate/platform-rules";
 import { OutboxService, runJob } from "@northgate/platform-jobs";
 import { MailSettingsService, NotificationService } from "@northgate/platform-notifications";
+import { PortalService } from "@northgate/platform-portal";
 import { WorkflowService } from "@northgate/platform-workflow";
 import { loadConfig } from "@northgate/validation";
 
@@ -61,6 +62,8 @@ const deps = {
   documents: new DocumentService({ db, clock: systemClock, cipher: null, outbox, storage: null, scanner: null, secret: "unused" }),
   roles: new RoleService(db),
   reporting: new ReportingService({ db, clock: systemClock, sensitive: new SensitiveReader(db, cipher, systemClock), cipher, storage, loadPrincipal: (t, u) => access.loadPrincipal(t, u) }),
+  // birthday greetings (D209): announcements posted for people who opted in, e-mailed through the outbox
+  portal: new PortalService({ db, clock: systemClock, outbox }),
   integration: new IntegrationService({ db, clock: systemClock, cipher, allowLocalTargets: process.env["WEBHOOK_ALLOW_LOCAL_TARGETS"] === "true" }),
   // the weekly retention check (a dry run) and the retry of stored-file removals; the worker never purges
   privacy: new PrivacySweeper({ db, clock: systemClock, storage }),

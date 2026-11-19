@@ -237,8 +237,22 @@ async function share(uri: string, mimeType?: string): Promise<void> {
   else throw new ApiError(0, "share", "This device cannot share files.");
 }
 
-export async function login(input: { tenantSlug: string; email: string; password: string; totpCode?: string }): Promise<{ needsEnrollment: boolean }> {
+export async function login(input: { tenantSlug: string; email: string; password: string; totpCode?: string }): Promise<{ needsEnrollment: boolean; needsPasswordChange?: boolean }> {
   const res = await raw("POST", "/v1/auth/login", { tenantSlug: input.tenantSlug, email: input.email, password: input.password, ...(input.totpCode ? { totpCode: input.totpCode } : {}) }).catch(network);
+  if (!res.ok) return fail(res);
+  const t = (await res.json()) as Tokens;
+  access = t.accessToken;
+  // signed in with the company's starting password (D239): a short-lived token that may only choose the person's own password
+  if (t.scope === "password_change") return { needsEnrollment: false, needsPasswordChange: true };
+  if (t.scope === "mfa_enrollment") return { needsEnrollment: true };
+  if (t.refreshToken) await prefs.set("refresh", t.refreshToken);
+  announce(true);
+  return { needsEnrollment: false };
+}
+
+/** The first sign-in with a starting password (D239): the person's own password replaces it, and the session starts (or two-step set-up does). */
+export async function changeStartingPassword(password: string): Promise<{ needsEnrollment: boolean }> {
+  const res = await raw("POST", "/v1/auth/starting-password", { password }, access).catch(network);
   if (!res.ok) return fail(res);
   const t = (await res.json()) as Tokens;
   access = t.accessToken;

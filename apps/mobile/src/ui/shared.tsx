@@ -18,6 +18,8 @@ export interface OrgItem {
   headcount?: number | null;
   status?: string;
   rank?: number;
+  /** A job grade's level group (D249). */
+  category?: string | null;
 }
 export type OrgKindPath = "companies" | "branches" | "departments" | "cost-centers" | "job-grades" | "positions";
 export const ORG_KIND_PATHS: OrgKindPath[] = ["companies", "branches", "departments", "cost-centers", "job-grades", "positions"];

@@ -1,7 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { request, type DirectoryItem, type LeaveRequest, type Task } from "../api";
-import { Dialog, SubNav, statusLabel } from "../kit";
-import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, messageOf, PageHeading, Status, useLoad } from "../ui";
+import { Dialog, SubNav, statusLabel, StatusPill } from "../kit";
+import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, messageOf, PageHeading, Status, todayIso, useLoad } from "../ui";
+import { Icon } from "../icons";
+import { hhmm } from "../ops";
+import { DecidedList } from "./decided";
+import { loadScheduleChanges, scheduleWhat, type ScheduleChange, type ShiftLite } from "../schedule";
+
+const KIND_TONE: Record<string, string> = { leave: "pill-info", overtime: "pill-warn", correction: "pill-muted", schedule: "pill-ok", other: "pill-accent" };
 
 // 13b-2: the approvals inbox for every kind of request (leave, overtime, punch corrections, and any flow added later), and a read-only
 // viewer for the approval workflow definitions. A decision is made by the workflow engine, which refuses the requester, anyone not
@@ -37,6 +43,7 @@ export const FLOW_LABEL: Record<string, string> = {
   leave_request: "Leave request",
   overtime_request: "Overtime request",
   attendance_correction: "Punch correction",
+  schedule_change: "Schedule change",
 };
 const flowName = (key: string) => FLOW_LABEL[key] ?? statusLabel(key);
 
@@ -69,22 +76,32 @@ export function ApprovalsInboxPage({ instance }: { instance?: string | null } = 
         /* shown without detail */
       }
     }
-    return { leave, overtime, corrections };
+    const schedule = t.some((k) => k.entityType === "schedule_change_request") ? await loadScheduleChanges() : { changes: {} as Record<string, ScheduleChange>, shifts: new Map<string, ShiftLite>() };
+    return { leave, overtime, corrections, schedule };
   }, [tasks.data]);
   const [comment, setComment] = useState<Record<string, string>>({});
   const [need, setNeed] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [open, setOpen] = useState<Task | null>(null);
-  // opened from an e-mail's "Review and approve" button (D194): show that request, or say it no longer waits for this person
+  const [picked, setPicked] = useState<string | null>(null);
+  // opened from an e-mail's "Review and approve" button (D194): select that request, or say it no longer waits for this person
   const [linkNote, setLinkNote] = useState<string | null>(null);
   useEffect(() => {
     if (!instance || !tasks.data) return;
     const hit = tasks.data.tasks.find((t) => t.instanceId === instance);
-    if (hit) setOpen(hit);
+    if (hit) setPicked(hit.taskId);
     else setLinkNote("The request in that e-mail is no longer waiting for your decision: it was already decided, withdrawn, or passed to someone else.");
   }, [instance, tasks.data]);
+  const [kind, setKind] = useState("all");
+  const [q, setQ] = useState("");
+  const [person, setPerson] = useState("");
+  const [dueWhen, setDueWhen] = useState("");
+  const [sortBy, setSortBy] = useState("due");
   const name = useMemo(() => new Map((people.data?.items ?? []).map((p) => [p.id, p.name])), [people.data]);
+  // "Waiting" (decide now) or "Decided by me" (what you decided, and changing your mind while the day is ahead, D223)
+  const [view, setView] = useState<"waiting" | "decided">("waiting");
+  const nameOf = useCallback((id: string) => name.get(id), [name]);
 
   async function decide(t: Task, verb: "approve" | "reject") {
     setError(null);
@@ -104,62 +121,261 @@ export function ApprovalsInboxPage({ instance }: { instance?: string | null } = 
     }
   }
 
-  const describe = (t: Task): { title: string; lines: string[] } => {
+  const describe = (t: Task): { who: string; kind: string; title: string; what: string; reason: string | null; lines: string[] } => {
     const d = details.data;
     if (t.entityType === "leave_request" && d?.leave[t.entityId]) {
       const r = d.leave[t.entityId]!;
-      return { title: `${name.get(r.employeeId) ?? "A team member"}: ${r.leaveType} leave`, lines: [`${fmtRange(r.startDate, r.endDate)}, ${r.days} ${Number(r.days) === 1 ? "day" : "days"}`, ...(r.reason ? [`Reason: ${r.reason}`] : [])] };
+      const who = name.get(r.employeeId) ?? "A team member";
+      const what = `${fmtRange(r.startDate, r.endDate)}, ${r.days} ${Number(r.days) === 1 ? "day" : "days"}`;
+      return { who, kind: "leave", title: `${who}: ${r.leaveType} leave`, what: `${r.leaveType} leave · ${what}`, reason: r.reason ?? null, lines: [what] };
     }
     if (t.entityType === "overtime_request" && d?.overtime[t.entityId]) {
       const o = d.overtime[t.entityId]!;
-      return { title: `${name.get(o.employeeId) ?? "A team member"}: overtime`, lines: [`${fmtDate(o.workDate)}, ${o.minutes} minutes`, ...(o.reason ? [`Reason: ${o.reason}`] : [])] };
+      const who = name.get(o.employeeId) ?? "A team member";
+      const what = `${fmtDate(o.workDate)}, ${o.minutes} minutes`;
+      return { who, kind: "overtime", title: `${who}: overtime`, what: `Overtime · ${what}`, reason: o.reason, lines: [what] };
     }
     if (t.entityType === "attendance_correction" && d?.corrections[t.entityId]) {
       const c = d.corrections[t.entityId]!;
-      const at = new Date(c.correctedAt).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Manila" });
-      return { title: `${name.get(c.employeeId) ?? "A team member"}: punch correction`, lines: [`${fmtDate(c.workDate)}, time ${c.direction === "in" ? "in" : "out"} set to ${at}`, `Reason: ${c.reason}`] };
+      const who = name.get(c.employeeId) ?? "A team member";
+      const at = hhmm(c.correctedAt);
+      const what = `${fmtDate(c.workDate)}, time ${c.direction === "in" ? "in" : "out"} set to ${at}`;
+      return { who, kind: "correction", title: `${who}: punch correction`, what: `Punch correction · ${what}`, reason: c.reason, lines: [what] };
     }
-    return { title: flowName(t.definitionKey), lines: ["Open the details to see where this request is."] };
+    if (t.entityType === "schedule_change_request" && d?.schedule.changes[t.entityId]) {
+      const c = d.schedule.changes[t.entityId]!;
+      const who = name.get(c.employeeId) ?? "A team member";
+      const what = scheduleWhat(c, d.schedule.shifts);
+      return { who, kind: "schedule", title: `${who}: schedule change`, what: `Schedule change · ${what}`, reason: c.reason, lines: [what] };
+    }
+    return { who: flowName(t.definitionKey), kind: "other", title: flowName(t.definitionKey), what: "Open the details to see where this request is.", reason: null, lines: ["Open the details to see where this request is."] };
   };
+
+  // concept 03: a list of requests on the left (filter chips by kind), the chosen request on the right with its decision
+  const today = todayIso();
+  const all = tasks.data?.tasks ?? [];
+  const due = (t: Task) => {
+    const day = t.dueAt ? t.dueAt.slice(0, 10) : null;
+    if (!day) return null;
+    return day < today ? { cls: "bad", w: 100, text: "Overdue" } : day === today ? { cls: "warn", w: 75, text: "Due today" } : { cls: "ok", w: 30, text: `Due ${fmtDate(day)}` };
+  };
+  // filters on top of the kind chips: words (name, request, reason), one person, when it is due, and the order
+  const needle = q.trim().toLowerCase();
+  const dueClass = (t: Task) => due(t)?.cls ?? "none";
+  const passes = (t: Task) => {
+    const x = describe(t);
+    if (needle && !`${x.who} ${x.what} ${x.reason ?? ""} ${flowName(t.definitionKey)}`.toLowerCase().includes(needle)) return false;
+    if (person && x.who !== person) return false;
+    if (dueWhen === "overdue" && dueClass(t) !== "bad") return false;
+    if (dueWhen === "today" && dueClass(t) !== "warn") return false;
+    if (dueWhen === "later" && dueClass(t) !== "ok") return false;
+    if (dueWhen === "none" && dueClass(t) !== "none") return false;
+    return true;
+  };
+  const dueKey = (t: Task) => t.dueAt ?? "9999";
+  const order = (a: Task, b: Task) =>
+    sortBy === "due_late" ? dueKey(b).localeCompare(dueKey(a)) : sortBy === "name" ? describe(a).who.localeCompare(describe(b).who) || dueKey(a).localeCompare(dueKey(b)) : dueKey(a).localeCompare(dueKey(b));
+  const matching = all.filter(passes);
+  const shown = matching.filter((t) => kind === "all" || describe(t).kind === kind).sort(order);
+  const sel = shown.find((t) => t.taskId === picked) ?? shown[0];
+  const people_ = [...new Set(all.map((t) => describe(t).who))].sort((a, b) => a.localeCompare(b));
+  const narrowed = needle !== "" || person !== "" || dueWhen !== "" || kind !== "all";
+  const clearFilters = () => {
+    setQ("");
+    setPerson("");
+    setDueWhen("");
+    setKind("all");
+  };
+  const overdue = all.filter((t) => due(t)?.cls === "bad").length;
+  const dueToday = all.filter((t) => due(t)?.cls === "warn").length;
+  const kinds = ["leave", "overtime", "correction", "schedule", "other"].filter((k) => all.some((t) => describe(t).kind === k));
+  const ini = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 
   return (
     <>
-      <PageHeading>Approvals</PageHeading>
+      <div className="ph">
+        <div>
+          <PageHeading>Approvals</PageHeading>
+          <p className="muted">{tasks.data ? `${all.length} waiting${overdue ? ` · ${overdue} overdue` : ""}${dueToday ? ` · ${dueToday} due today` : ""}` : "Requests that need your decision"}</p>
+        </div>
+        <div className="seg" role="group" aria-label="Show requests">
+          <button type="button" aria-pressed={view === "waiting"} onClick={() => setView("waiting")}>
+            Waiting{tasks.data ? ` (${all.length})` : ""}
+          </button>
+          <button type="button" aria-pressed={view === "decided"} onClick={() => setView("decided")}>
+            Decided by me
+          </button>
+        </div>
+      </div>
+      {view === "decided" ? <DecidedList nameOf={nameOf} /> : (
+      <>
       <ErrorNote error={error ?? tasks.error} />
       <Status message={done} />
       <Status message={linkNote} />
       {tasks.loading ? <Loading what="requests" /> : null}
-      {tasks.data && tasks.data.tasks.length === 0 ? <p className="muted">Nothing is waiting for you.</p> : null}
-      <ul className="plain cards">
-        {tasks.data?.tasks.map((t) => {
-          const { title, lines } = describe(t);
-          return (
-            <li key={t.taskId} className="card">
-              <h2 className="h3">{title}</h2>
-              <p className="muted">{flowName(t.definitionKey)}</p>
-              {lines.map((l) => (
-                <p key={l}>{l}</p>
-              ))}
-              {t.dueAt ? <p className="muted">Please decide by {fmtDate(t.dueAt)}.</p> : null}
-              <Field label="Comment (optional for approval, needed to decline)" error={need === t.taskId ? "Give a reason to decline." : null}>
-                {(p) => <input {...p} value={comment[t.taskId] ?? ""} onChange={(e) => setComment({ ...comment, [t.taskId]: e.target.value })} maxLength={300} />}
-              </Field>
-              <div className="row">
-                <button type="button" className="primary" onClick={() => void decide(t, "approve")} aria-label={`Approve: ${title}`}>
-                  Approve
-                </button>
-                <button type="button" onClick={() => void decide(t, "reject")} aria-label={`Decline: ${title}`}>
-                  Decline
-                </button>
-                <button type="button" onClick={() => setOpen(t)} aria-label={`Details of ${title}`}>
-                  Details
-                </button>
+      {tasks.data && all.length === 0 ? (
+        <section className="card">
+          <div className="empty">
+            <span className="empty-ic" aria-hidden="true">
+              <Icon name="inbox" />
+            </span>
+            <h2>You're all caught up</h2>
+            <p className="muted">Nothing is waiting for you. New requests appear here and in your notifications.</p>
+          </div>
+        </section>
+      ) : null}
+      {all.length > 0 ? (
+        <div className="split">
+          <section className="card flush" aria-label="Requests">
+            <div className="lp-h">
+              <div className="chips" role="group" aria-label="Kind of request">
+                {["all", ...kinds].map((k) => (
+                  <button key={k} type="button" className="chip" aria-pressed={kind === k} onClick={() => setKind(k)}>
+                    {k === "all" ? "All" : statusLabel(k)} <span className="chip-n">{k === "all" ? matching.length : matching.filter((t) => describe(t).kind === k).length}</span>
+                  </button>
+                ))}
               </div>
-            </li>
-          );
-        })}
-      </ul>
+              <div className="ap-filters" role="group" aria-label="Filter requests">
+                <label className="ap-search">
+                  <span className="sr-only">Search requests</span>
+                  <Icon name="search" />
+                  <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, request or reason" />
+                </label>
+                <label>
+                  <span className="sr-only">Person</span>
+                  <select value={person} onChange={(e) => setPerson(e.target.value)}>
+                    <option value="">Everyone</option>
+                    {people_.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span className="sr-only">Due</span>
+                  <select value={dueWhen} onChange={(e) => setDueWhen(e.target.value)}>
+                    <option value="">Any due</option>
+                    <option value="overdue">Overdue</option>
+                    <option value="today">Due today</option>
+                    <option value="later">Due later</option>
+                    <option value="none">No due date</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="sr-only">Sort</span>
+                  <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+                    <option value="due">Soonest</option>
+                    <option value="due_late">Latest</option>
+                    <option value="name">Name A–Z</option>
+                  </select>
+                </label>
+              </div>
+              <p className="ap-count muted sm" aria-live="polite">
+                {narrowed ? (
+                  <>
+                    {`Showing ${shown.length} of ${all.length}`}
+                    <button type="button" className="linkish" onClick={clearFilters}>
+                      Clear filters
+                    </button>
+                  </>
+                ) : null}
+              </p>
+            </div>
+            {shown.length === 0 ? <p className="muted ap-none">No requests match these filters.</p> : null}
+            <ul className="ap-list">
+              {shown.map((t) => {
+                const x = describe(t);
+                const s = due(t);
+                return (
+                  <li key={t.taskId}>
+                    <button type="button" className="ap-it" aria-pressed={sel?.taskId === t.taskId} onClick={() => { setPicked(t.taskId); setNeed(null); }}>
+                      <span className="av" aria-hidden="true">
+                        {ini(x.who) || "?"}
+                      </span>
+                      <span className="ap-b">
+                        <strong>{x.who}</strong>
+                        <span className="muted sm">{x.what}</span>
+                        {x.reason ? <span className="muted sm ap-note">“{x.reason}”</span> : null}
+                        <span className="ap-tags">
+                          <span className={`pill ${KIND_TONE[x.kind] ?? "pill-muted"}`}>{statusLabel(x.kind)}</span>
+                          {s ? <span className={`sla ${s.cls}`}>{s.text}</span> : null}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+          {sel ? (
+            (() => {
+              const x = describe(sel);
+              const s = due(sel);
+              return (
+                <section className="card detail" aria-labelledby="ap-detail-h">
+                  <div className="dt-h">
+                    <span className="av av-lg" aria-hidden="true">
+                      {ini(x.who) || "?"}
+                    </span>
+                    <div>
+                      <h2 id="ap-detail-h">{x.title}</h2>
+                      <p className="muted">{flowName(sel.definitionKey)}</p>
+                    </div>
+                    <span className={`pill ${KIND_TONE[x.kind] ?? "pill-muted"}`}>{statusLabel(x.kind)}</span>
+                  </div>
+                  {s ? (
+                    <div className={`dt-sla ${s.cls}`}>
+                      <Icon name={s.cls === "bad" ? "alert" : "clock"} />
+                      <span>{s.cls === "bad" ? `Overdue: the decision was due ${fmtDate(sel.dueAt!)}` : `Please decide by ${fmtDate(sel.dueAt!)}`}</span>
+                    </div>
+                  ) : null}
+                  <dl className="facts">
+                    {x.lines.map((l) => (
+                      <div key={l}>
+                        <dt>Request</dt>
+                        <dd>{l}</dd>
+                      </div>
+                    ))}
+                    <div>
+                      <dt>Kind</dt>
+                      <dd>{flowName(sel.definitionKey)}</dd>
+                    </div>
+                  </dl>
+                  {x.reason ? (
+                    <div className="quote">
+                      <p className="muted sm">Reason given</p>
+                      <p>{x.reason}</p>
+                    </div>
+                  ) : null}
+                  <Field label="Comment (optional for approval, needed to decline)" error={need === sel.taskId ? "Give a reason to decline." : null}>
+                    {(p) => <textarea {...p} rows={2} value={comment[sel.taskId] ?? ""} onChange={(e) => setComment({ ...comment, [sel.taskId]: e.target.value })} maxLength={300} />}
+                  </Field>
+                  <div className="dt-a">
+                    <button type="button" className="ghost tw:mr-auto" onClick={() => setOpen(sel)} aria-label={`Details of ${x.title}`}>
+                      Details
+                    </button>
+                    <button type="button" onClick={() => void decide(sel, "reject")} aria-label={`Decline: ${x.title}`}>
+                      Decline
+                    </button>
+                    <button type="button" className="primary" onClick={() => void decide(sel, "approve")} aria-label={`Approve: ${x.title}`}>
+                      <Icon name="check" />
+                      Approve
+                    </button>
+                  </div>
+                </section>
+              );
+            })()
+          ) : (
+            <section className="card detail">
+              <p className="muted">No request of this kind is waiting.</p>
+            </section>
+          )}
+        </div>
+      ) : null}
       {open ? <DetailsDialog task={open} title={describe(open).title} onClose={() => setOpen(null)} /> : null}
+      </>
+      )}
     </>
   );
 }
@@ -258,8 +474,11 @@ export function WorkflowsPage() {
   const defs = useLoad(() => request<{ definitions: DefinitionRow[] }>("GET", "/v1/workflows/definitions"), []);
   return (
     <>
-      <PageHeading>Approval workflows</PageHeading>
-      <p className="muted">How each kind of request is approved. This is a read-only view: definitions are changed through the API by someone who manages workflows, and a published version never changes.</p>
+      <PageHeading
+        info={<p>How each kind of request is approved. This is a read-only view: definitions are changed through the API by someone who manages workflows, and a published version never changes.</p>}
+      >
+        Approval workflows
+      </PageHeading>
       {defs.loading ? <Loading what="workflows" /> : <ErrorNote error={defs.error} />}
       {defs.data ? (
         <DataTable caption="Approval workflow definitions">
@@ -277,7 +496,7 @@ export function WorkflowsPage() {
                   <a href={`#/workflows/${d.id}`}>{flowName(d.key)}</a>
                 </th>
                 <td>{d.version}</td>
-                <td>{statusLabel(d.status)}</td>
+                <td><StatusPill status={d.status} /></td>
               </tr>
             ))}
           </tbody>

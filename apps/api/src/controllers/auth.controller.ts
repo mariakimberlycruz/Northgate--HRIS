@@ -1,7 +1,7 @@
 import { Body, Controller, HttpCode, Inject, Post, Req } from "@nestjs/common";
-import { parse, schemas } from "@northgate/validation";
+import { DomainError, parse, schemas } from "@northgate/validation";
 import type { Services } from "../compose.js";
-import { AllowEnrollment, authOf, Public, SERVICES, type HttpRequest } from "../http.js";
+import { AllowEnrollment, AllowPasswordChange, authOf, Public, SERVICES, type HttpRequest } from "../http.js";
 
 @Controller("v1/auth")
 export class AuthController {
@@ -44,7 +44,18 @@ export class AuthController {
     return this.s.auth.verifyMfa(authOf(req).claims, parse(schemas.mfaVerify, body).code);
   }
 
+  /** The first sign-in with a starting password (D239): { password } becomes the person's own; the answer is a normal session. */
+  @AllowPasswordChange()
+  @Post("starting-password")
+  @HttpCode(200)
+  changeStartingPassword(@Body() body: unknown, @Req() req: HttpRequest) {
+    const b = (body ?? {}) as { password?: unknown };
+    if (typeof b.password !== "string" || b.password.length > 256) throw new DomainError(400, "validation_error", "Invalid request: password is text.");
+    return this.s.auth.changeStartingPassword(authOf(req).claims, b.password);
+  }
+
   @AllowEnrollment()
+  @AllowPasswordChange()
   @Post("logout")
   @HttpCode(204)
   async logout(@Req() req: HttpRequest): Promise<void> {
@@ -52,6 +63,7 @@ export class AuthController {
   }
 
   @AllowEnrollment()
+  @AllowPasswordChange()
   @Post("revoke-all")
   @HttpCode(204)
   async revokeAll(@Req() req: HttpRequest): Promise<void> {

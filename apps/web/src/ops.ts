@@ -119,8 +119,22 @@ export function runCode(periodStart: string, frequency: string | undefined): str
 }
 
 const manila = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(d);
-export const hhmm = (iso: string): string => new Intl.DateTimeFormat("en-PH", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Manila" }).format(new Date(iso));
-/** Event-stream stamp: today 09:42, yesterday "Yesterday", older "Nov 15". */
+const hm24 = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Manila" });
+/** Manila clock time, 24-hour "HH:MM": for time inputs and minute arithmetic, never for display. */
+export const hhmm24 = (iso: string): string => hm24.format(new Date(iso));
+/** Manila clock time for people to read, 12-hour: "8:30 AM", "5:05 PM". */
+export const hhmm = (iso: string): string => {
+  const [h = 0, m = 0] = hhmm24(iso).split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
+/** A clock time kept as 24-hour "HH:MM" (a shift's start or end), for people to read in 12-hour: "08:00" → "8:00 AM", "17:30" → "5:30 PM". */
+export const clock12 = (hm: string | null | undefined): string => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(hm ?? "");
+  if (!m) return hm ?? "";
+  const h = Number(m[1]) % 24;
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
+};
+/** Event-stream stamp: today 9:42 AM, yesterday "Yesterday", older "Nov 15". */
 export function streamStamp(iso: string, now: Date = new Date()): string {
   const day = manila(new Date(iso));
   const today = manila(now);

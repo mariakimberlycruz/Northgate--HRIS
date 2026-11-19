@@ -35,6 +35,19 @@ interface NotifySettings {
   digest: string;
 }
 
+/** Readable names for the message templates (D230); the technical key is still shown, small, under each. */
+const TEMPLATE_NAME: Record<string, string> = {
+  "workflow.task_assigned": "Approval needed",
+  "workflow.reminder": "Approval reminder",
+  "workflow.escalated": "Approval passed up",
+  "workflow.approved": "Request approved",
+  "workflow.rejected": "Request declined",
+  "workflow.cancelled": "Request cancelled",
+  "workflow.expired": "Request expired",
+  "document.expiring": "Document expiring",
+  "announcement.published": "New announcement",
+};
+
 export function SettingsPage({ me }: { me: Me }) {
   const isOwner = me.permissions.includes("tenant.manage");
   const tenant = useLoad(() => request<Tenant>("GET", "/v1/tenant"), []);
@@ -134,8 +147,10 @@ export function SettingsPage({ me }: { me: Me }) {
         ) : null}
       </Card>
 
-      <Card title="Message templates">
-        <p className="muted">The words of the emails and notices the system sends. Words in double braces are filled in for each message. A changed template can be reset to the standard text.</p>
+      <Card
+        title="Message templates"
+        info={<p>The words of the emails and notices the system sends. Words in double braces are filled in for each message. A changed template can be reset to the standard text.</p>}
+      >
         {templates.loading ? <Loading what="templates" /> : <ErrorNote error={templates.error} />}
         {templates.data ? (
           <DataTable caption="Message templates in use">
@@ -150,7 +165,10 @@ export function SettingsPage({ me }: { me: Me }) {
             <tbody>
               {templates.data.templates.map((t) => (
                 <tr key={t.key}>
-                  <th scope="row">{t.key}</th>
+                  <th scope="row">
+                    <span className="tpl-name">{TEMPLATE_NAME[t.key] ?? t.key}</span>
+                    <code className="tpl-key">{t.key}</code>
+                  </th>
                   <td>{t.subject}</td>
                   <td>{t.overridden ? "Customised" : "Standard"}</td>
                   {isOwner ? (
@@ -260,7 +278,11 @@ interface Announcement {
   audience: string;
   publishAt: string;
   expiresAt: string | null;
+  postedBy?: { name: string; position: string | null } | null;
 }
+
+/** "Posted by Liza Ramos, HR Manager" (D197). */
+export const posterText = (p: { name: string; position: string | null } | null | undefined): string | null => (p ? (p.position ? `${p.name}, ${p.position}` : p.name) : null);
 
 export function AnnouncementsPage() {
   const list = useLoad(() => request<{ items: Announcement[] }>("GET", "/v1/announcements/manage"), []);
@@ -269,14 +291,14 @@ export function AnnouncementsPage() {
   const act = useAction();
   return (
     <>
-      <PageHeading>Announcements</PageHeading>
-      <p className="muted">Notices that appear on everyone's home page (or only on managers') until they expire.</p>
+      <PageHeading info={<p>Notices that appear on everyone's home page (or only on managers') until they expire.</p>}>Announcements</PageHeading>
       {list.loading ? <Loading what="announcements" /> : <ErrorNote error={list.error} />}
       {list.data ? (
         <DataTable caption="Announcements, newest first">
           <thead>
             <tr>
               <th scope="col">Title</th>
+              <th scope="col">Posted by</th>
               <th scope="col">For</th>
               <th scope="col">Published</th>
               <th scope="col">Expires</th>
@@ -286,12 +308,13 @@ export function AnnouncementsPage() {
           <tbody>
             {list.data.items.length === 0 ? (
               <tr>
-                <td colSpan={5}>No announcements.</td>
+                <td colSpan={6}>No announcements.</td>
               </tr>
             ) : (
               list.data.items.map((a) => (
                 <tr key={a.id}>
                   <th scope="row">{a.title}</th>
+                  <td>{posterText(a.postedBy) ?? ""}</td>
                   <td>{a.audience === "managers" ? "Managers" : "Everyone"}</td>
                   <td>{fmtDate(a.publishAt)}</td>
                   <td>{a.expiresAt ? fmtDate(a.expiresAt) : "Does not expire"}</td>
@@ -335,19 +358,39 @@ export function AnnouncementsPage() {
   );
 }
 
-function AnnouncementDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+/** Ready-made starting points HR can pick and then edit (D197). Plain examples, no statutory figures: the dates are left for HR to fill in. */
+export const ANNOUNCEMENT_SAMPLES: Array<{ key: string; label: string; title: string; body: string; audience: "all" | "managers" }> = [
+  { key: "holiday", label: "Holiday: office closed", title: "Office closed for the holiday", body: "The office is closed on [date] for [holiday]. Work resumes on [date]. If you are scheduled to work, your manager will confirm your shift.", audience: "all" },
+  { key: "cutoff", label: "Payroll cut-off reminder", title: "Payroll cut-off on [date]", body: "Please file leave, overtime and punch fixes on or before [date] so they are included in this pay. Requests filed after the cut-off go to the next pay.", audience: "all" },
+  { key: "approve", label: "Managers: approve before cut-off", title: "Please clear your approvals by [date]", body: "Payroll closes on [date]. Please approve or decline your team's leave, overtime and punch fixes in Approvals before then.", audience: "managers" },
+  { key: "policy", label: "Policy update", title: "Updated [policy name]", body: "We have updated the [policy name], effective [date]. The main change: [summary]. The full policy is with HR; ask us if you have questions.", audience: "all" },
+  { key: "welcome", label: "Welcome a new colleague", title: "Please welcome [name]", body: "[Name] joins us as [position] in [department] on [date]. Say hello when you see them!", audience: "all" },
+  { key: "event", label: "Company event", title: "[Event] on [date]", body: "Join us for [event] on [date] at [time], [place]. Please tell HR by [date] if you can come.", audience: "all" },
+];
+
+export function AnnouncementDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const [f, setF] = useState({ title: "", body: "", audience: "all", expires: "" });
+  const [sample, setSample] = useState("");
   const act = useAction();
+  // a sample's [placeholders] must be filled in before it can be published
+  const unfilled = /\[[^\]]+\]/.test(f.title + f.body);
+  const pick = (key: string) => {
+    setSample(key);
+    const s = ANNOUNCEMENT_SAMPLES.find((x) => x.key === key);
+    if (s) setF({ ...f, title: s.title, body: s.body, audience: s.audience });
+  };
   return (
     <Dialog title="New announcement" onClose={onClose}>
       <Form label="New announcement" onSubmit={async () => { const r = await act.run(() => request("POST", "/v1/announcements", { title: f.title.trim(), body: f.body.trim(), audience: f.audience, ...(f.expires ? { expiresAt: `${f.expires}T23:59:59+08:00` } : {}) })); if (r !== undefined) onDone(); }}>
+        <SelectField label="Start from a sample (optional)" value={sample} onChange={pick} options={ANNOUNCEMENT_SAMPLES.map((s) => ({ value: s.key, label: s.label }))} empty="Write my own" hint="Fills in the title and message; replace the parts in [brackets] before you publish." />
         <TextField label="Title" value={f.title} onChange={(v) => setF({ ...f, title: v })} required />
         <Field label="Message">{(p) => <textarea {...p} rows={4} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />}</Field>
-        <SelectField label="Who sees it" value={f.audience} onChange={(v) => setF({ ...f, audience: v })} options={[{ value: "all", label: "Everyone" }, { value: "managers", label: "Managers only" }]} />
+        <SelectField label="Who sees it" value={f.audience} onChange={(v) => setF({ ...f, audience: v })} options={[{ value: "all", label: "Everyone" }, { value: "managers", label: "Managers only" }]} hint="They also get it by e-mail and in Notifications when you publish (unless they turned off HR e-mails)." />
         <TextField label="Hide after (optional)" type="date" value={f.expires} onChange={(v) => setF({ ...f, expires: v })} />
+        {unfilled ? <p className="hint">Replace the parts in [brackets] before you publish.</p> : null}
         <ErrorNote error={act.error} />
         <div className="row">
-          <button type="submit" className="primary" disabled={act.busy || !f.title.trim() || !f.body.trim()}>
+          <button type="submit" className="primary" disabled={act.busy || !f.title.trim() || !f.body.trim() || unfilled}>
             Publish announcement
           </button>
           <button type="button" onClick={onClose}>

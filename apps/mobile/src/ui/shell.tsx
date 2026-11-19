@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Image, Platform, Pressable, ScrollView, Text, View, type PressableStateCallbackType } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { approver, can, isStaff, staffCan, type Me } from "../lib/access";
-import { request, type DirectoryItem, type Task } from "../lib/api";
+import { logout, request, type DirectoryItem, type Task } from "../lib/api";
 import { back, go, tab } from "../lib/nav";
 import { SECTION_LABEL, table, type RouteDef, type Section } from "../lib/routeTable";
 import { useSession } from "../lib/session";
@@ -37,8 +37,9 @@ export function tabsFor(me: Me): TabDef[] {
     t.push(staffCan("payroll.read")(me) ? { path: "/payroll", label: "Payroll", icon: "cash-outline" } : { path: "/time", label: "Time", icon: "time-outline" });
   } else {
     t.push({ path: "/", label: "Home", icon: "home-outline" });
-    if (me.employee && can("attendance.punch", "attendance.request")(me)) t.push({ path: "/time", label: "Time", icon: "time-outline" });
-    t.push(approver(me) ? { path: "/approvals", label: "Approvals", icon: "checkbox-outline", badge: "queue" } : { path: "/leave", label: "Leave", icon: "airplane-outline" });
+    // the website's order (Home, Time clock, Requests, Payslips); someone who approves gets Approvals in place of Requests
+    if (me.employee && can("attendance.punch", "attendance.request")(me)) t.push({ path: "/time", label: "Time clock", icon: "time-outline" });
+    t.push(approver(me) ? { path: "/approvals", label: "Approvals", icon: "checkbox-outline", badge: "queue" } : { path: "/leave", label: "Requests", icon: "create-outline" });
     if (can("payslip.read")(me)) t.push({ path: "/payslips", label: "Payslips", icon: "receipt-outline" });
   }
   return [...t.slice(0, 4), { path: "/more", label: "More", icon: "menu-outline" }];
@@ -56,7 +57,34 @@ export function useQueueCount(enabled: boolean) {
 }
 export const invalidateQueue = () => {
   queueCache = null;
+  unreadCache = null;
 };
+
+/** Unread notifications, for the count on the bell (as on the website). */
+let unreadCache: { at: number; n: number } | null = null;
+export function useUnreadCount() {
+  return useLoad(async () => {
+    if (unreadCache && Date.now() - unreadCache.at < 15_000) return unreadCache.n;
+    const n = (await request<{ unread: number }>("GET", "/v1/notifications?unread=true&limit=1")).unread;
+    unreadCache = { at: Date.now(), n };
+    return n;
+  }, []);
+}
+
+/** The bell, with the unread count on it. */
+function Bell() {
+  const { c } = useTheme();
+  const u = useUnreadCount();
+  const n = u.data ?? 0;
+  return (
+    <View>
+      <IconButton icon="notifications-outline" label={n ? `Notifications, ${n} unread` : "Notifications"} onPress={() => go("/notifications")} />
+      <View pointerEvents="none" style={{ position: "absolute", top: -5, right: -5 }}>
+        <CountBubble n={n} color={c.mode === "dark" ? "#DC2626" : c.danger} ring={c.bg} />
+      </View>
+    </View>
+  );
+}
 
 const initialsOf = (me: Me) => (me.displayName ?? me.email ?? "?");
 const findRoute = (pattern: string): RouteDef | undefined => table.routes.find((r) => r.pattern === pattern);
@@ -124,7 +152,7 @@ function IconButton({ icon, label, onPress, dark }: { icon: Icon; label: string;
 }
 
 function PhoneHeader({ title, sub, top, onSearch }: { title: string; sub: string; top: boolean; onSearch: () => void }) {
-  const { c } = useTheme();
+  const { c, toggle } = useTheme();
   const { me } = useSession();
   const insets = useSafeAreaInsets();
   return (
@@ -140,7 +168,8 @@ function PhoneHeader({ title, sub, top, onSearch }: { title: string; sub: string
           </Text>
         </View>
         <IconButton icon="search" label="Search people and screens" onPress={onSearch} />
-        <IconButton icon="notifications-outline" label="Notifications" onPress={() => go("/notifications")} />
+        <Bell />
+        {top ? <IconButton icon={c.mode === "dark" ? "sunny-outline" : "moon-outline"} label={c.mode === "dark" ? "Switch to the light theme" : "Switch to the dark theme"} onPress={toggle} /> : null}
         {top ? (
           <Pressable onPress={() => go("/more")} accessibilityRole="button" accessibilityLabel="Your account and settings">
             <Avatar name={initialsOf(me)} size={40} />
@@ -224,7 +253,7 @@ function Sidebar({ path, rail }: { path: string; rail: boolean }) {
         onPress={() => tab("/more")}
         accessibilityRole="link"
         accessibilityLabel="Your account and settings"
-        style={(s: WebState) => ({ flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 12, padding: rail ? 6 : 8, justifyContent: rail ? "center" : "flex-start", borderRadius: 10, borderTopWidth: 0, backgroundColor: path === "/more" ? c.sideActive : s.hovered ? c.sideHover : "transparent" })}
+        style={(s: WebState) => ({ flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 12, marginTop: 6, padding: rail ? 6 : 8, justifyContent: rail ? "center" : "flex-start", borderRadius: 10, borderTopWidth: 0, backgroundColor: path === "/more" ? c.sideActive : s.hovered ? c.sideHover : "transparent" })}
       >
         <Avatar name={initialsOf(me)} size={34} />
         {rail ? null : (
@@ -233,10 +262,19 @@ function Sidebar({ path, rail }: { path: string; rail: boolean }) {
               {me.displayName ?? me.email}
             </Text>
             <Text numberOfLines={1} style={{ color: c.sideMuted, fontSize: 11 }}>
-              {me.roles.join(" · ")}
+              {me.employee?.position ?? me.roles.join(" · ")}
             </Text>
           </View>
         )}
+      </Pressable>
+      <Pressable
+        onPress={() => void logout()}
+        accessibilityRole="button"
+        accessibilityLabel="Sign out"
+        style={(s: WebState) => ({ flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 12, marginTop: 4, height: 38, paddingHorizontal: rail ? 0 : 10, justifyContent: rail ? "center" : "flex-start", borderRadius: 8, backgroundColor: s.hovered || s.pressed ? c.sideHover : "transparent" })}
+      >
+        <Ionicons name="log-out-outline" size={rail ? 21 : 17} color={c.sideMuted} />
+        {rail ? null : <Text style={{ color: c.sideText, fontSize: 13.5, fontWeight: "500" }}>Sign out</Text>}
       </Pressable>
     </View>
   );
@@ -268,7 +306,7 @@ function TopBar({ title, crumb, top, onSearch }: { title: string; crumb: string;
         <IconButton icon="search" label="Search people and screens" onPress={onSearch} />
       )}
       <IconButton icon={c.mode === "dark" ? "sunny-outline" : "moon-outline"} label={c.mode === "dark" ? "Switch to the light theme" : "Switch to the dark theme"} onPress={toggle} />
-      <IconButton icon="notifications-outline" label="Notifications" onPress={() => go("/notifications")} />
+      <Bell />
     </View>
   );
 }

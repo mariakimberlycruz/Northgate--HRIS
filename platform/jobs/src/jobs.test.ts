@@ -47,6 +47,12 @@ describe("runJob", () => {
     await expect(runJob("outbox.dlq_check", mk(false))).resolves.toMatchObject({ dead: 101 });
   });
 
+  it("runs the birthday greetings every day at 07:00 Manila time (D209)", async () => {
+    expect(JOB_DEFINITIONS.find((j) => j.name === "portal.birthdays")).toEqual({ name: "portal.birthdays", cron: "0 7 * * *", tz: "Asia/Manila" });
+    const portal = { sweepBirthdaysAll: async () => ({ tenants: 2, posted: 1 }) };
+    await expect(runJob("portal.birthdays", { portal } as never)).resolves.toEqual({ tenants: 2, posted: 1 });
+  });
+
   it("fails the audit job loudly when a chain is broken, so the failure is visible and alertable", async () => {
     const chain = { verifyAll: async () => ({ checked: 3, broken: [{ tenantId: "t", month: "2026-11-01", firstBadSeq: 2, problem: "hash mismatch" }] }) };
     await expect(runJob("audit.verify", { chain: chain as never, outbox: {} as never, workflow: {} as never })).rejects.toThrow(/audit chain broken/i);

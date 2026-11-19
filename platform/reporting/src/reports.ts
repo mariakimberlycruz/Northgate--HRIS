@@ -208,6 +208,60 @@ export const REPORTS: ReportDef[] = [
     },
   },
   {
+    key: "late_over_limit",
+    title: "Late beyond the limit",
+    description:
+      "People who were late more times, or for more minutes in all, than the limit you set, between two dates, worst first. Late minutes are after the shift's grace period, from computed attendance days. The limits are your company's own policy; with no limit set, everyone late at least once is listed.",
+    permission: "report.read",
+    columns: [
+      { key: "employee_no", label: "Employee no.", type: "text" }, { key: "name", label: "Name", type: "text" }, { key: "department", label: "Department", type: "text" },
+      { key: "times_late", label: "Times late", type: "number" }, { key: "late_minutes", label: "Late minutes in all", type: "number" },
+      { key: "longest_late_minutes", label: "Longest (minutes)", type: "number" }, { key: "average_late_minutes", label: "Average when late (minutes)", type: "number" },
+      { key: "last_late_date", label: "Last late", type: "date" }, { key: "over_limit", label: "Over the limit", type: "text" },
+    ],
+    params: [
+      { name: "from", description: "default the first of this month" }, { name: "to", description: "default today" },
+      { name: "maxTimes", description: "times late allowed in the dates, for example 3; more than this is listed" },
+      { name: "maxMinutes", description: "late minutes allowed in all, for example 60; more than this is listed" },
+    ],
+    async run(c) {
+      const { from, to } = range(c, `${c.today.slice(0, 8)}01`);
+      const limit = (name: string): number | null => {
+        const v = c.params[name];
+        if (v === undefined || v === null || String(v).trim() === "") return null;
+        if (!/^\d{1,6}$/.test(String(v).trim())) throw Object.assign(new Error(`${name} must be a whole number like 3.`), { badParam: true });
+        return Number(String(v).trim());
+      };
+      const maxTimes = limit("maxTimes");
+      const maxMinutes = limit("maxMinutes");
+      const ids = c.people.map((p) => p.id);
+      const agg = ids.length === 0 ? [] : await c.tx.query(
+        `SELECT employee_id, count(*)::int AS times, sum(late_minutes)::int AS minutes, max(late_minutes)::int AS longest, to_char(max(work_date),'YYYY-MM-DD') AS last
+           FROM attendance_day WHERE employee_id = ANY($1::uuid[]) AND work_date BETWEEN $2::date AND $3::date AND late_minutes > 0 AND deleted_at IS NULL GROUP BY employee_id`,
+        [ids, from, to],
+      );
+      const by = new Map(agg.map((r) => [r["employee_id"] as string, r]));
+      const rows: Row[] = [];
+      for (const p of c.people) {
+        const r = by.get(p.id);
+        if (!r) continue;
+        const times = Number(r["times"]);
+        const minutes = Number(r["minutes"]);
+        const over: string[] = [];
+        if (maxTimes !== null && times > maxTimes) over.push(`times late ${times} (limit ${maxTimes})`);
+        if (maxMinutes !== null && minutes > maxMinutes) over.push(`late minutes ${minutes} (limit ${maxMinutes})`);
+        if ((maxTimes !== null || maxMinutes !== null) && over.length === 0) continue;
+        const reason = over.length > 0 ? over.join("; ") : "late at least once (no limit set)";
+        rows.push({
+          employee_no: p.employeeNo, name: p.name, department: p.department, times_late: times, late_minutes: minutes, longest_late_minutes: Number(r["longest"]),
+          average_late_minutes: new Decimal(minutes).div(times).toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toFixed(1), last_late_date: r["last"],
+          over_limit: reason.charAt(0).toUpperCase() + reason.slice(1),
+        });
+      }
+      return rows.sort((x, y) => y["late_minutes"] - x["late_minutes"] || y["times_late"] - x["times_late"] || String(x["name"]).localeCompare(String(y["name"])));
+    },
+  },
+  {
     key: "leave_summary",
     title: "Leave summary",
     description: "Leave balance as of a date, and days accrued and used in that year, per person and leave type, from the leave ledger.",

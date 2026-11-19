@@ -3,7 +3,8 @@ import { jwtVerify, SignJWT } from "jose";
 import { DomainError } from "@northgate/validation";
 import { isUuid, type Clock } from "@northgate/platform-db";
 
-export type SessionScope = "full" | "mfa_enrollment";
+/** full: everything the roles allow; mfa_enrollment: only enrolling two-step; password_change: only replacing a starting password (D239). */
+export type SessionScope = "full" | "mfa_enrollment" | "password_change";
 
 export interface AccessClaims {
   sub: string;
@@ -64,7 +65,7 @@ export class TokenService {
         currentDate: this.clock.now(),
       });
       if (typeof payload.sub !== "string") throw new Error("no subject");
-      const scope = payload["scope"] === "mfa_enrollment" ? "mfa_enrollment" : payload["scope"] === "full" ? "full" : null;
+      const scope = payload["scope"] === "mfa_enrollment" || payload["scope"] === "password_change" || payload["scope"] === "full" ? (payload["scope"] as SessionScope) : null;
       if (!scope) throw new Error("bad scope");
       return {
         sub: payload.sub,

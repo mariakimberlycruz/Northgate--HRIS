@@ -36,6 +36,26 @@ interface ChainResult {
 
 const when = (iso: string) => new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Manila" }).format(new Date(iso));
 const short = (id: string | null) => (id ? id.slice(0, 8) : "");
+/** The details of an entry as a few short "name: value" chips instead of raw JSON (D230); the full text stays in the title. */
+function DetailChips({ v }: { v: unknown }) {
+  if (v === null || v === undefined || (typeof v === "object" && Object.keys(v as object).length === 0)) return <span className="muted">—</span>;
+  if (typeof v !== "object" || Array.isArray(v)) return <span>{brief(v)}</span>;
+  const entries = Object.entries(v as Record<string, unknown>);
+  const text = (x: unknown) => {
+    const t = typeof x === "string" ? x : JSON.stringify(x);
+    return t.length > 40 ? `${t.slice(0, 40)}…` : t;
+  };
+  return (
+    <span className="lg-chips" title={brief(v)}>
+      {entries.slice(0, 4).map(([k, x]) => (
+        <span key={k} className="lg-chip">
+          <b>{k}</b> {text(x)}
+        </span>
+      ))}
+      {entries.length > 4 ? <span className="lg-chip muted">+{entries.length - 4} more</span> : null}
+    </span>
+  );
+}
 const brief = (v: unknown): string => {
   if (v === null || v === undefined) return "";
   const s = JSON.stringify(v);
@@ -48,13 +68,15 @@ export function AuditPage() {
   const [offset, setOffset] = useState(0);
   const limit = 25;
   const list = useLoad(() => request<{ items: AuditEntry[]; total: number }>("GET", `/v1/audit-log${qs({ ...applied, limit, offset })}`), [applied, offset]);
+  // names for the "by" column where this person may read the user list; otherwise the short id as before
+  const users = useLoad(() => request<{ users: Array<{ id: string; displayName: string }> }>("GET", "/v1/users").catch(() => ({ users: [] })), []);
+  const who = (id: string | null) => (id ? users.data?.users.find((u) => u.id === id)?.displayName ?? short(id) : "System");
   const chain = useAction();
   const [result, setResult] = useState<ChainResult | null>(null);
 
   return (
     <>
-      <PageHeading>Audit log</PageHeading>
-      <p className="muted">Every change and sign-in event in the company, newest first. The log is append-only and each entry is chained to the one before it. It holds who, what and when, never the value of a hidden detail.</p>
+      <PageHeading info={<p>Every change and sign-in event in the company, newest first. The log is append-only and each entry is chained to the one before it. It holds who, what and when, never the value of a hidden detail.</p>}>Audit log</PageHeading>
       <Card title="Is the log intact?">
         <button
           type="button"
@@ -130,16 +152,21 @@ export function AuditPage() {
               ) : (
                 list.data.items.map((e) => (
                   <tr key={e.id}>
-                    <th scope="row">{e.action}</th>
-                    <td>{when(e.occurredAt)}</td>
+                    <th scope="row">
+                      <code className="lg-act">{e.action}</code>
+                    </th>
+                    <td className="lg-when">{when(e.occurredAt)}</td>
                     <td>
-                      {e.entity} {short(e.entityId)}
+                      {e.entity.replace(/_/g, " ")} <span className="muted sm">{short(e.entityId)}</span>
                     </td>
                     <td>
-                      {e.actorRole ?? ""} {short(e.actorUserId)}
+                      <span className="lg-who">{who(e.actorUserId)}</span>
+                      {e.actorRole ? <span className="muted sm"> · {e.actorRole.replace(/_/g, " ")}</span> : null}
                     </td>
                     <td>{e.reason ?? ""}</td>
-                    <td className="wrap">{brief(e.after)}</td>
+                    <td className="wrap">
+                      <DetailChips v={e.after} />
+                    </td>
                   </tr>
                 ))
               )}
@@ -160,8 +187,7 @@ export function AccessLogPage() {
   const list = useLoad(() => request<{ items: AccessEntry[]; total: number }>("GET", `/v1/access-log${qs({ ...applied, limit, offset })}`), [applied, offset]);
   return (
     <>
-      <PageHeading>Access log</PageHeading>
-      <p className="muted">Each time someone showed hidden details (government numbers, bank accounts, salary) or opened a document: who, which fields, and the reason they gave. The values themselves are never recorded.</p>
+      <PageHeading info={<p>Each time someone showed hidden details (government numbers, bank accounts, salary) or opened a document: who, which fields, and the reason they gave. The values themselves are never recorded.</p>}>Access log</PageHeading>
       <Card title="Find entries">
         <Form label="Find access entries" onSubmit={() => { setOffset(0); setApplied(f); }}>
           <div className="row top">

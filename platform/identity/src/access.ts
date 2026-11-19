@@ -80,7 +80,8 @@ export class AccessService {
       );
       return {
         sessionId,
-        scope: s[0]["scope"] === "full" && claims.scope === "full" ? "full" : "mfa_enrollment",
+        // full only when both say so; a starting-password session stays limited to changing it (D239), whichever of the two says so
+        scope: s[0]["scope"] === "full" && claims.scope === "full" ? "full" : s[0]["scope"] === "password_change" || claims.scope === "password_change" ? "password_change" : "mfa_enrollment",
         principal: {
           userId: claims.sub,
           tenantId,

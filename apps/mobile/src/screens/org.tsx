@@ -17,7 +17,18 @@ interface ChartPerson {
   managerEmployeeId: string | null;
   departmentId: string | null;
   positionTitle: string | null;
+  /** The position's level through its job grade (D249). */
+  level?: { grade: string; rank: number; category: string | null } | null;
 }
+const LEVEL_WORDS: Record<string, string> = { rank_and_file: "Rank and file", supervisory: "Supervisory", managerial: "Managerial", executive: "Executive" };
+const LEVEL_OPTIONS = Object.entries(LEVEL_WORDS).map(([value, label]) => ({ value, label }));
+type Editable = "departments" | "positions" | "job-grades";
+const isEditable = (k: string): k is Editable => k === "departments" || k === "positions" || k === "job-grades";
+/** A job grade in a picker, with its level (D249). */
+const gradeOption = (g: OrgItem) => ({ value: g.id, label: `${orgLabel(g)} — ${levelText(g.category, g.rank)}` });
+/** "Supervisory · Level 3"; "Level 3" when the group is not set. */
+const levelText = (category: string | null | undefined, rank: number | null | undefined): string =>
+  [category ? LEVEL_WORDS[category] : null, rank !== null && rank !== undefined ? `Level ${rank}` : null].filter(Boolean).join(" · ");
 const KINDS: Array<{ path: OrgKindPath; label: string; one: string }> = [
   { path: "companies", label: "Companies", one: "company" },
   { path: "branches", label: "Branches", one: "branch" },
@@ -32,13 +43,16 @@ export function OrgScreen({ me }: { me: Me }) {
   const canManage = me.permissions.includes("org.manage");
   const [kind, setKind] = useState<OrgKindPath | "chart">("chart");
   const [adding, setAdding] = useState<OrgKindPath | null>(null);
-  const [editing, setEditing] = useState<{ path: "departments" | "positions"; item: OrgItem } | null>(null);
+  const [editing, setEditing] = useState<{ path: Editable; item: OrgItem } | null>(null);
   const k = KINDS.find((x) => x.path === kind);
   const sub = (i: OrgItem): string => {
     const d = org.data!;
     if (kind === "branches" || kind === "departments") return [d.companies.find((c) => c.id === i.companyId)?.name, kind === "departments" ? d.departments.find((x) => x.id === i.parentId)?.name : null].filter(Boolean).join(" · under ");
-    if (kind === "positions") return [d.departments.find((x) => x.id === i.departmentId)?.name, i.headcount ? `headcount ${i.headcount}` : null, i.status].filter(Boolean).join(" · ");
-    if (kind === "job-grades") return `Rank ${i.rank ?? 0}`;
+    if (kind === "positions") {
+      const g = d["job-grades"].find((x) => x.id === i.jobGradeId);
+      return [d.departments.find((x) => x.id === i.departmentId)?.name, g ? levelText(g.category, g.rank) : null, i.headcount ? `headcount ${i.headcount}` : null, i.status].filter(Boolean).join(" · ");
+    }
+    if (kind === "job-grades") return levelText(i.category, i.rank ?? 0);
     return "";
   };
   return (
@@ -51,7 +65,7 @@ export function OrgScreen({ me }: { me: Me }) {
           {org.data[k.path].length === 0 ? <Empty text="None yet." /> : null}
           <List>
             {org.data[k.path].map((i) => (
-              <Item key={i.id} title={i.title ?? i.name ?? i.code} sub={[i.code, sub(i)].filter(Boolean).join(" · ")} right={canManage && (kind === "departments" || kind === "positions") ? <Button small label="Edit" a11y={`Edit ${i.title ?? i.name}`} onPress={() => setEditing({ path: kind, item: i })} /> : null} />
+              <Item key={i.id} title={i.title ?? i.name ?? i.code} sub={[i.code, sub(i)].filter(Boolean).join(" · ")} right={canManage && isEditable(kind) ? <Button small label="Edit" a11y={`Edit ${i.title ?? i.name}`} onPress={() => setEditing({ path: kind, item: i })} /> : null} />
             ))}
           </List>
         </Card>
@@ -75,12 +89,13 @@ function ChartCard({ org }: { org: OrgLists | null }) {
     const kids = (byManager.get(parent) ?? []).filter((k) => !seen.has(k.employeeId));
     return kids.map((k) => (
       <View key={k.employeeId}>
-        <Pressable onPress={() => go(`/people/${k.employeeId}`)} accessibilityRole="link" accessibilityLabel={`${k.name}, ${k.positionTitle ?? "no position"}, level ${depth + 1}`} style={{ flexDirection: "row", paddingVertical: 6, paddingLeft: depth * 16, gap: 8, alignItems: "center" }}>
+        <Pressable onPress={() => go(`/people/${k.employeeId}`)} accessibilityRole="link" accessibilityLabel={`${k.name}, ${k.positionTitle ?? "no position"}${k.level ? `, ${levelText(k.level.category, k.level.rank)}` : ""}, tier ${depth + 1} of the chart`} style={{ flexDirection: "row", paddingVertical: 6, paddingLeft: depth * 16, gap: 8, alignItems: "center" }}>
           {depth > 0 ? <Text style={{ color: c.faint, fontFamily: MONO }}>└</Text> : null}
           <View style={{ flex: 1 }}>
             <Text style={{ color: c.accent, fontWeight: "600" }}>{k.name}</Text>
             <T v="small">
               {k.positionTitle ?? "no position"}
+              {k.level ? ` · ${levelText(k.level.category, k.level.rank)}` : ""}
               {org?.departments.find((d) => d.id === k.departmentId) ? ` · ${org.departments.find((d) => d.id === k.departmentId)!.name}` : ""}
             </T>
           </View>
@@ -99,7 +114,7 @@ function ChartCard({ org }: { org: OrgLists | null }) {
 
 function AddSheet({ path, org, onClose, onSaved }: { path: OrgKindPath; org: OrgLists; onClose: () => void; onSaved: () => void }) {
   const kind = KINDS.find((k) => k.path === path)!;
-  const [f, setF] = useState({ code: "", name: "", companyId: "", parentId: "", departmentId: "", jobGradeId: "", rank: "0", headcount: "" });
+  const [f, setF] = useState({ code: "", name: "", companyId: "", parentId: "", departmentId: "", jobGradeId: "", rank: "0", category: "", headcount: "" });
   const act = useAction();
   const set = (k: keyof typeof f) => (v: string) => setF((s) => ({ ...s, [k]: v }));
   const companies = org.companies.map((i) => ({ value: i.id, label: orgLabel(i) }));
@@ -116,7 +131,10 @@ function AddSheet({ path, org, onClose, onSaved }: { path: OrgKindPath; org: Org
       if (f.companyId) body["companyId"] = f.companyId;
       if (f.parentId) body["parentId"] = f.parentId;
     }
-    if (path === "job-grades") body["rank"] = Number(f.rank);
+    if (path === "job-grades") {
+      body["rank"] = Number(f.rank);
+      if (f.category) body["category"] = f.category;
+    }
     if (await act.run(() => request("POST", `/v1/org/${path}`, body))) onSaved();
   }
   return (
@@ -130,11 +148,16 @@ function AddSheet({ path, org, onClose, onSaved }: { path: OrgKindPath; org: Org
           <SelectField label="Parent department" value={f.parentId} onChange={set("parentId")} options={org.departments.map((i) => ({ value: i.id, label: orgLabel(i) }))} empty="None (top level)" />
         </>
       ) : null}
-      {path === "job-grades" ? <TextField label="Rank" hint="A higher number is a more senior grade" value={f.rank} onChange={set("rank")} keyboard="number-pad" /> : null}
+      {path === "job-grades" ? (
+        <>
+          <SelectField label="Level group" value={f.category} onChange={set("category")} options={LEVEL_OPTIONS} empty="Not set" />
+          <TextField label="Level number" hint="A higher number is a more senior level, e.g. 3 for Level 3" value={f.rank} onChange={set("rank")} keyboard="number-pad" />
+        </>
+      ) : null}
       {path === "positions" ? (
         <>
           <SelectField label="Department" value={f.departmentId} onChange={set("departmentId")} options={org.departments.map((i) => ({ value: i.id, label: orgLabel(i) }))} empty="None" />
-          <SelectField label="Job grade" value={f.jobGradeId} onChange={set("jobGradeId")} options={org["job-grades"].map((i) => ({ value: i.id, label: orgLabel(i) }))} empty="None" />
+          <SelectField label="Job grade (level)" value={f.jobGradeId} onChange={set("jobGradeId")} options={org["job-grades"].map(gradeOption)} empty="None" />
           <TextField label="Headcount (optional)" value={f.headcount} onChange={set("headcount")} keyboard="number-pad" />
         </>
       ) : null}
@@ -142,14 +165,22 @@ function AddSheet({ path, org, onClose, onSaved }: { path: OrgKindPath; org: Org
   );
 }
 
-function EditSheet({ path, item, org, onClose, onSaved }: { path: "departments" | "positions"; item: OrgItem; org: OrgLists; onClose: () => void; onSaved: () => void }) {
+function EditSheet({ path, item, org, onClose, onSaved }: { path: Editable; item: OrgItem; org: OrgLists; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(item.title ?? item.name ?? "");
   const [parentId, setParentId] = useState(item.parentId ?? "");
   const [headcount, setHeadcount] = useState(item.headcount ? String(item.headcount) : "");
   const [status, setStatus] = useState(item.status ?? "active");
+  const [jobGradeId, setJobGradeId] = useState(item.jobGradeId ?? "");
+  const [category, setCategory] = useState(item.category ?? "");
+  const [rank, setRank] = useState(String(item.rank ?? 0));
   const act = useAction();
   async function save() {
-    const body = path === "departments" ? { name: name.trim(), parentId: parentId || null } : { title: name.trim(), headcount: headcount.trim() ? Number(headcount) : null, status };
+    const body =
+      path === "departments"
+        ? { name: name.trim(), parentId: parentId || null }
+        : path === "job-grades"
+          ? { name: name.trim(), rank: Number(rank), category: category || null }
+          : { title: name.trim(), jobGradeId: jobGradeId || null, headcount: headcount.trim() ? Number(headcount) : null, status };
     if (await act.run(() => request("PATCH", `/v1/org/${path}/${item.id}`, body))) onSaved();
   }
   return (
@@ -157,8 +188,14 @@ function EditSheet({ path, item, org, onClose, onSaved }: { path: "departments" 
       <TextField label={path === "positions" ? "Title" : "Name"} value={name} onChange={setName} />
       {path === "departments" ? (
         <SelectField label="Parent department" value={parentId} onChange={setParentId} options={org.departments.filter((d) => d.id !== item.id).map((i) => ({ value: i.id, label: orgLabel(i) }))} empty="None (top level)" />
+      ) : path === "job-grades" ? (
+        <>
+          <SelectField label="Level group" value={category} onChange={setCategory} options={LEVEL_OPTIONS} empty="Not set" />
+          <TextField label="Level number" value={rank} onChange={setRank} keyboard="number-pad" />
+        </>
       ) : (
         <>
+          <SelectField label="Job grade (level)" value={jobGradeId} onChange={setJobGradeId} options={org["job-grades"].map(gradeOption)} empty="None" />
           <TextField label="Headcount" value={headcount} onChange={setHeadcount} keyboard="number-pad" />
           <SelectField label="Status" value={status} onChange={setStatus} options={[{ value: "active", label: "Active" }, { value: "closed", label: "Closed" }]} />
         </>
@@ -203,7 +240,7 @@ export function ImportScreen() {
   return (
     <Body>
       <Card title="1. Choose the file">
-        <T v="muted">One row per employee. Required columns: first_name, last_name, birth_date, sex, email_work, date_hired, employment_type. Optional: employee_no, middle_name, civil_status, mobile, company_code, department_code, position_code, branch_code, cost_center_code, job_grade_code, manager_employee_no, sss_no, philhealth_no, pagibig_no, tin. Dates are written like 2025-01-06.</T>
+        <T v="muted">One row per employee. Required columns: first_name, last_name, birth_date, sex, email_work, date_hired, employment_type. Optional: employee_no, middle_name, civil_status, mobile, company_code, department_code, position_code, branch_code, cost_center_code, job_grade_code, level (like Supervisory 3), manager_employee_no, approver_1 to approver_5 (in order; employee number or staff e-mail), sss_no, philhealth_no, pagibig_no, tin. Dates are written like 2025-01-06.</T>
         <RowWrap>
           <Button small icon="share-outline" label="Get a template" onPress={() => void act.run(() => saveText("employee-import-template.csv", TEMPLATE))} />
           <Button small icon="document-outline" label="Choose a CSV file" onPress={() => void act.run(async () => { const t = await pickCsv(); if (t !== null) { setCsv(t); setReport(null); setChecked(null); } })} />

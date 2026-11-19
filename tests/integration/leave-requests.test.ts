@@ -54,6 +54,48 @@ describe("counting days", () => {
     await expect(L().setRestDays(T(), W.hr, [7])).rejects.toMatchObject({ status: 400 });
   });
 
+  it("working days follow the person's own schedule: a night shift's rest days, then a roster day, before the company's rest days", async () => {
+    const t = await leaveWorld(ctx, "lnight");
+    const A = () => ctx.services.attendance;
+    const type = (await L().createType(t.T.tenantId, t.hr, { code: "VL", name: "Vacation", dayCount: "working", allowHalfDay: true })).id;
+    await L().createPolicy(t.T.tenantId, t.hr, { leaveTypeId: type, name: "p", schedule: "front_loaded", daysPerPeriod: "20", accrueFrom: "2030-01-01" });
+    await L().runDaily(t.T.tenantId, "2030-01-02");
+    const r = (who: { principal: any }, startDate: string, endDate: string, over: Record<string, unknown> = {}) =>
+      L().request(t.T.tenantId, who.principal, { leaveTypeId: type, startDate, endDate, ...over });
+
+    // a night shift, 22:00 to 06:00 the next morning, resting Monday and Tuesday
+    const night = (await A().createShift(t.T.tenantId, t.hr, { code: "NIGHT", name: "Night", kind: "fixed", start: "22:00", end: "06:00", breakMinutes: 60, restDays: [1, 2] })).id;
+    await A().assignShift(t.T.tenantId, t.hr, t.emp.empId, { shiftId: night, effectiveFrom: "2030-01-01" });
+
+    // Saturday and Sunday are working nights for them (the company's rest days do not apply)
+    const weekend = await r(t.emp, "2030-03-09", "2030-03-10");
+    expect(weekend.days).toBe("2.00");
+    await L().cancel(t.T.tenantId, t.emp.principal, weekend.id);
+    // their own rest days do not count
+    await expect(r(t.emp, "2030-03-11", "2030-03-12")).rejects.toMatchObject({ status: 400, code: "no_working_days" });
+    const week = await r(t.emp, "2030-03-09", "2030-03-15"); // Sat..Fri, resting Mon and Tue
+    expect(week.days).toBe("5.00");
+    await L().cancel(t.T.tenantId, t.emp.principal, week.id);
+    // a half day on a working night
+    const half = await r(t.emp, "2030-03-09", "2030-03-09", { dayPart: "am" });
+    expect(half.days).toBe("0.50");
+    await L().cancel(t.T.tenantId, t.emp.principal, half.id);
+
+    // a roster day wins over the shift: Sunday rostered off, Monday rostered on
+    await A().setRoster(t.T.tenantId, t.hr, t.emp.empId, { workDate: "2030-03-10", shiftId: null });
+    await A().setRoster(t.T.tenantId, t.hr, t.emp.empId, { workDate: "2030-03-11", shiftId: night });
+    const rostered = await r(t.emp, "2030-03-09", "2030-03-12"); // Sat on, Sun off (roster), Mon on (roster), Tue rest
+    expect(rostered.days).toBe("2.00");
+    await L().cancel(t.T.tenantId, t.emp.principal, rostered.id);
+
+    // a holiday is still not a leave day, even on a working night
+    await L().addHoliday(t.T.tenantId, t.hr, { date: "2030-03-09", name: "Test holiday", dayType: "regular_holiday" });
+    await expect(r(t.emp, "2030-03-09", "2030-03-09")).rejects.toMatchObject({ code: "no_working_days" });
+
+    // someone with no shift keeps the company's rest days
+    await expect(r(t.emp2, "2030-03-16", "2030-03-17")).rejects.toMatchObject({ code: "no_working_days" });
+  });
+
   it("half days: one day only, and only for types that allow it", async () => {
     const h = await req(W.emp, { startDate: "2030-05-06", endDate: "2030-05-06", dayPart: "am" });
     expect(h.days).toBe("0.50");

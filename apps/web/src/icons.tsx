@@ -1,5 +1,21 @@
 // Line icons for the navigation (24-unit grid, drawn with the text colour). Decorative: the link's text names it.
 const P: Record<string, string> = {
+  inbox: "M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13L22 12v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-7z",
+  wallet: "M4 6h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM16 13h2M2 10h20M6 6V4h12v2",
+  chart: "M3 3v18h18M7 15l4-4 3 3 6-6",
+  chev: "M9 6l6 6-6 6",
+  "chev-left": "M15 6l-6 6 6 6",
+  calendar: "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3 10h18M8 3v4M16 3v4",
+  download: "M12 3v12M7 10l5 5 5-5M4 21h16",
+  upload: "M12 21V9M7 14l5-5 5 5M4 3h16",
+  alert: "M12 3l10 18H2zM12 10v5M12 18v.5",
+  logout: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
+  sidebar: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 4v16",
+  check: "M20 6L9 17l-5-5",
+  plus: "M12 5v14M5 12h14",
+  refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6",
+  menu: "M4 7h16M4 12h16M4 17h16",
+  lock: "M6 11h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM8 11V7a4 4 0 0 1 8 0v4",
   grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   home: "M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10",
   leave: "M2 16l20-6-4-2-6 2-6-5-2 1 4 6-4 1-2-1-1 1 3 3z",
@@ -17,6 +33,12 @@ const P: Record<string, string> = {
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
   sun: "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4",
   moon: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z",
+  swap: "M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4",
+  award: "M12 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM8.5 13.5 7 22l5-3 5 3-1.5-8.5",
+  "file-add": "M6 3h8l4 4v14H6zM14 3v4h4M12 11v6M9 14h6",
+  edit: "M4 20l4-1 10-10-3-3L5 16zM14 7l3 3",
+  expand: "M4 4h16v16H4zM9 4v16M13 9l3 3-3 3",
+  collapse: "M4 4h16v16H4zM9 4v16M16 9l-3 3 3 3",
 };
 // The Ascend H (branding/final/hris-02-symbol.svg, colours of hris-08-app-icon.svg): two pillars, the rising chevron, the dot on top.
 // Drawn for the dark brand tile in the top bar; decorative, the link around it carries the name.

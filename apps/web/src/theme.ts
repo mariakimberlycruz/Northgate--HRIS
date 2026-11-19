@@ -1,4 +1,4 @@
-// Dark (the UI concept's own) or light. The choice is kept in this browser only; the page reads it before the first paint (main.tsx).
+// Light (concept 03, the default) or dark. The choice is kept in this browser only; the page reads it before the first paint (main.tsx).
 export type Theme = "dark" | "light";
 const KEY = "ng.theme";
 export function savedTheme(): Theme {
@@ -8,7 +8,7 @@ export function savedTheme(): Theme {
   } catch {
     /* private mode */
   }
-  return "dark";
+  return "light";
 }
 export function applyTheme(t: Theme): void {
   document.documentElement.dataset["theme"] = t;

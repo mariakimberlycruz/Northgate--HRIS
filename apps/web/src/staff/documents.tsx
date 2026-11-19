@@ -110,8 +110,7 @@ export function DocumentSettingsPage({ me }: { me: Me }) {
 
   return (
     <>
-      <PageHeading>Documents and branding</PageHeading>
-      <p className="muted">Your letterhead on every payslip, certificate of employment and report PDF, and how each one is laid out. Preview uses made-up sample people and amounts.</p>
+      <PageHeading info={<p>Your letterhead on every payslip, certificate of employment and report PDF, and how each one is laid out. Preview uses made-up sample people and amounts.</p>}>Documents and branding</PageHeading>
       <SubNav
         label="Document settings"
         current={tab}
@@ -307,8 +306,7 @@ export function CoeQueuePage() {
   };
   return (
     <>
-      <PageHeading>Certificates of employment</PageHeading>
-      <p className="muted">Requests from employees. Issuing fills in the wording from Documents and branding with the person's record as it is today, and freezes it.</p>
+      <PageHeading info={<p>Requests from employees. Issuing fills in the wording from Documents and branding with the person's record as it is today, and freezes it.</p>}>Certificates of employment</PageHeading>
       <SelectField label="Show" value={status} onChange={setStatus} options={[{ value: "pending", label: "Waiting" }, { value: "issued", label: "Issued" }, { value: "rejected", label: "Declined" }, { value: "cancelled", label: "Cancelled" }, { value: "", label: "All" }]} />
       <Status message={done} />
       <ErrorNote error={act.error} />

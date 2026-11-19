@@ -33,8 +33,7 @@ export function CertificatesPage({ me }: { me: Me }) {
   }
   return (
     <>
-      <PageHeading>Certificates of employment</PageHeading>
-      <p className="muted">Ask HR for a certificate that you work at {me.employee ? "the company" : "your company"}, for a bank, a visa, a school or anything else.</p>
+      <PageHeading info={<p>Ask HR for a certificate that you work at {me.employee ? "the company" : "your company"}, for a bank, a visa, a school or anything else.</p>}>Certificates of employment</PageHeading>
       <Status message={done} />
       <section className="card" aria-labelledby="coe-ask">
         <h2 id="coe-ask">Ask for a certificate</h2>

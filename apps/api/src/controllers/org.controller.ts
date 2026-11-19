@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post, Query, Req } from "@nestjs/common";
 import type { OrgKind } from "@northgate/platform-hr";
 import type { Services } from "../compose.js";
 import { authOf, SERVICES, type HttpRequest } from "../http.js";
@@ -17,10 +17,26 @@ export class OrgController {
     return this.s.org.create(principal.tenantId, principal, kind, body);
   }
 
-  @Get("chart")
-  async chart(@Req() req: HttpRequest) {
+  /** The organization upload (D208): { csv, dryRun?: true, reason? }. Structure and the people already on file, in one file. */
+  @Post("import")
+  @HttpCode(200)
+  async import(@Body() body: { csv?: unknown; dryRun?: unknown; reason?: unknown } | undefined, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
-    return this.s.employees.orgChart(principal.tenantId, principal);
+    return this.s.orgImport.run(principal.tenantId, principal, body);
+  }
+
+  /** The organization as it stands, in the upload's format (D208). */
+  @Get("export")
+  async export(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.orgImport.export(principal.tenantId, principal);
+  }
+
+  @Get("chart")
+  async chart(@Req() req: HttpRequest, @Query("team") team?: string) {
+    const { principal } = authOf(req);
+    // team=mine: the viewer and their reporting line only (D248)
+    return this.s.employees.orgChart(principal.tenantId, principal, { team });
   }
 
   @Get("companies") companies(@Req() req: HttpRequest) { return this.list(req, "company"); }
@@ -42,6 +58,11 @@ export class OrgController {
 
   @Get("job-grades") jobGrades(@Req() req: HttpRequest) { return this.list(req, "job_grade"); }
   @Post("job-grades") @HttpCode(201) addJobGrade(@Body() b: unknown, @Req() req: HttpRequest) { return this.create(req, "job_grade", b); }
+  @Patch("job-grades/:id")
+  updateJobGrade(@Param("id") id: string, @Body() b: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.org.update(principal.tenantId, principal, "job_grade", id, b);
+  }
 
   @Get("positions") positions(@Req() req: HttpRequest) { return this.list(req, "position"); }
   @Post("positions") @HttpCode(201) addPosition(@Body() b: unknown, @Req() req: HttpRequest) { return this.create(req, "position", b); }

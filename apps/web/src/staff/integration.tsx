@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { request } from "../api";
-import { Confirm, Dialog, Form, SubNav, TextField, statusLabel, useAction } from "../kit";
+import { Confirm, Dialog, Form, SubNav, TextField, statusLabel, useAction, StatusPill } from "../kit";
 import { Card, DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
 
 // The integration screens (an owner only): API keys for other systems to read or write on the company's behalf, and webhooks that tell another
@@ -58,9 +58,12 @@ export function ApiKeysPage() {
   const act = useAction();
   return (
     <>
-      <PageHeading>API keys and webhooks</PageHeading>
+      <PageHeading
+        info={<p>An API key lets another system read, or read and change, parts of the company's records. A key never sees government numbers, bank accounts or salaries. Give each system its own key and only the scopes it needs.</p>}
+      >
+        API keys and webhooks
+      </PageHeading>
       <SubNav label="Integration" items={NAV} current="keys" />
-      <p className="muted">An API key lets another system read, or read and change, parts of the company's records. A key never sees government numbers, bank accounts or salaries. Give each system its own key and only the scopes it needs.</p>
       {clients.loading ? <Loading what="API keys" /> : <ErrorNote error={clients.error} />}
       <ErrorNote error={act.error} />
       {clients.data ? (
@@ -89,7 +92,7 @@ export function ApiKeysPage() {
                   <td className="wrap">{c.clientId}</td>
                   <td className="wrap">{c.scopes.join(", ")}</td>
                   <td>{c.rateLimitPerMinute}</td>
-                  <td>{statusLabel(c.status)}</td>
+                  <td><StatusPill status={c.status} /></td>
                   <td>{c.expiresAt ? when(c.expiresAt) : "Never"}</td>
                   <td>{c.lastUsedAt ? when(c.lastUsedAt) : "Not yet"}</td>
                   <td>
@@ -211,9 +214,21 @@ export function WebhooksPage() {
   const nameOf = (id: string) => eps.data?.items.find((e) => e.id === id)?.name ?? "(removed)";
   return (
     <>
-      <PageHeading>Webhooks</PageHeading>
+      <PageHeading
+        info={
+          <>
+            <p>A webhook tells another system, at an address you give, when something happens (for example an employee is created).</p>
+            <ul>
+              <li>Each message is signed with the endpoint's secret so the other system can check it came from here.</li>
+              <li>Only https addresses on the public internet are accepted.</li>
+              <li>A message that fails is tried again after 1, 5, 30 minutes, 2 and 6 hours, six tries in all.</li>
+            </ul>
+          </>
+        }
+      >
+        Webhooks
+      </PageHeading>
       <SubNav label="Integration" items={NAV} current="webhooks" />
-      <p className="muted">A webhook tells another system, at an address you give, when something happens (for example an employee is created). Each message is signed with the endpoint's secret so the other system can check it came from here. Only https addresses on the public internet are accepted. A message that fails is tried again after 1, 5, 30 minutes, 2 and 6 hours, six tries in all.</p>
       <ErrorNote error={act.error} />
       <Status message={act.done} />
       {eps.loading ? <Loading what="webhooks" /> : <ErrorNote error={eps.error} />}

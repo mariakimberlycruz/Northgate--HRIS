@@ -21,12 +21,13 @@ interface Row {
 const TONE: Record<TeamState, string> = { in: "ok", out: "info", none: "warn", "missing-out": "danger" };
 const ORDER: Record<TeamState, number> = { in: 0, "missing-out": 1, none: 2, out: 3 };
 
-export function TeamTimeCard({ me }: { me: Me }) {
+/** `everyone`: all the people the viewer may see (HR's Overview); otherwise only the viewer's reporting line (D248). */
+export function TeamTimeCard({ me, everyone = false }: { me: Me; everyone?: boolean }) {
   const today = todayIso();
   const [date, setDate] = useState(today);
   const isToday = date === today;
   const people = useLoad(() => request<{ items: DirectoryItem[] }>("GET", "/v1/directory?limit=200").catch(() => ({ items: [] as DirectoryItem[] })), []);
-  const team = useLoad(() => request<{ items: Member[] }>("GET", "/v1/employees?limit=200"), []);
+  const team = useLoad(() => request<{ items: Member[] }>("GET", `/v1/employees?limit=200${everyone ? "" : "&team=mine"}`), [everyone]);
   const members = useMemo(() => (team.data?.items ?? []).filter((m) => m.id !== me.employee?.id), [team.data, me.employee?.id]);
   const ids = members.map((m) => m.id).join(",");
   const rows = useLoad(
@@ -68,7 +69,7 @@ export function TeamTimeCard({ me }: { me: Me }) {
             {isToday ? `${count("in")} clocked in now · ` : ""}
             {count("out")} clocked out · {count("none")} no time in{count("missing-out") ? ` · ${count("missing-out")} no time out` : ""}
           </p>
-          <DataTable caption={`Time in and time out of the people on my team, ${fmtDate(date)}`}>
+          <DataTable caption={`Time in and time out of the people on my team, ${fmtDate(date)}`} limit={8}>
             <thead>
               <tr>
                 <th scope="col">Name</th>

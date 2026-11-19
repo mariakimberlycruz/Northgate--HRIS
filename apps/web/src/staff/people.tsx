@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { Icon } from "../icons";
 import { request, qs, type Me } from "../api";
-import { Confirm, Dialog, Form, Pager, SelectField, SubNav, TextField, statusLabel, useAction } from "../kit";
+import { Confirm, Dialog, Form, Pager, SelectField, SubNav, TextField, statusLabel, useAction, StatusPill } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, todayIso, useLoad } from "../ui";
-import { nameIn, orgLabel, readBase64, useDebounced, useOrg, useTimeout, type OrgLists } from "./shared";
+import { nameIn, orgLabel, readBase64, useDebounced, useOrg, useTimeout, type OrgItem, type OrgLists } from "./shared";
 
 // 13b-1: employees. The list, the profile (personal, employment history, compensation history, documents), create and edit with effective
 // dates, separation, and the reveal of government IDs, bank account and salary through the logged reader. Sensitive values live only in
@@ -40,6 +41,8 @@ export interface Employee {
   civilStatus?: string | null;
   separatedOn?: string | null;
   govIds?: Record<string, string | null>;
+  /** Whether the person clocks in and out (D194); missing means yes. */
+  clocksInOut?: boolean;
 }
 interface CompRow {
   id: string;
@@ -93,64 +96,107 @@ export function EmployeeListPage({ me }: { me: Me }) {
   useEffect(() => setOffset(0), [dq, status]);
   const rows = (list.data?.items ?? []).filter((e) => !department || e.employment?.departmentId === department);
 
+  const searchId = useId();
+  const initialsOf = (e: Employee) => `${e.firstName[0] ?? ""}${e.lastName[0] ?? ""}`.toUpperCase();
+
+  // concept 03: the heading with its actions, then one card holding the search, the status chips, the table and the pager
   return (
     <>
-      <PageHeading>Employees</PageHeading>
-      <div className="row between">
-        <form role="search" aria-label="Find employees" className="filters" onSubmit={(e) => e.preventDefault()}>
-          <TextField label="Search" value={q} onChange={setQ} hint="Name, employee number or work email" />
-          <SelectField label="Status" value={status} onChange={setStatus} options={opts(STATUSES)} empty="All" />
-          {org.data && org.data.departments.length > 0 ? <SelectField label="Department (this page)" value={department} onChange={setDepartment} options={orgOpts(org.data.departments)} empty="All" /> : null}
-        </form>
+      <div className="ph">
+        <div>
+          <PageHeading>Employees</PageHeading>
+          <p className="muted">{list.data ? `${list.data.total} ${list.data.total === 1 ? "employee" : "employees"}${status ? ` · ${statusLabel(status).toLowerCase()}` : ""}` : "Everyone in the company"}</p>
+        </div>
         {me.permissions.includes("employee.manage") ? (
-          <div className="row">
-            <a className="button primary" href="#/people/new">
-              New employee
-            </a>
+          <div className="ph-a">
             <a className="button" href="#/people/import">
+              <Icon name="upload" />
               Import from CSV
+            </a>
+            <a className="button primary" href="#/people/new">
+              <Icon name="plus" />
+              New employee
             </a>
           </div>
         ) : null}
       </div>
-      {list.loading ? <Loading what="employees" /> : <ErrorNote error={list.error} />}
-      {list.data ? (
-        <>
-          <DataTable caption="Employees">
-            <thead>
-              <tr>
-                <th scope="col">Number</th>
-                <th scope="col">Name</th>
-                <th scope="col">Position</th>
-                <th scope="col">Department</th>
-                <th scope="col">Status</th>
-                <th scope="col">Hired</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 ? (
+      <section className="card flush" aria-label="Employee list">
+        <form role="search" aria-label="Find employees" className="tb" onSubmit={(e) => e.preventDefault()}>
+          <div className="tb-s">
+            <Icon name="search" />
+            <label className="sr-only" htmlFor={searchId}>
+              Search
+            </label>
+            <input id={searchId} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, number or work email…" autoComplete="off" />
+          </div>
+          <div className="chips" role="group" aria-label="Status">
+            {["", ...STATUSES].map((v) => (
+              <button key={v || "all"} type="button" className="chip" aria-pressed={status === v} onClick={() => setStatus(v)}>
+                {v ? statusLabel(v) : "All"}
+              </button>
+            ))}
+          </div>
+          {org.data && org.data.departments.length > 0 ? (
+            <div className="tb-f">
+              <SelectField label="Department (this page)" value={department} onChange={setDepartment} options={orgOpts(org.data.departments)} empty="All" />
+            </div>
+          ) : null}
+        </form>
+        {list.loading ? (
+          <div className="tw:px-4">
+            <Loading what="employees" />
+          </div>
+        ) : (
+          <ErrorNote error={list.error} />
+        )}
+        {list.data ? (
+          <>
+            <DataTable caption="Employees" filter={false}>
+              <thead>
                 <tr>
-                  <td colSpan={6}>No employees match.</td>
+                  <th scope="col">Employee</th>
+                  <th scope="col">Position</th>
+                  <th scope="col">Department</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Hired</th>
                 </tr>
-              ) : (
-                rows.map((e) => (
-                  <tr key={e.id}>
-                    <td>{e.employeeNo}</td>
-                    <th scope="row">
-                      <a href={`#/people/${e.id}`}>{fullName(e)}</a>
-                    </th>
-                    <td>{nameIn(org.data?.positions, e.employment?.positionId)}</td>
-                    <td>{nameIn(org.data?.departments, e.employment?.departmentId)}</td>
-                    <td>{statusLabel(e.status)}</td>
-                    <td>{fmtDate(e.dateHired)}</td>
+              </thead>
+              <tbody>
+                {rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={5}>No employees match.</td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </DataTable>
-          <Pager total={list.data.total} limit={limit} offset={offset} onOffset={setOffset} />
-        </>
-      ) : null}
+                ) : (
+                  rows.map((e) => (
+                    <tr key={e.id}>
+                      <th scope="row">
+                        <a className="person" href={`#/people/${e.id}`}>
+                          <span className="av" aria-hidden="true">
+                            {initialsOf(e)}
+                          </span>
+                          <span>
+                            <strong>{fullName(e)}</strong>
+                            <span className="muted sm num">{e.employeeNo}</span>
+                          </span>
+                        </a>
+                      </th>
+                      <td>{nameIn(org.data?.positions, e.employment?.positionId)}</td>
+                      <td>{nameIn(org.data?.departments, e.employment?.departmentId)}</td>
+                      <td>
+                        <StatusPill status={e.status} />
+                      </td>
+                      <td className="num">{fmtDate(e.dateHired)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </DataTable>
+            <div className="pg">
+              <Pager total={list.data.total} limit={limit} offset={offset} onOffset={setOffset} />
+            </div>
+          </>
+        ) : null}
+      </section>
     </>
   );
 }
@@ -164,13 +210,21 @@ export function EmployeeNewPage({ me }: { me: Me }) {
   const people = useLoad(() => request<{ items: Employee[] }>("GET", "/v1/employees?limit=200"), []);
   const [f, setF] = useState({ firstName: "", middleName: "", lastName: "", birthDate: "", sex: "F", emailWork: "", mobile: "", dateHired: todayIso(), employmentType: "regular", companyId: "", departmentId: "", positionId: "", branchId: "", costCenterId: "", jobGradeId: "", managerEmployeeId: "" });
   const [gov, setGov] = useState({ sssNo: "", philhealthNo: "", pagibigNo: "", tin: "" });
+  const [clocks, setClocks] = useState(true);
   const act = useAction();
   const set = (k: keyof typeof f) => (v: string) => setF((s) => ({ ...s, [k]: v }));
+  // a department or position that does not exist yet can be added from here (D241); the new one is chosen at once
+  const canAddOrg = me.permissions.includes("org.manage");
+  const [adding, setAdding] = useState<null | "department" | "position">(null);
+  // whether a sign-in account is made with the hire (D239), and the choice to skip it for this person
+  const accounts = useLoad(() => (me.permissions.includes("user.manage") ? request<{ autoCreate: boolean; validDays: number }>("GET", "/v1/employee-accounts/settings").catch(() => null) : Promise.resolve(null)), []);
+  const [createLogin, setCreateLogin] = useState(true);
 
   async function save() {
-    const body: Record<string, unknown> = { firstName: f.firstName.trim(), lastName: f.lastName.trim(), birthDate: f.birthDate, sex: f.sex, emailWork: f.emailWork.trim(), dateHired: f.dateHired, employmentType: f.employmentType };
+    const body: Record<string, unknown> = { firstName: f.firstName.trim(), lastName: f.lastName.trim(), birthDate: f.birthDate, sex: f.sex, emailWork: f.emailWork.trim(), dateHired: f.dateHired, employmentType: f.employmentType, clocksInOut: clocks };
     for (const k of ["middleName", "mobile", "companyId", "departmentId", "positionId", "branchId", "costCenterId", "jobGradeId", "managerEmployeeId"] as const) if (f[k].trim()) body[k] = f[k].trim();
     for (const [k, v] of Object.entries(gov)) if (v.trim()) body[k] = v.trim();
+    if (accounts.data?.autoCreate && !createLogin) body["createLogin"] = false;
     const created = await act.run(() => request<Employee>("POST", "/v1/employees", body));
     if (created) {
       setGov({ sssNo: "", philhealthNo: "", pagibigNo: "", tin: "" });
@@ -178,60 +232,175 @@ export function EmployeeNewPage({ me }: { me: Me }) {
     }
   }
 
+  const addLink = (kind: "department" | "position") =>
+    canAddOrg ? (
+      <button type="button" className="add-link" onClick={() => setAdding(kind)} aria-label={kind === "department" ? "New department" : "New position"}>
+        + New
+      </button>
+    ) : null;
+  const managers = (people.data?.items ?? []).map((p) => ({ value: p.id, label: `${fullName(p)} (${p.employeeNo})` }));
+  const loginOn = Boolean(accounts.data?.autoCreate);
+
   return (
     <>
       <PageHeading>New employee</PageHeading>
+      <p className="muted nef-lead">Add a person to the company. Fields marked as required must be filled in; everything else can be added later from their profile.</p>
       <Form label="New employee" onSubmit={save}>
-        <Card title="Personal details">
-          <div className="row top">
-            <TextField label="First name" value={f.firstName} onChange={set("firstName")} required autoComplete="off" />
-            <TextField label="Middle name" value={f.middleName} onChange={set("middleName")} autoComplete="off" />
-            <TextField label="Last name" value={f.lastName} onChange={set("lastName")} required autoComplete="off" />
-          </div>
-          <div className="row top">
-            <TextField label="Birth date" type="date" value={f.birthDate} onChange={set("birthDate")} required />
-            <SelectField label="Sex" value={f.sex} onChange={set("sex")} options={[{ value: "F", label: "Female" }, { value: "M", label: "Male" }]} />
-          </div>
-          <div className="row top">
-            <TextField label="Work email" type="email" value={f.emailWork} onChange={set("emailWork")} required autoComplete="off" />
-            <TextField label="Mobile" value={f.mobile} onChange={set("mobile")} autoComplete="off" />
-          </div>
-        </Card>
-        <Card title="Employment">
-          <div className="row top">
-            <TextField label="Date hired" type="date" value={f.dateHired} onChange={set("dateHired")} required />
-            <SelectField label="Employment type" value={f.employmentType} onChange={set("employmentType")} options={opts(EMPLOYMENT_TYPES)} />
-          </div>
-          {org.data ? (
-            <div className="row top">
-              <SelectField label="Company" value={f.companyId} onChange={set("companyId")} options={orgOpts(org.data.companies)} empty="Default" />
-              <SelectField label="Department" value={f.departmentId} onChange={set("departmentId")} options={orgOpts(org.data.departments)} empty="None" />
-              <SelectField label="Position" value={f.positionId} onChange={set("positionId")} options={orgOpts(org.data.positions)} empty="None" />
-              <SelectField label="Branch" value={f.branchId} onChange={set("branchId")} options={orgOpts(org.data.branches)} empty="None" />
-              <SelectField label="Cost centre" value={f.costCenterId} onChange={set("costCenterId")} options={orgOpts(org.data["cost-centers"])} empty="None" />
-              <SelectField label="Job grade" value={f.jobGradeId} onChange={set("jobGradeId")} options={orgOpts(org.data["job-grades"])} empty="None" />
+        <div className="nef">
+          <Card title="Personal details">
+            <div className="nef-grid">
+              <TextField label="First name" value={f.firstName} onChange={set("firstName")} required autoComplete="off" />
+              <TextField label="Middle name" value={f.middleName} onChange={set("middleName")} autoComplete="off" />
+              <TextField label="Last name" value={f.lastName} onChange={set("lastName")} required autoComplete="off" />
+              <TextField label="Birth date" type="date" value={f.birthDate} onChange={set("birthDate")} required />
+              <SelectField label="Sex" value={f.sex} onChange={set("sex")} options={[{ value: "F", label: "Female" }, { value: "M", label: "Male" }]} />
             </div>
-          ) : null}
-          <SelectField label="Manager" value={f.managerEmployeeId} onChange={set("managerEmployeeId")} options={(people.data?.items ?? []).map((p) => ({ value: p.id, label: `${fullName(p)} (${p.employeeNo})` }))} empty="None" />
-        </Card>
-        <Card title="Government numbers (optional)">
-          <p className="muted">Stored encrypted. They are not shown again unless someone with the right reveals them and gives a reason.</p>
-          <div className="row top">
-            {Object.keys(gov).map((k) => (
-              <TextField key={k} label={GOV_LABELS[k] ?? k} value={gov[k as keyof typeof gov]} onChange={(v) => setGov((s) => ({ ...s, [k]: v }))} autoComplete="off" />
-            ))}
+          </Card>
+
+          <Card title="Contact">
+            <div className="nef-grid nef-grid-2">
+              <TextField label="Work email" type="email" value={f.emailWork} onChange={set("emailWork")} required autoComplete="off" hint={loginOn ? "Also their sign-in name." : "Used for notices and, later, their sign-in."} />
+              <TextField label="Mobile" value={f.mobile} onChange={set("mobile")} autoComplete="off" hint="For example +63 917 123 4567." />
+            </div>
+          </Card>
+
+          <Card title="Job">
+            <div className="nef-grid">
+              <TextField label="Date hired" type="date" value={f.dateHired} onChange={set("dateHired")} required />
+              <SelectField label="Employment type" value={f.employmentType} onChange={set("employmentType")} options={opts(EMPLOYMENT_TYPES)} />
+              {org.data ? <SelectField label="Company" value={f.companyId} onChange={set("companyId")} options={orgOpts(org.data.companies)} empty="Default" /> : null}
+            </div>
+            {org.data ? (
+              <div className="nef-grid">
+                <div className="field-with-add">
+                  <SelectField label="Department" value={f.departmentId} onChange={set("departmentId")} options={orgOpts(org.data.departments)} empty="None" />
+                  {addLink("department")}
+                </div>
+                <div className="field-with-add">
+                  <SelectField label="Position" value={f.positionId} onChange={set("positionId")} options={orgOpts(org.data.positions)} empty="None" />
+                  {addLink("position")}
+                </div>
+                <SelectField label="Job grade" value={f.jobGradeId} onChange={set("jobGradeId")} options={orgOpts(org.data["job-grades"])} empty="None" />
+                <SelectField label="Branch" value={f.branchId} onChange={set("branchId")} options={orgOpts(org.data.branches)} empty="None" />
+                <SelectField label="Cost centre" value={f.costCenterId} onChange={set("costCenterId")} options={orgOpts(org.data["cost-centers"])} empty="None" />
+              </div>
+            ) : null}
+            <div className="nef-grid nef-grid-2">
+              <SelectField label="Manager" value={f.managerEmployeeId} onChange={set("managerEmployeeId")} options={managers} empty="None" hint="Their requests go to this person first. The manager gets the Manager role if they do not have it." />
+            </div>
+          </Card>
+
+          <Card title="Time and access">
+            <div className="nef-opts">
+              <label className="nef-opt">
+                <input type="checkbox" checked={clocks} onChange={(e) => setClocks(e.target.checked)} />
+                <span>
+                  <b>Clocks in and out (uses the time clock)</b>
+                  <span className="muted sm">Turn off for people who do not keep time. Their clock is hidden and a punch is refused; leave, overtime and fixes still work.</span>
+                </span>
+              </label>
+              {loginOn ? (
+                <label className="nef-opt">
+                  <input type="checkbox" checked={createLogin} onChange={(e) => setCreateLogin(e.target.checked)} />
+                  <span>
+                    <b>Create a sign-in account</b>
+                    <span className="muted sm">
+                      {createLogin
+                        ? `They sign in with their work e-mail and the company's starting password, then choose their own. The starting password works for ${accounts.data!.validDays} days.`
+                        : "No account is made now. You can give them one later from Users and roles."}
+                    </span>
+                  </span>
+                </label>
+              ) : null}
+            </div>
+          </Card>
+
+          <Card title="Government numbers (optional)">
+            <p className="muted sm nef-note">Stored encrypted. They are not shown again unless someone with the right reveals them and gives a reason.</p>
+            <div className="nef-grid nef-grid-4">
+              {Object.keys(gov).map((k) => (
+                <TextField key={k} label={GOV_LABELS[k] ?? k} value={gov[k as keyof typeof gov]} onChange={(v) => setGov((s) => ({ ...s, [k]: v }))} autoComplete="off" />
+              ))}
+            </div>
+          </Card>
+        </div>
+        <ErrorNote error={act.error} />
+        <div className="nef-bar">
+          <p className="muted sm">Pay rate and bank account are set on the Compensation tab once the employee is created.</p>
+          <div className="nef-bar-a">
+            <a className="button" href="#/people">
+              Cancel
+            </a>
+            <button type="submit" className="primary" disabled={act.busy}>
+              {act.busy ? "Saving…" : "Create employee"}
+            </button>
           </div>
-        </Card>
+        </div>
+      </Form>
+      {adding && org.data ? (
+        <NewOrgDialog
+          kind={adding}
+          org={org.data}
+          departmentId={f.departmentId}
+          onClose={() => setAdding(null)}
+          onSaved={(item) => {
+            setF((s) => ({ ...s, [adding === "department" ? "departmentId" : "positionId"]: item.id }));
+            setAdding(null);
+            org.reload();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** A code from a name: "Customer Service" becomes CUSTOMER_SERVICE (the person can change it). */
+const codeFrom = (name: string) => name.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 32);
+
+/** A new department or position from the New employee form (D241). The same rules as on the Organization page; the new one is chosen at once. */
+function NewOrgDialog(props: { kind: "department" | "position"; org: OrgLists; departmentId: string; onClose: () => void; onSaved: (item: OrgItem) => void }) {
+  return (
+    <Dialog title={props.kind === "department" ? "New department" : "New position"} onClose={props.onClose}>
+      <NewOrgForm {...props} />
+    </Dialog>
+  );
+}
+
+/** The fields of a new department or position, without a dialog of its own, so the change form can show it in its place (D244). */
+function NewOrgForm({ kind, org, departmentId, onClose, onSaved }: { kind: "department" | "position"; org: OrgLists; departmentId: string; onClose: () => void; onSaved: (item: OrgItem) => void }) {
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [codeTouched, setCodeTouched] = useState(false);
+  const [dept, setDept] = useState(kind === "position" ? departmentId : "");
+  const act = useAction();
+  const shownCode = codeTouched ? code : codeFrom(name);
+  const title = kind === "department" ? "New department" : "New position";
+  async function save() {
+    const body: Record<string, unknown> = kind === "department" ? { code: shownCode, name: name.trim(), ...(dept ? { parentId: dept } : {}) } : { code: shownCode, title: name.trim(), ...(dept ? { departmentId: dept } : {}) };
+    const r = await act.run(() => request<OrgItem>("POST", kind === "department" ? "/v1/org/departments" : "/v1/org/positions", body));
+    if (r) onSaved(r);
+  }
+  return (
+    <>
+      <Form label={title} onSubmit={save}>
+        <TextField label={kind === "department" ? "Name" : "Title"} value={name} onChange={setName} required autoComplete="off" />
+        <TextField label="Code" value={shownCode} onChange={(v) => { setCode(v); setCodeTouched(true); }} required autoComplete="off" hint="Letters, digits, hyphen and underscore. Used in import files." />
+        <SelectField
+          label={kind === "department" ? "Part of (optional)" : "Department (optional)"}
+          value={dept}
+          onChange={setDept}
+          options={orgOpts(org.departments)}
+          empty={kind === "department" ? "None (top level)" : "None"}
+        />
         <ErrorNote error={act.error} />
         <div className="row">
-          <button type="submit" className="primary" disabled={act.busy}>
-            {act.busy ? "Saving…" : "Create employee"}
+          <button type="submit" className="primary" disabled={act.busy || !name.trim() || !shownCode}>
+            {act.busy ? "Saving…" : `Add ${kind}`}
           </button>
-          <a className="button" href="#/people">
+          <button type="button" onClick={onClose}>
             Cancel
-          </a>
+          </button>
         </div>
-        <p className="muted">Compensation (pay rate, bank account) is set on the employee's compensation page after the employee is created.</p>
       </Form>
     </>
   );
@@ -251,25 +420,87 @@ export function EmployeeProfilePage({ me, id, tab }: { me: Me; id: string; tab: 
     ...(canComp ? [{ key: "compensation", label: "Compensation", href: `#/people/${id}/compensation` }] : []),
     { key: "documents", label: "Documents", href: `#/people/${id}/documents` },
   ];
+  // the manager's name for the header; someone who may not read that record just does not see it
+  const mgrId = emp.data?.employment?.managerEmployeeId ?? null;
+  const mgr = useLoad(() => (mgrId ? request<Employee>("GET", `/v1/employees/${mgrId}`).catch(() => null) : Promise.resolve(null)), [mgrId]);
+  if (!emp.data) {
+    return (
+      <>
+        <PageHeading>Employee</PageHeading>
+        {emp.loading ? <Loading what="the employee" /> : <ErrorNote error={emp.error} />}
+      </>
+    );
+  }
+  const d = emp.data;
+  const e = d.employment;
+  const position = nameIn(org.data?.positions, e?.positionId);
+  const department = nameIn(org.data?.departments, e?.departmentId);
+  const tone = d.status === "separated" ? "danger" : d.status === "active" ? "ok" : "info";
   return (
     <>
-      <PageHeading>{emp.data ? fullName(emp.data) : "Employee"}</PageHeading>
-      {emp.loading ? <Loading what="the employee" /> : <ErrorNote error={emp.error} />}
-      {emp.data ? (
-        <>
-          <p className="muted">
-            {emp.data.employeeNo} · {statusLabel(emp.data.status)} · hired {fmtDate(emp.data.dateHired)}
-            {emp.data.separatedOn ? ` · separated ${fmtDate(emp.data.separatedOn)}` : ""}
-          </p>
+      <a className="pf-back" href="#/people">
+        ← All people
+      </a>
+      <section className="pf-hero" aria-label="Employee summary">
+        <div className="pf-top">
+          <span className="pf-av" aria-hidden="true">
+            {`${d.firstName[0] ?? ""}${d.lastName[0] ?? ""}`.toUpperCase()}
+          </span>
+          <div className="pf-id">
+            <PageHeading>{fullName(d)}</PageHeading>
+            <p className="pf-role">{[position, department].filter(Boolean).join(" · ") || "No position or department yet"}</p>
+            <div className="pf-tags">
+              <span className={`badge badge-${tone}`}>{statusLabel(d.status)}</span>
+              {e ? <span className="badge badge-info">{statusLabel(e.employmentType)}</span> : null}
+              {d.clocksInOut === false ? <span className="badge badge-warn">No time clock</span> : null}
+            </div>
+          </div>
+        </div>
+        <dl className="pf-meta">
+          <div>
+            <dt>Employee no.</dt>
+            <dd className="num">{d.employeeNo}</dd>
+          </div>
+          <div>
+            <dt>{d.separatedOn ? "Separated" : "Hired"}</dt>
+            <dd>
+              {fmtDate(d.separatedOn ?? d.dateHired)}
+              {d.separatedOn ? null : <span className="muted sm"> · {tenure(d.dateHired)}</span>}
+            </dd>
+          </div>
+          <div>
+            <dt>Manager</dt>
+            <dd>{mgr.data ? fullName(mgr.data) : mgrId ? <span className="muted">On file</span> : <span className="muted">None</span>}</dd>
+          </div>
+          <div>
+            <dt>Work email</dt>
+            <dd>
+              <a href={`mailto:${d.emailWork}`}>{d.emailWork}</a>
+            </dd>
+          </div>
+        </dl>
+        <div className="pf-tabs">
           <SubNav label="Employee sections" items={items} current={tab} />
-          {tab === "personal" ? <PersonalTab me={me} emp={emp.data} org={org.data} reload={emp.reload} /> : null}
-          {tab === "employment" ? <EmploymentTab me={me} emp={emp.data} org={org.data} reload={emp.reload} /> : null}
-          {tab === "compensation" ? <CompensationTab emp={emp.data} /> : null}
-          {tab === "documents" ? <DocumentsTab me={me} emp={emp.data} /> : null}
-        </>
-      ) : null}
+        </div>
+      </section>
+      {tab === "personal" ? <PersonalTab me={me} emp={d} org={org.data} reload={emp.reload} onOrgChanged={org.reload} /> : null}
+      {tab === "employment" ? <EmploymentTab me={me} emp={d} org={org.data} reload={emp.reload} onOrgChanged={org.reload} /> : null}
+      {tab === "compensation" ? <CompensationTab emp={d} /> : null}
+      {tab === "documents" ? <DocumentsTab me={me} emp={d} /> : null}
     </>
   );
+}
+
+/** How long since the hire date, in years and months: "2 yrs 3 mos", "5 mos", "New". */
+function tenure(hired: string): string {
+  const [y, m, day] = hired.split("-").map(Number) as [number, number, number];
+  const [ty, tm, td] = todayIso().split("-").map(Number) as [number, number, number];
+  let months = (ty - y) * 12 + (tm - m) - (td < day ? 1 : 0);
+  if (months < 1) return "New";
+  const yrs = Math.floor(months / 12);
+  months %= 12;
+  const part = (n: number, w: string) => (n ? `${n} ${w}${n === 1 ? "" : "s"}` : "");
+  return [part(yrs, "yr"), part(months, "mo")].filter(Boolean).join(" ");
 }
 
 function Dl({ rows }: { rows: Array<[string, string | null | undefined]> }) {
@@ -285,47 +516,66 @@ function Dl({ rows }: { rows: Array<[string, string | null | undefined]> }) {
   );
 }
 
-function PersonalTab({ me, emp, org, reload }: { me: Me; emp: Employee; org: OrgLists | null; reload: () => void }) {
+function PersonalTab({ me, emp, org, reload, onOrgChanged }: { me: Me; emp: Employee; org: OrgLists | null; reload: () => void; onOrgChanged?: () => void }) {
   const [editing, setEditing] = useState(false);
   const [reveal, setReveal] = useState(false);
+  // the employment can be changed from here too, not only on the Employment tab (D243); the people list is read only when the form opens
+  const [changing, setChanging] = useState(false);
+  const people = useLoad(() => (changing ? request<{ items: Employee[] }>("GET", "/v1/employees?limit=200") : Promise.resolve(null)), [changing]);
   const canManage = me.permissions.includes("employee.manage");
   const e = emp.employment;
   return (
     <>
-      <Card title="Personal details">
-        <Dl
-          rows={[
-            ["Name", fullName(emp)],
-            ["Work email", emp.emailWork],
-            ["Mobile", emp.mobile],
-            ["Birth date", emp.birthDate ? fmtDate(emp.birthDate) : null],
-            ["Sex", emp.sex === "F" ? "Female" : emp.sex === "M" ? "Male" : null],
-            ["Civil status", emp.civilStatus ? statusLabel(emp.civilStatus) : null],
-          ]}
-        />
-        <div className="row">
+      <div className="pf-grid">
+        <Card title="Personal details">
+          <Dl
+            rows={[
+              ["Full name", fullName(emp)],
+              ["Birth date", emp.birthDate ? fmtDate(emp.birthDate) : null],
+              ["Sex", emp.sex === "F" ? "Female" : emp.sex === "M" ? "Male" : null],
+              ["Civil status", emp.civilStatus ? statusLabel(emp.civilStatus) : null],
+              ["Work email", emp.emailWork],
+              ["Mobile", emp.mobile],
+              ["Clocks in and out", emp.clocksInOut === false ? "No, does not use the time clock" : "Yes"],
+            ]}
+          />
           {canManage ? (
-            <button type="button" onClick={() => setEditing(true)}>
-              Edit personal details
-            </button>
+            <div className="pf-actions">
+              <button type="button" onClick={() => setEditing(true)}>
+                <Icon name="edit" /> Edit personal details
+              </button>
+            </div>
           ) : null}
-        </div>
-      </Card>
-      <Card title="Current employment">
-        <Dl
-          rows={[
-            ["Employment type", e ? statusLabel(e.employmentType) : null],
-            ["Position", nameIn(org?.positions, e?.positionId)],
-            ["Department", nameIn(org?.departments, e?.departmentId)],
-            ["Branch", nameIn(org?.branches, e?.branchId)],
-            ["Cost centre", nameIn(org?.["cost-centers"], e?.costCenterId)],
-            ["Job grade", nameIn(org?.["job-grades"], e?.jobGradeId)],
-          ]}
-        />
-      </Card>
+        </Card>
+        <Card title="Current employment">
+          <Dl
+            rows={[
+              ["Position", nameIn(org?.positions, e?.positionId)],
+              ["Department", nameIn(org?.departments, e?.departmentId)],
+              ["Employment type", e ? statusLabel(e.employmentType) : null],
+              ["Job grade", nameIn(org?.["job-grades"], e?.jobGradeId)],
+              ["Branch", nameIn(org?.branches, e?.branchId)],
+              ["Cost centre", nameIn(org?.["cost-centers"], e?.costCenterId)],
+              ["In this role since", e ? fmtDate(e.effectiveFrom) : null],
+            ]}
+          />
+          <div className="pf-actions">
+            {canManage && emp.status !== "separated" ? (
+              <button type="button" onClick={() => setChanging(true)}>
+                Change employment…
+              </button>
+            ) : null}
+            <a className="button" href={`#/people/${emp.id}/employment`}>
+              See full history
+            </a>
+          </div>
+        </Card>
+      </div>
       <Card title="Government numbers">
-        <p className="muted">Hidden by default. Showing one needs a reason, and every showing is recorded with who, what and why.</p>
-        <dl className="facts">
+        <p className="muted sm pf-note">
+          <Icon name="lock" /> Hidden by default. Showing one needs a reason, and every showing is recorded with who, what and why.
+        </p>
+        <dl className="facts pf-gov">
           {Object.entries(GOV_LABELS).map(([k, label]) => (
             <div key={k}>
               <dt>{label}</dt>
@@ -333,12 +583,15 @@ function PersonalTab({ me, emp, org, reload }: { me: Me; emp: Employee; org: Org
             </div>
           ))}
         </dl>
-        <button type="button" onClick={() => setReveal(true)}>
-          Show hidden details…
-        </button>
+        <div className="pf-actions">
+          <button type="button" onClick={() => setReveal(true)}>
+            Show hidden details…
+          </button>
+        </div>
       </Card>
       {reveal ? <RevealDialog employeeId={emp.id} onClose={() => setReveal(false)} /> : null}
       {editing ? <EditPersonalDialog emp={emp} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); reload(); }} /> : null}
+      {changing && people.data ? <ChangeDialog emp={emp} org={org} people={people.data.items} canAddOrg={me.permissions.includes("org.manage")} onOrgChanged={onOrgChanged} onClose={() => setChanging(false)} onSaved={() => { setChanging(false); reload(); }} /> : null}
     </>
   );
 }
@@ -409,9 +662,11 @@ export function RevealDialog({ employeeId, onClose, only }: { employeeId: string
 function EditPersonalDialog({ emp, onClose, onSaved }: { emp: Employee; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({ firstName: emp.firstName, middleName: emp.middleName ?? "", lastName: emp.lastName, emailWork: emp.emailWork, mobile: emp.mobile ?? "", civilStatus: emp.civilStatus ?? "" });
   const [gov, setGov] = useState({ sssNo: "", philhealthNo: "", pagibigNo: "", tin: "" });
+  const [clocks, setClocks] = useState(emp.clocksInOut !== false);
   const act = useAction();
   async function save() {
     const body: Record<string, unknown> = {};
+    if (clocks !== (emp.clocksInOut !== false)) body["clocksInOut"] = clocks;
     if (f.firstName.trim() !== emp.firstName) body["firstName"] = f.firstName.trim();
     if (f.lastName.trim() !== emp.lastName) body["lastName"] = f.lastName.trim();
     if (f.emailWork.trim() !== emp.emailWork) body["emailWork"] = f.emailWork.trim();
@@ -430,23 +685,53 @@ function EditPersonalDialog({ emp, onClose, onSaved }: { emp: Employee; onClose:
   return (
     <Dialog title="Edit personal details" onClose={onClose}>
       <Form label="Edit personal details" onSubmit={save}>
-        <TextField label="First name" value={f.firstName} onChange={(v) => setF({ ...f, firstName: v })} autoComplete="off" />
-        <TextField label="Middle name" value={f.middleName} onChange={(v) => setF({ ...f, middleName: v })} autoComplete="off" />
-        <TextField label="Last name" value={f.lastName} onChange={(v) => setF({ ...f, lastName: v })} autoComplete="off" />
-        <TextField label="Work email" type="email" value={f.emailWork} onChange={(v) => setF({ ...f, emailWork: v })} autoComplete="off" />
-        <TextField label="Mobile" value={f.mobile} onChange={(v) => setF({ ...f, mobile: v })} autoComplete="off" />
-        <SelectField label="Civil status" value={f.civilStatus} onChange={(v) => setF({ ...f, civilStatus: v })} options={opts(["single", "married", "widowed", "separated"])} empty="Not set" />
-        <p className="muted">To replace a government number, type the new one. Leave a box empty to keep what is on file.</p>
-        {Object.keys(gov).map((k) => (
-          <TextField key={k} label={`New ${GOV_LABELS[k] ?? k}`} value={gov[k as keyof typeof gov]} onChange={(v) => setGov((s) => ({ ...s, [k]: v }))} autoComplete="off" />
-        ))}
+        <div className="chg">
+          <p className="chg-lead">
+            For <strong>{fullName(emp)}</strong> ({emp.employeeNo}). Changes are saved to the record and the audit log.
+          </p>
+          <section className="chg-sec" aria-labelledby="epd-name">
+            <h3 id="epd-name">Name</h3>
+            <div className="chg-grid chg-grid-3">
+              <TextField label="First name" value={f.firstName} onChange={(v) => setF({ ...f, firstName: v })} autoComplete="off" />
+              <TextField label="Middle name" value={f.middleName} onChange={(v) => setF({ ...f, middleName: v })} autoComplete="off" />
+              <TextField label="Last name" value={f.lastName} onChange={(v) => setF({ ...f, lastName: v })} autoComplete="off" />
+            </div>
+          </section>
+          <section className="chg-sec" aria-labelledby="epd-contact">
+            <h3 id="epd-contact">Contact and status</h3>
+            <div className="chg-grid">
+              <TextField label="Work email" type="email" value={f.emailWork} onChange={(v) => setF({ ...f, emailWork: v })} autoComplete="off" {...(emp.userId ? { hint: "Also their sign-in name." } : {})} />
+              <TextField label="Mobile" value={f.mobile} onChange={(v) => setF({ ...f, mobile: v })} autoComplete="off" />
+              <SelectField label="Civil status" value={f.civilStatus} onChange={(v) => setF({ ...f, civilStatus: v })} options={opts(["single", "married", "widowed", "separated"])} empty="Not set" />
+            </div>
+          </section>
+          <section className="chg-sec chg-pad" aria-labelledby="epd-time">
+            <h3 id="epd-time">Time clock</h3>
+            <label className="nef-opt">
+              <input type="checkbox" checked={clocks} onChange={(e) => setClocks(e.target.checked)} />
+              <span>
+                <b>Clocks in and out (uses the time clock)</b>
+                <span className="muted sm">Turn off for people who do not keep time. Their clock is hidden and a punch is refused; leave, overtime and fixes still work.</span>
+              </span>
+            </label>
+          </section>
+          <section className="chg-sec" aria-labelledby="epd-gov">
+            <h3 id="epd-gov">Replace a government number</h3>
+            <p className="muted sm pf-note">Type a new number only to replace the one on file. Empty boxes keep what is there.</p>
+            <div className="chg-grid">
+              {Object.keys(gov).map((k) => (
+                <TextField key={k} label={`New ${GOV_LABELS[k] ?? k}`} value={gov[k as keyof typeof gov]} onChange={(v) => setGov((s) => ({ ...s, [k]: v }))} autoComplete="off" />
+              ))}
+            </div>
+          </section>
+        </div>
         <ErrorNote error={act.error} />
-        <div className="row">
-          <button type="submit" className="primary" disabled={act.busy}>
-            {act.busy ? "Saving…" : "Save"}
-          </button>
+        <div className="row chg-foot">
           <button type="button" onClick={onClose}>
             Cancel
+          </button>
+          <button type="submit" className="primary" disabled={act.busy}>
+            {act.busy ? "Saving…" : "Save"}
           </button>
         </div>
       </Form>
@@ -458,7 +743,7 @@ function EditPersonalDialog({ emp, onClose, onSaved }: { emp: Employee; onClose:
 // Employment history, changes with effective dates, and separation
 // ---------------------------------------------------------------------------------------------------------------------
 
-function EmploymentTab({ me, emp, org, reload }: { me: Me; emp: Employee; org: OrgLists | null; reload: () => void }) {
+function EmploymentTab({ me, emp, org, reload, onOrgChanged }: { me: Me; emp: Employee; org: OrgLists | null; reload: () => void; onOrgChanged?: () => void }) {
   const hist = useLoad(() => request<{ history: Employment[] }>("GET", `/v1/employees/${emp.id}/employment`), [emp.id, emp.status]);
   const people = useLoad(() => request<{ items: Employee[] }>("GET", "/v1/employees?limit=200"), []);
   const canManage = me.permissions.includes("employee.manage");
@@ -513,13 +798,19 @@ function EmploymentTab({ me, emp, org, reload }: { me: Me; emp: Employee; org: O
           </div>
         ) : null}
       </Card>
-      {change ? <ChangeDialog emp={emp} org={org} people={people.data?.items ?? []} onClose={() => setChange(false)} onSaved={() => { setChange(false); hist.reload(); reload(); }} /> : null}
+      {change ? <ChangeDialog emp={emp} org={org} people={people.data?.items ?? []} canAddOrg={me.permissions.includes("org.manage")} onOrgChanged={onOrgChanged} onClose={() => setChange(false)} onSaved={() => { setChange(false); hist.reload(); reload(); }} /> : null}
       {separate ? <SeparateDialog emp={emp} onClose={() => setSeparate(false)} onSaved={() => { setSeparate(false); hist.reload(); reload(); }} /> : null}
     </>
   );
 }
 
-function ChangeDialog({ emp, org, people, onClose, onSaved }: { emp: Employee; org: OrgLists | null; people: Employee[]; onClose: () => void; onSaved: () => void }) {
+function ChangeDialog({ emp, org: orgIn, people, canAddOrg = false, onClose, onSaved, onOrgChanged }: { emp: Employee; org: OrgLists | null; people: Employee[]; canAddOrg?: boolean; onClose: () => void; onSaved: () => void; onOrgChanged?: () => void }) {
+  // departments and positions added from this form (D244), shown until the page's own lists are read again
+  const [added, setAdded] = useState<{ departments: OrgItem[]; positions: OrgItem[] }>({ departments: [], positions: [] });
+  const [adding, setAdding] = useState<null | "department" | "position">(null);
+  const org: OrgLists | null = orgIn
+    ? { ...orgIn, departments: [...orgIn.departments, ...added.departments.filter((d) => !orgIn.departments.some((x) => x.id === d.id))], positions: [...orgIn.positions, ...added.positions.filter((d) => !orgIn.positions.some((x) => x.id === d.id))] }
+    : null;
   const [f, setF] = useState({ eventType: "transfer", effectiveFrom: todayIso(), reason: "", departmentId: "", positionId: "", branchId: "", costCenterId: "", jobGradeId: "", managerEmployeeId: "", employmentType: "" });
   const act = useAction();
   const [note, setNote] = useState<string | null>(null);
@@ -533,6 +824,24 @@ function ChangeDialog({ emp, org, people, onClose, onSaved }: { emp: Employee; o
       else onSaved();
     }
   }
+  if (adding && org)
+    return (
+      <Dialog title={adding === "department" ? "New department" : "New position"} onClose={() => setAdding(null)}>
+        <p className="muted">It is added to the organization, then you are back at your change with it chosen.</p>
+        <NewOrgForm
+          kind={adding}
+          org={org}
+          departmentId={f.departmentId}
+          onClose={() => setAdding(null)}
+          onSaved={(item) => {
+            setAdded((a) => (adding === "department" ? { ...a, departments: [...a.departments, item] } : { ...a, positions: [...a.positions, item] }));
+            setF((s) => ({ ...s, [adding === "department" ? "departmentId" : "positionId"]: item.id }));
+            setAdding(null);
+            onOrgChanged?.();
+          }}
+        />
+      </Dialog>
+    );
   if (note)
     return (
       <Dialog title="Change recorded" onClose={onSaved}>
@@ -542,39 +851,87 @@ function ChangeDialog({ emp, org, people, onClose, onSaved }: { emp: Employee; o
         </button>
       </Dialog>
     );
+  // what the person has now, under each field, so it is clear what changes from what (D246)
+  const cur = emp.employment;
+  const now = (label: string | null | undefined) => `Now: ${label || "not set"}`;
+  const managerNow = cur?.managerEmployeeId ? people.find((p) => p.id === cur.managerEmployeeId) : undefined;
+  const addLink = (kind: "department" | "position") =>
+    canAddOrg ? (
+      <button type="button" className="add-link" onClick={() => setAdding(kind)} aria-label={kind === "department" ? "New department" : "New position"}>
+        + New
+      </button>
+    ) : null;
   return (
     <Dialog title="Record a change" onClose={onClose}>
       <Form label="Record an employment change" onSubmit={save}>
-        <SelectField label="What happened" value={f.eventType} onChange={set("eventType")} options={opts(["transfer", "promotion", "regularization", "correction"])} />
-        <TextField label="Effective from" type="date" value={f.effectiveFrom} onChange={set("effectiveFrom")} required />
-        <p className="muted">Only the boxes you fill in change. Anything left as "No change" carries forward.</p>
-        {org ? (
-          <>
-            <SelectField label="Department" value={f.departmentId} onChange={set("departmentId")} options={orgOpts(org.departments)} empty="No change" />
-            <SelectField label="Position" value={f.positionId} onChange={set("positionId")} options={orgOpts(org.positions)} empty="No change" />
-            <SelectField label="Branch" value={f.branchId} onChange={set("branchId")} options={orgOpts(org.branches)} empty="No change" />
-            <SelectField label="Cost centre" value={f.costCenterId} onChange={set("costCenterId")} options={orgOpts(org["cost-centers"])} empty="No change" />
-            <SelectField label="Job grade" value={f.jobGradeId} onChange={set("jobGradeId")} options={orgOpts(org["job-grades"])} empty="No change" />
-          </>
-        ) : null}
-        <SelectField label="Manager" value={f.managerEmployeeId} onChange={set("managerEmployeeId")} options={people.filter((p) => p.id !== emp.id).map((p) => ({ value: p.id, label: `${fullName(p)} (${p.employeeNo})` }))} empty="No change" />
-        <SelectField label="Employment type" value={f.employmentType} onChange={set("employmentType")} options={opts(EMPLOYMENT_TYPES)} empty="No change" />
-        <Field label="Reason" hint="Required. Kept in the history.">
-          {(p) => <textarea {...p} value={f.reason} onChange={(e) => set("reason")(e.target.value)} rows={2} />}
-        </Field>
+        <div className="chg">
+          <p className="chg-lead">
+            For <strong>{fullName(emp)}</strong> ({emp.employeeNo}). Only what you choose changes; anything left on "No change" carries forward, and the history keeps the old details.
+          </p>
+          <section className="chg-sec" aria-labelledby="chg-when">
+            <h3 id="chg-when">The change</h3>
+            <div className="chg-grid">
+              <SelectField label="What happened" value={f.eventType} onChange={set("eventType")} options={opts(["transfer", "promotion", "regularization", "correction"])} hint={EVENT_HINT[f.eventType] ?? ""} />
+              <TextField label="Effective from" type="date" value={f.effectiveFrom} onChange={set("effectiveFrom")} required hint="Past dates are allowed; attendance is worked out again from then." />
+            </div>
+          </section>
+          {org ? (
+            <section className="chg-sec" aria-labelledby="chg-org">
+              <h3 id="chg-org">Organization</h3>
+              <div className="chg-grid">
+                <div className="field-with-add">
+                  <SelectField label="Department" value={f.departmentId} onChange={set("departmentId")} options={orgOpts(org.departments)} empty="No change" hint={now(nameIn(org.departments, cur?.departmentId))} />
+                  {addLink("department")}
+                </div>
+                <div className="field-with-add">
+                  <SelectField label="Position" value={f.positionId} onChange={set("positionId")} options={orgOpts(org.positions)} empty="No change" hint={now(nameIn(org.positions, cur?.positionId))} />
+                  {addLink("position")}
+                </div>
+                <SelectField label="Branch" value={f.branchId} onChange={set("branchId")} options={orgOpts(org.branches)} empty="No change" hint={now(nameIn(org.branches, cur?.branchId))} />
+                <SelectField label="Cost centre" value={f.costCenterId} onChange={set("costCenterId")} options={orgOpts(org["cost-centers"])} empty="No change" hint={now(nameIn(org["cost-centers"], cur?.costCenterId))} />
+                <SelectField label="Job grade" value={f.jobGradeId} onChange={set("jobGradeId")} options={orgOpts(org["job-grades"])} empty="No change" hint={now(nameIn(org["job-grades"], cur?.jobGradeId))} />
+                <SelectField label="Employment type" value={f.employmentType} onChange={set("employmentType")} options={opts(EMPLOYMENT_TYPES)} empty="No change" hint={now(cur ? statusLabel(cur.employmentType) : null)} />
+              </div>
+            </section>
+          ) : null}
+          <section className="chg-sec" aria-labelledby="chg-mgr">
+            <h3 id="chg-mgr">Reporting line</h3>
+            <SelectField
+              label="Manager"
+              value={f.managerEmployeeId}
+              onChange={set("managerEmployeeId")}
+              options={people.filter((p) => p.id !== emp.id).map((p) => ({ value: p.id, label: `${fullName(p)} (${p.employeeNo})` }))}
+              empty="No change"
+              hint={now(managerNow ? fullName(managerNow) : cur?.managerEmployeeId ? "someone not in this list" : null)}
+            />
+          </section>
+          <section className="chg-sec chg-why">
+            <Field label="Reason" hint="Required. Kept in the employment history and the audit log.">
+              {(p) => <textarea {...p} value={f.reason} onChange={(e) => set("reason")(e.target.value)} rows={3} maxLength={500} />}
+            </Field>
+          </section>
+        </div>
         <ErrorNote error={act.error} />
-        <div className="row">
-          <button type="submit" className="primary" disabled={act.busy || !f.reason.trim()}>
-            {act.busy ? "Saving…" : "Save change"}
-          </button>
+        <div className="row chg-foot">
           <button type="button" onClick={onClose}>
             Cancel
+          </button>
+          <button type="submit" className="primary" disabled={act.busy || !f.reason.trim()}>
+            {act.busy ? "Saving…" : "Save change"}
           </button>
         </div>
       </Form>
     </Dialog>
   );
 }
+
+/** One line under "What happened", so the kinds of change are told apart. */
+const EVENT_HINT: Record<string, string> = {
+  transfer: "A move to another department, branch or manager.",
+  promotion: "A new position or job grade.",
+  regularization: "From probationary (or another type) to regular.",
+  correction: "Fixes details that were entered wrong.",
+};
 
 function SeparateDialog({ emp, onClose, onSaved }: { emp: Employee; onClose: () => void; onSaved: () => void }) {
   const [date, setDate] = useState(todayIso());

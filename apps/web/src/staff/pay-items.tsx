@@ -49,10 +49,15 @@ export function PayItemsPage({ me }: { me: Me }) {
 
   return (
     <PayrollFrame me={me}>
-      <PageHeading>Pay items</PageHeading>
-      <p className="muted">
-        Earnings and deductions your company defines: allowances, bonuses, commissions, HMO shares, canteen, cash advances, and so on. Give one to a person as a recurring amount every pay, or once in a pay run. Each shows on the payslip as its own line.
-      </p>
+      <PageHeading
+        info={
+          <p>
+            Earnings and deductions your company defines: allowances, bonuses, commissions, HMO shares, canteen, cash advances, and so on. Give one to a person as a recurring amount every pay, or once in a pay run. Each shows on the payslip as its own line.
+          </p>
+        }
+      >
+        Pay items
+      </PageHeading>
       <Status message={done} />
 
       <section className="card" aria-labelledby="pi-types">

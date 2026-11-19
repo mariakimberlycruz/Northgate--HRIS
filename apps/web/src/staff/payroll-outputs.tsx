@@ -111,8 +111,7 @@ export function OutputsHubPage({ me }: { me: Me }) {
         ) : null}
       </Card>
 
-      <Card title="Journal accounts">
-        <p className="muted">Which account each pay component posts to in the journal file. The code NET_PAY is the account that holds net pay owed to employees.</p>
+      <Card title="Journal accounts" info={<p>Which account each pay component posts to in the journal file. The code NET_PAY is the account that holds net pay owed to employees.</p>}>
         {maps.loading ? <Loading what="accounts" /> : <ErrorNote error={maps.error} />}
         {maps.data ? (
           <DataTable caption="Journal account mapping">
@@ -147,8 +146,7 @@ export function OutputsHubPage({ me }: { me: Me }) {
         ) : null}
       </Card>
 
-      <Card title="Bank file layouts">
-        <p className="muted">A layout tells the system how a bank wants its file written. Layouts are supplied by the bank; there is no connection to any bank.</p>
+      <Card title="Bank file layouts" info={<p>A layout tells the system how a bank wants its file written. Layouts are supplied by the bank; there is no connection to any bank.</p>}>
         {banks.loading ? <Loading what="layouts" /> : <ErrorNote error={banks.error} />}
         {banks.data ? (
           <DataTable caption="Bank file layouts on file">
@@ -296,10 +294,15 @@ export function ParallelPage({ me }: { me: Me }) {
 
   return (
     <PayrollFrame me={me}>
-      <PageHeading>Parallel run</PageHeading>
-      <p>
-        While the old payroll is still the real one, the same people are worked out here and the two results are compared. Go-live waits until the differences are explained and within tolerance for consecutive cycles.
-      </p>
+      <PageHeading
+        info={
+          <p>
+            While the old payroll is still the real one, the same people are worked out here and the two results are compared. Go-live waits until the differences are explained and within tolerance for consecutive cycles.
+          </p>
+        }
+      >
+        Parallel run
+      </PageHeading>
       {canMake ? (
         <Card title="Import the old provider's results">
           <Form label="Import the old provider's results" onSubmit={importIt}>

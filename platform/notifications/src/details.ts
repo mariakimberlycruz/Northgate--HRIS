@@ -60,6 +60,31 @@ export async function noticeDetails(tx: Tx, topic: string, p: Row): Promise<Noti
         if (r["reason"]) out.facts.push(["Reason given", clip(r["reason"])]);
       }
       out.action = forApprover ? { label: "Review and approve", path: `/approvals?instance=${instanceId}` } : { label: "View my time", path: "/time" };
+    } else if (entityType === "schedule_change_request") {
+      // D225: a new regular shift from a date, or particular days on another shift or off
+      const [r] = await tx.query(
+        `SELECT r.*, to_char(r.effective_from,'YYYY-MM-DD') AS f, s.name AS shift_name, to_char(make_time(s.start_min / 60, s.start_min % 60, 0),'HH24:MI') AS s_start,
+                to_char(make_time((s.end_min % 1440) / 60, s.end_min % 60, 0),'HH24:MI') AS s_end
+           FROM schedule_change_request r LEFT JOIN shift s ON s.id = r.shift_id AND s.tenant_id = r.tenant_id WHERE r.id = $1`,
+        [entityId],
+      );
+      if (r) {
+        out.facts.push(["Employee", await person(r["employee_id"])]);
+        if (r["kind"] === "regular") {
+          out.facts.push(["Request", "New regular shift"], ["From", day(r["f"])], ["Shift", `${r["shift_name"]}, ${r["s_start"]} to ${r["s_end"]}`]);
+        } else {
+          const days = await tx.query(
+            `SELECT to_char(d.work_date,'YYYY-MM-DD') AS d, s.name FROM schedule_change_day d LEFT JOIN shift s ON s.id = d.shift_id AND s.tenant_id = d.tenant_id
+              WHERE d.request_id = $1 AND d.deleted_at IS NULL ORDER BY d.work_date`,
+            [entityId],
+          );
+          out.facts.push(["Request", "Schedule change"]);
+          for (const d of days.slice(0, 7)) out.facts.push([day(d["d"]), d["name"] ? `${d["name"]} shift` : "Day off"]);
+          if (days.length > 7) out.facts.push(["And", `${days.length - 7} more days`]);
+        }
+        if (r["reason"]) out.facts.push(["Reason given", clip(r["reason"])]);
+      }
+      out.action = forApprover ? { label: "Review and approve", path: `/approvals?instance=${instanceId}` } : { label: "View my time", path: "/time" };
     } else if (forApprover) {
       out.action = { label: "Review and approve", path: `/approvals?instance=${instanceId}` };
     }

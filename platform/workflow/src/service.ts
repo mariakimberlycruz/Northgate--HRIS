@@ -6,12 +6,30 @@ import { validateDefinition, type ApproverRule, type WorkflowDefinition } from "
 import { noOrgResolver, type OrgResolver } from "./org.js";
 
 type Row = Record<string, any>;
+/** A step's approver as stored on a request: a definition rule, or one person in the requester's chain (D242). */
+type StepRule = ApproverRule | { type: "chain"; user_id: string; position: number };
 
 export type InstanceStatus = "pending" | "in_progress" | "approved" | "rejected" | "cancelled" | "expired";
 type Stage = "primary" | "manager" | "hr" | "owner";
 type ActionName =
   | "submit" | "activate" | "approve" | "reject" | "cancel" | "skip" | "escalate"
-  | "reassign" | "remind" | "expire" | "condition_error" | "auto_approve";
+  | "reassign" | "remind" | "expire" | "condition_error" | "auto_approve" | "change_decision";
+
+/** One request this person decided (D223). `lastDecisionMine`: they made the final decision, so they may change it while its day is ahead. */
+export interface DecisionSummary {
+  instanceId: string;
+  definitionKey: string;
+  entityType: string;
+  entityId: string;
+  requesterUserId: string;
+  status: InstanceStatus;
+  myAction: "approve" | "reject" | "change_decision";
+  myComment: string | null;
+  decidedAt: string;
+  lastDecisionMine: boolean;
+  changed: boolean;
+  outcomeReason: string | null;
+}
 
 export interface DefinitionSummary {
   id: string;
@@ -277,6 +295,8 @@ export class WorkflowService {
 
     // Conditions are evaluated once, here, against the request as submitted, so routing is reproducible.
     const vars = { request: input.payload };
+    // the requester's approvers in order (D242): two or more turn a "direct manager" step into one step per person, one after the other
+    const chain = await this.chainFor(tx, input.requesterUserId, input.definitionKey);
     let position = 0;
     for (const s of def.steps) {
       let required = true;
@@ -291,12 +311,18 @@ export class WorkflowService {
           conditionError = e.message;
         }
       }
-      await tx.query(
-        `INSERT INTO workflow_step (id, tenant_id, instance_id, step_key, position, parallel_group, approver, sla_hours, on_timeout, status, skip_reason)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [newId(), c.tenantId, inst.id, s.id, position++, s.parallel_group ?? null, JSON.stringify(s.approver), s.sla_hours ?? null, s.on_timeout,
-         required ? "waiting" : "skipped", required ? null : "condition_false"],
-      );
+      const expand = s.approver.type === "direct_manager" && chain.length > 1 && !s.parallel_group;
+      const rules: Array<{ key: string; approver: StepRule }> = expand
+        ? chain.map((user_id, i) => ({ key: i === 0 ? s.id : `${s.id}_${i + 1}`, approver: { type: "chain", user_id, position: i + 1 } }))
+        : [{ key: s.id, approver: s.approver }];
+      for (const r of rules) {
+        await tx.query(
+          `INSERT INTO workflow_step (id, tenant_id, instance_id, step_key, position, parallel_group, approver, sla_hours, on_timeout, status, skip_reason)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          [newId(), c.tenantId, inst.id, r.key, position++, s.parallel_group ?? null, JSON.stringify(r.approver), s.sla_hours ?? null, s.on_timeout,
+           required ? "waiting" : "skipped", required ? null : "condition_false"],
+        );
+      }
       if (conditionError) await this.act(c, inst, { action: "condition_error", stepKey: s.id, reason: conditionError, details: { condition: s.condition } });
       if (!required) await this.act(c, inst, { action: "skip", stepKey: s.id, reason: "condition_false", details: { condition: s.condition } });
     }
@@ -367,6 +393,70 @@ export class WorkflowService {
       await this.complete(c, inst, "cancelled", reason?.trim() || null, actor.userId);
       await this.act(c, inst, { action: "cancel", actor: actor.userId, reason: reason?.trim() || null });
       return { id: inst.id, status: inst.status };
+    });
+  }
+
+  /**
+   * Changes the final decision of a finished request (D223), inside the caller's transaction: the leave or attendance service has checked
+   * that the request's day is still ahead and applies the effect (balance, status) in the same transaction. Only the person who made the
+   * last decision may change it, with a reason; a declined request that still needed later approvers cannot simply become approved.
+   * The original decision stays in the history; the change is one more entry, and the requester is told as for any decision.
+   */
+  async changeDecisionIn(tx: Tx, tenantId: string, actorUserId: string, instanceId: string, to: "approved" | "rejected", reason: string): Promise<{ from: string; to: string }> {
+    if (!isUuid(instanceId)) throw notFound("Request");
+    const note = reason.trim();
+    if (note.length === 0) throw new DomainError(400, "reason_required", "Give a reason for changing the decision.");
+    const c: Ctx = { tx, tenantId, now: this.clock.now() };
+    const inst = await this.lockInstance(c, instanceId);
+    const from = inst.status;
+    if (from !== "approved" && from !== "rejected") throw new DomainError(409, "not_decided", `Only an approved or declined request can be changed; this one is ${from}.`);
+    if (from === to) throw new DomainError(409, "same_decision", `This request is already ${to === "approved" ? "approved" : "declined"}.`);
+    const [last] = await tx.query(
+      `SELECT actor_user_id, on_behalf_of_user_id FROM workflow_action WHERE instance_id = $1 AND action IN ('approve','reject','change_decision','auto_approve')
+        ORDER BY occurred_at DESC, id DESC LIMIT 1`, [instanceId]);
+    if (!last || (last["actor_user_id"] !== actorUserId && last["on_behalf_of_user_id"] !== actorUserId)) throw forbidden("Only the person who made the decision can change it.");
+    const [step] = await tx.query(`SELECT id, step_key, position FROM workflow_step WHERE instance_id = $1 AND status IN ('approved','rejected') ORDER BY position DESC, step_key DESC LIMIT 1`, [instanceId]);
+    if (to === "approved" && step) {
+      const [later] = await tx.query(`SELECT 1 FROM workflow_step WHERE instance_id = $1 AND position > $2 AND status = 'cancelled' LIMIT 1`, [instanceId, step["position"]]);
+      if (later) throw new DomainError(409, "needs_more_approvers", "Other approvers still had to decide on this request after you. Ask the employee to file it again.");
+    }
+    if (step) {
+      await tx.query(`UPDATE workflow_step SET status = $2, decided_by = $3, decided_at = $4, decision_comment = $5 WHERE id = $1`, [step["id"], to, actorUserId, c.now, note]);
+    }
+    await tx.query(`UPDATE workflow_instance SET status = $2, completed_at = $3, outcome_reason = $4 WHERE id = $1`, [inst.id, to, c.now, note]);
+    inst.status = to;
+    await this.act(c, inst, { action: "change_decision", ...(step ? { stepKey: step["step_key"] as string } : {}), actor: actorUserId, reason: note, details: { from, to } });
+    // the requester hears about it like any decision; a new key each time, so a second change is not swallowed as a duplicate
+    await this.event(c, inst, `workflow.${to}`, { reason: note, decidedBy: actorUserId, changed: true }, `${to}:${inst.id}:changed:${c.now.getTime()}`);
+    return { from, to };
+  }
+
+  /** The requests this person decided (approved, declined, or changed), newest first, with whether they made the last decision (D223). */
+  async myDecisions(tenantId: string, userId: string, limit = 100): Promise<DecisionSummary[]> {
+    return this.db.withTenant(tenantId, async (tx) => {
+      const rows = await tx.query(
+        `WITH mine AS (
+           SELECT DISTINCT ON (a.instance_id) a.instance_id, a.action, a.reason, a.occurred_at
+             FROM workflow_action a
+            WHERE (a.actor_user_id = $1 OR a.on_behalf_of_user_id = $1) AND a.action IN ('approve','reject','change_decision')
+            ORDER BY a.instance_id, a.occurred_at DESC, a.id DESC),
+         last AS (
+           SELECT DISTINCT ON (a.instance_id) a.instance_id, a.actor_user_id, a.on_behalf_of_user_id
+             FROM workflow_action a JOIN mine m ON m.instance_id = a.instance_id
+            WHERE a.action IN ('approve','reject','change_decision','auto_approve')
+            ORDER BY a.instance_id, a.occurred_at DESC, a.id DESC)
+         SELECT i.id, i.definition_key, i.entity_type, i.entity_id, i.requester_user_id, i.status, i.outcome_reason, m.action, m.reason, m.occurred_at,
+                (l.actor_user_id = $1 OR l.on_behalf_of_user_id = $1) AS last_mine,
+                EXISTS (SELECT 1 FROM workflow_action x WHERE x.instance_id = i.id AND x.action = 'change_decision') AS changed
+           FROM mine m JOIN workflow_instance i ON i.id = m.instance_id LEFT JOIN last l ON l.instance_id = i.id
+          ORDER BY m.occurred_at DESC LIMIT $2`,
+        [userId, Math.min(Math.max(limit, 1), 500)],
+      );
+      return rows.map((r) => ({
+        instanceId: r["id"], definitionKey: r["definition_key"], entityType: r["entity_type"], entityId: r["entity_id"], requesterUserId: r["requester_user_id"],
+        status: r["status"], myAction: r["action"], myComment: r["reason"] ?? null, decidedAt: iso(r["occurred_at"])!, lastDecisionMine: r["last_mine"] === true,
+        changed: r["changed"] === true, outcomeReason: r["outcome_reason"] ?? null,
+      }));
     });
   }
 
@@ -674,15 +764,71 @@ export class WorkflowService {
     const [o] = await tx.query(
       `SELECT o.approver_user_id FROM approver_override o JOIN employee e ON e.id = o.employee_id
         WHERE e.user_id = $1 AND e.deleted_at IS NULL AND o.deleted_at IS NULL AND (o.workflow_key = $2 OR o.workflow_key IS NULL)
-        ORDER BY (o.workflow_key IS NULL), o.created_at DESC LIMIT 1`,
+        ORDER BY (o.workflow_key IS NULL), o.position, o.created_at DESC LIMIT 1`,
       [requesterUserId, workflowKey ?? null],
     );
     return (o?.["approver_user_id"] as string | undefined) ?? null;
   }
 
-  async listOverrides(tenantId: string): Promise<{ items: Array<{ id: string; employeeId: string; approverUserId: string; workflowKey: string | null; note: string | null }> }> {
-    const rows = await this.db.withTenant(tenantId, (tx) => tx.query(`SELECT * FROM approver_override WHERE deleted_at IS NULL ORDER BY created_at`));
-    return { items: rows.map((r) => ({ id: r["id"], employeeId: r["employee_id"], approverUserId: r["approver_user_id"], workflowKey: r["workflow_key"] ?? null, note: r["note"] ?? null })) };
+  /**
+   * The requester's approvers in order (D242), for this kind of request if it has its own chain, otherwise the chain for every kind.
+   * Empty when none is set (the reporting line decides).
+   */
+  private async chainFor(tx: Tx, requesterUserId: string, workflowKey?: string): Promise<string[]> {
+    const rows = await tx.query(
+      `SELECT o.approver_user_id, o.workflow_key FROM approver_override o JOIN employee e ON e.id = o.employee_id
+        WHERE e.user_id = $1 AND e.deleted_at IS NULL AND o.deleted_at IS NULL AND (o.workflow_key = $2 OR o.workflow_key IS NULL)
+        ORDER BY (o.workflow_key IS NULL), o.position`,
+      [requesterUserId, workflowKey ?? null],
+    );
+    if (rows.length === 0) return [];
+    const own = rows[0]!["workflow_key"] ?? null;
+    return rows.filter((r) => (r["workflow_key"] ?? null) === own).map((r) => r["approver_user_id"] as string);
+  }
+
+  /**
+   * Sets an employee's approvers in order (D242): `approverUserIds` [first, second, ...], 1 to 10 different active users, never the
+   * employee; for every kind of request (workflowKey empty) or one kind. Replaces the chain that was there; the old rows keep their history.
+   * An empty list removes the chain.
+   */
+  async setChain(tenantId: string, actorUserId: string, input: unknown): Promise<{ ids: string[] }> {
+    return this.db.withTenant(tenantId, (tx) => this.setChainIn(tx, tenantId, actorUserId, input));
+  }
+
+  /** setChain() inside the caller's transaction (the employee import, D253); the caller has checked workflow.manage. */
+  async setChainIn(tx: Tx, tenantId: string, actorUserId: string, input: unknown): Promise<{ ids: string[] }> {
+    const v = (input ?? {}) as Record<string, unknown>;
+    const extra = Object.keys(v).filter((k) => !["employeeId", "approverUserIds", "workflowKey", "note"].includes(k));
+    if (extra.length > 0) throw new DomainError(400, "validation_error", `Invalid request: unknown field ${extra.join(", ")}.`);
+    const employeeId = v["employeeId"];
+    const list = v["approverUserIds"];
+    const workflowKey = v["workflowKey"] === undefined || v["workflowKey"] === null || v["workflowKey"] === "" ? null : v["workflowKey"];
+    const note = typeof v["note"] === "string" && v["note"].trim() ? v["note"].trim().slice(0, 200) : null;
+    if (!isUuid(employeeId)) throw new DomainError(400, "validation_error", "Invalid request: employeeId must be an id.");
+    if (!Array.isArray(list) || list.length > 10 || list.some((x) => !isUuid(x))) throw new DomainError(400, "validation_error", "Invalid request: approverUserIds must be a list of up to 10 user ids, in order.");
+    if (new Set(list).size !== list.length) throw new DomainError(400, "invalid_approver", "The same person is in the list twice.");
+    if (workflowKey !== null && (typeof workflowKey !== "string" || !/^[a-z][a-z0-9_]{1,63}$/.test(workflowKey))) throw new DomainError(400, "validation_error", "Invalid request: workflowKey is not a request kind.");
+    const ids = list as string[];
+    const [e] = await tx.query(`SELECT id, user_id FROM employee WHERE id = $1 AND deleted_at IS NULL`, [employeeId]);
+    if (!e) throw notFound("Employee");
+    if (ids.includes(e["user_id"])) throw new DomainError(400, "invalid_approver", "A person cannot approve their own requests.");
+    const active = await this.activeUsers(tx, ids);
+    if (ids.some((u) => !active.has(u))) throw new DomainError(400, "invalid_approver", "Every approver must be an active user of this company.");
+    const now = this.clock.now();
+    await tx.query(`UPDATE approver_override SET deleted_at = $3, updated_by = $4 WHERE employee_id = $1 AND COALESCE(workflow_key, '*') = COALESCE($2::text, '*') AND deleted_at IS NULL`, [employeeId, workflowKey, now, actorUserId]);
+    const made: string[] = [];
+    for (const [i, u] of ids.entries()) {
+      const id = newId();
+      await tx.query(`INSERT INTO approver_override (id, tenant_id, employee_id, approver_user_id, workflow_key, note, position, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [id, tenantId, employeeId, u, workflowKey, note, i + 1, actorUserId]);
+      made.push(id);
+    }
+    await recordAudit(tx, { tenantId, action: ids.length > 0 ? "workflow_approver.chain_set" : "workflow_approver.chain_remove", entity: "employee", entityId: employeeId as string, actorUserId, after: { approverUserIds: ids, workflowKey }, occurredAt: now });
+    return { ids: made };
+  }
+
+  async listOverrides(tenantId: string): Promise<{ items: Array<{ id: string; employeeId: string; approverUserId: string; workflowKey: string | null; note: string | null; position: number }> }> {
+    const rows = await this.db.withTenant(tenantId, (tx) => tx.query(`SELECT * FROM approver_override WHERE deleted_at IS NULL ORDER BY employee_id, workflow_key NULLS FIRST, position, created_at`));
+    return { items: rows.map((r) => ({ id: r["id"], employeeId: r["employee_id"], approverUserId: r["approver_user_id"], workflowKey: r["workflow_key"] ?? null, note: r["note"] ?? null, position: Number(r["position"] ?? 1) })) };
   }
 
   /** Sets (or replaces) an employee's named approver, for all kinds of request or one. */
@@ -750,7 +896,13 @@ export class WorkflowService {
       const out = [];
       for (const p of people) {
         const steps = [];
+        const chain = await this.chainFor(tx, p["user_id"], workflowKey);
         for (const s of def.steps) {
+          if (s.approver.type === "direct_manager" && chain.length > 1 && !s.parallel_group) {
+            const inOrder = chain.filter((u) => u !== p["user_id"]);
+            steps.push({ stepId: s.id, approvers: await Promise.all(inOrder.map(async (u) => ({ userId: u, name: await nameOf(u) }))), via: inOrder.length === 0 ? "nobody" : "chain" });
+            continue;
+          }
           const named = s.approver.type === "direct_manager" ? await this.overrideFor(tx, p["user_id"], workflowKey) : null;
           const { candidates } = await this.resolve(c, s.approver, p["user_id"], workflowKey);
           const eligible = candidates.filter((u) => u !== p["user_id"]);
@@ -784,7 +936,9 @@ export class WorkflowService {
   }
 
   /** Who the rule points at, before the requester is removed. `anchor` is the person whose manager is "next" on escalation. */
-  private async resolve(c: Ctx, rule: ApproverRule, requester: string, workflowKey?: string): Promise<{ candidates: string[]; anchor: string | null }> {
+  private async resolve(c: Ctx, rule: StepRule, requester: string, workflowKey?: string): Promise<{ candidates: string[]; anchor: string | null }> {
+    // one person in the requester's chain (D242); if they cannot act, the request goes up their reporting line
+    if (rule.type === "chain") return { candidates: [...(await this.activeUsers(c.tx, [rule.user_id]))], anchor: rule.user_id };
     // a named approver for this employee (D199) takes the place of their direct manager; escalation then climbs from them
     if (rule.type === "direct_manager") {
       const named = await this.overrideFor(c.tx, requester, workflowKey);
@@ -897,10 +1051,10 @@ export class WorkflowService {
   }
 
   private async activateStep(c: Ctx, inst: Inst, step: Row): Promise<"active" | "skipped" | "none"> {
-    const rule = step["approver"] as ApproverRule;
+    const rule = step["approver"] as StepRule;
     const { candidates, anchor } = await this.resolve(c, rule, inst.requesterUserId, inst.definitionKey);
     const eligible = candidates.filter((u) => u !== inst.requesterUserId);
-    const isManager = rule.type === "direct_manager" || rule.type === "n_level_manager" || rule.type === "department_head";
+    const isManager = rule.type === "direct_manager" || rule.type === "n_level_manager" || rule.type === "department_head" || rule.type === "chain";
 
     if (eligible.length > 0) {
       await this.makeActive(c, inst, step, eligible, "primary", "primary", anchor, null);

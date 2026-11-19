@@ -272,11 +272,47 @@ describe("Organization", () => {
     await api("POST", "/v1/employees", personBody("Ela", "Tan", { managerEmployeeId: mgr }));
     const p = await open(hr, "#/org");
     await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Organization", "the page");
-    await p.waitFor(() => p.text().includes("Reporting lines") || p.host.querySelector(".tree a"), "the org chart");
-    expect(p.host.querySelector(".tree")!.textContent).toContain("Dino Lim");
-    // Ela reports to Dino: she is inside his branch of the tree
-    const dino = [...p.host.querySelectorAll(".tree li")].find((li) => li.firstElementChild?.textContent === "Dino Lim")!;
-    expect(dino.textContent).toContain("Ela Tan");
+    await p.waitFor(() => p.host.querySelector(".oc a.oc-name"), "the org chart");
+    expect(p.host.querySelector(".oc")!.textContent).toContain("Dino Lim");
+    // Ela reports to Dino: she is inside his branch of the drawn tree (D202), and folding his branch hides her
+    const dino = () => [...p.host.querySelectorAll(".oc li")].find((li) => li.querySelector(":scope > .oc-node .oc-name")?.textContent === "Dino Lim")!;
+    expect(dino().textContent).toContain("Ela Tan");
+    const fold = () => dino().querySelector<HTMLButtonElement>(":scope > .oc-node .oc-fold")!;
+    await p.click(fold());
+    expect(dino().textContent).not.toContain("Ela Tan");
+    await p.click(fold());
+    expect(dino().textContent).toContain("Ela Tan");
+    // the same reporting lines as an indented list
+    await p.click(p.button("List"));
+    const dinoRow = () => [...p.host.querySelectorAll(".tree li")].find((li) => li.firstElementChild?.textContent === "Dino Lim")!;
+    expect(dinoRow().textContent).toContain("Ela Tan");
+    await p.click(p.button("Chart"));
+    // moving someone from the chart (D203): "Move" (the keyboard way to drag) records an employment change; Dino cannot be put under Ela
+    await p.click(p.button("Move Dino Lim to another manager or position"));
+    expect([...(p.field("Reports to") as HTMLSelectElement).options].map((o) => o.text).join("|")).not.toContain("Ela Tan");
+    await p.click(p.button("Cancel"));
+    await p.click(p.button("Move Ela Tan to another manager or position"));
+    expect(await p.axe()).toEqual([]);
+    await p.choose(p.field("Reports to"), "none");
+    await p.choose(p.field("What happened"), "transfer");
+    await p.type(p.field("Reason"), "Now reports to the company directly");
+    await p.click(p.button("Record the move"));
+    await p.waitFor(() => !p.text().includes("Record the move") && !dino().textContent!.includes("Ela Tan"), "Ela moved out of Dino's branch");
+    expect((await api("GET", "/v1/org/chart")).body.people.find((x: { name: string }) => x.name === "Ela Tan").managerEmployeeId).toBeNull();
+    // flexible (D204): zoom, left to right, and "Save at once" with Undo, here through the connector dot by keyboard (the line's keyboard way)
+    await p.click(p.button("Zoom in"));
+    expect(p.host.querySelector(".oc-canvas")!.classList.contains("oc-z-110")).toBe(true);
+    await p.click(p.button("Left to right"));
+    expect(p.host.querySelector(".oc")!.classList.contains("oc-lr")).toBe(true);
+    await p.click(p.button("Top down"));
+    await p.click(p.button("Save at once"));
+    await p.click(p.button("Connect someone to report to Dino Lim"));
+    await p.choose(p.field("Who should report to Dino Lim?"), (await api("GET", "/v1/org/chart")).body.people.find((x: { name: string }) => x.name === "Ela Tan").employeeId);
+    await p.click(p.button("Connect"));
+    await p.waitFor(() => dino().textContent!.includes("Ela Tan") && p.text().includes("Moved Ela Tan to Dino Lim"), "Ela back under Dino at once");
+    await p.click(p.button("Undo"));
+    await p.waitFor(() => !dino().textContent!.includes("Ela Tan"), "the move undone");
+    await p.click(p.button("Ask first"));
     await expectAccessible(p, "Organization");
 
     await p.click(p.button("Add department…"));
@@ -297,10 +333,36 @@ describe("Organization", () => {
     // the same entries are in the database, in this company
     expect((await ctx.admin.query(`SELECT count(*)::int AS n FROM department WHERE tenant_id = $1 AND code = 'FIN'`, [T.tenantId])).rows[0].n).toBe(1);
   });
+
+  it("HR uploads the organization (D208): checks it, sees the bad row, applies the good ones, and the chart shows the new team", async () => {
+    const boss = (await api("POST", "/v1/employees", personBody("Upa", "Lead"))).body as { id: string; employeeNo: string };
+    const member = (await api("POST", "/v1/employees", personBody("Upa", "Member"))).body as { id: string; employeeNo: string };
+    const p = await open(hr, "#/org");
+    await p.waitFor(() => p.text().includes("Upload the organization"), "the upload card");
+    const csv = [
+      "kind,code,name,parent_code,department_code,reports_to,position_code",
+      `employee,${member.employeeNo},,,UPL-TEAM,${boss.employeeNo},UPL-LEAD`,
+      "position,UPL-LEAD,Upload Lead,,UPL-TEAM,,",
+      "department,UPL-TEAM,Upload Team,,,,",
+      "department,UPL-BAD,Bad parent,NO-SUCH,,,",
+    ].join("\n");
+    await p.type(p.field("Or paste the organization CSV text"), csv);
+    expect(p.button("Apply").hasAttribute("disabled")).toBe(true); // not before a check
+    await p.click(p.button("Check the file (dry run)"));
+    await p.waitFor(() => p.text().includes("Check finished"), "the check");
+    expect(p.text()).toContain('parent_code: no department has the code "NO-SUCH"');
+    expect((await ctx.admin.query(`SELECT count(*)::int AS n FROM department WHERE tenant_id = $1 AND code = 'UPL-TEAM'`, [T.tenantId])).rows[0].n).toBe(0);
+    expect(await p.axe()).toEqual([]);
+    await p.click(p.button("Apply the good rows"));
+    await p.waitFor(() => p.text().includes("Organization updated."), "the upload applied");
+    // the chart is drawn again: the member is now under the lead
+    await p.waitFor(() => [...p.host.querySelectorAll(".oc li")].some((li) => li.querySelector(":scope > .oc-node .oc-name")?.textContent === "Upa Lead" && li.textContent!.includes("Upa Member")), "the new team on the chart");
+  });
 });
 
 describe("CSV import", () => {
-  it("checks first, names the bad row, offers an error report, and imports only after a clean check", async () => {
+  // the guided check (D237): nothing is added until the review; the bad row is named and skipped, the list to fix can be downloaded
+  it("checks first, names the bad row, offers the list to fix, and adds only the ready people", async () => {
     const p = await open(hr, "#/people/import");
     await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Import employees from CSV", "the page");
     await expectAccessible(p, "Import employees from CSV");
@@ -308,25 +370,20 @@ describe("CSV import", () => {
     const good = "Gina,Uy,1993-03-03,F,gina.uy@e2e.test,2025-01-06,regular,OPS";
     const bad = "Hugo,Vega,1993-03-03,X,hugo.vega@e2e.test,2025-01-06,regular,OPS";
     await p.type(p.field("Or paste the CSV text"), `${head}\n${good}\n${bad}\n`);
-    expect((p.button("Import") as HTMLButtonElement).disabled, "not before a check").toBe(true);
-    await p.click(p.button("Check the file (dry run)"));
-    await p.waitFor(() => p.text().includes("1 with problems"), "the check result");
-    expect(p.text()).toContain("Rows with problems");
-    expect((p.button("Import") as HTMLButtonElement).disabled, "a check with problems does not unlock Import").toBe(true);
+    await p.click(p.button("Check my file"));
+    await p.waitFor(() => p.text().includes("need fixing") && p.text().includes("What needs fixing"), "the review");
+    expect(p.text()).toContain("Hugo Vega");
+    expect((await ctx.admin.query(`SELECT count(*)::int AS n FROM employee WHERE tenant_id = $1 AND email_work = 'gina.uy@e2e.test'`, [T.tenantId])).rows[0].n, "nothing added by the check").toBe(0);
     await expectAccessible(p, "Import employees from CSV");
 
     let saved = "";
     URL.createObjectURL = ((b: Blob) => { void b.text().then((t) => (saved = t)); return "blob:test"; }) as typeof URL.createObjectURL;
-    await p.click(p.button("Download the error report"));
-    await p.waitFor(() => saved.includes("line,employee_no,problem"), "the error report");
+    await p.click(p.button("Download the list to fix"));
+    await p.waitFor(() => saved.includes("line,employee_no,name,about,what_to_fix"), "the list to fix");
     expect(saved).toMatch(/\n3,/); // line 3 of the file is the bad row
 
-    await p.type(p.field("Or paste the CSV text"), `${head}\n${good}\n`);
-    await p.click(p.button("Check the file (dry run)"));
-    await p.waitFor(() => p.text().includes("0 with problems"), "a clean check");
-    expect((p.button("Import") as HTMLButtonElement).disabled).toBe(false);
-    await p.click(p.button("Import"));
-    await p.waitFor(() => p.text().includes("1 imported"), "the import result");
+    await p.click(p.button("Add the 1 ready person"));
+    await p.waitFor(() => p.text().includes("person added"), "the result");
     expect((await ctx.admin.query(`SELECT count(*)::int AS n FROM employee WHERE tenant_id = $1 AND email_work = 'gina.uy@e2e.test'`, [T.tenantId])).rows[0].n).toBe(1);
     expect((await ctx.admin.query(`SELECT count(*)::int AS n FROM employee WHERE tenant_id = $1 AND email_work = 'hugo.vega@e2e.test'`, [T.tenantId])).rows[0].n).toBe(0);
   });

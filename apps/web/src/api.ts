@@ -166,16 +166,33 @@ export async function openPosted(path: string, body: unknown, filename: string):
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export async function login(input: { tenantSlug: string; email: string; password: string; totpCode?: string }): Promise<{ needsEnrollment: boolean }> {
+export async function login(input: { tenantSlug: string; email: string; password: string; totpCode?: string }): Promise<{ needsEnrollment: boolean; needsPasswordChange?: boolean }> {
   const res = await raw("POST", "/v1/auth/login", { ...input, ...(input.totpCode ? { totpCode: input.totpCode } : {}) });
   if (!res.ok) return fail(res);
   const t = (await res.json()) as Tokens;
+  if (t.scope === "password_change") {
+    // signed in with the company's starting password (D239): a short-lived token that may only choose the person's own password
+    access = t.accessToken;
+    return { needsEnrollment: false, needsPasswordChange: true };
+  }
   if (t.scope === "mfa_enrollment") {
     // a short-lived token that may only enrol two-step verification; held in memory, and the person is not "signed in" until they finish
     access = t.accessToken;
     return { needsEnrollment: true };
   }
   access = t.accessToken;
+  if (t.refreshToken) store.set(t.refreshToken);
+  announce(true);
+  return { needsEnrollment: false };
+}
+
+/** The first sign-in with a starting password (D239): the person's own password replaces it, and the session starts (or two-step enrolment does). */
+export async function changeStartingPassword(password: string): Promise<{ needsEnrollment: boolean }> {
+  const res = await raw("POST", "/v1/auth/starting-password", { password }, access);
+  if (!res.ok) return fail(res);
+  const t = (await res.json()) as Tokens;
+  access = t.accessToken;
+  if (t.scope === "mfa_enrollment") return { needsEnrollment: true };
   if (t.refreshToken) store.set(t.refreshToken);
   announce(true);
   return { needsEnrollment: false };
@@ -226,7 +243,7 @@ export interface Me {
   displayName: string | null;
   roles: string[];
   permissions: string[];
-  employee: { id: string; employeeNo: string; name: string; department: string | null; position: string | null } | null;
+  employee: { id: string; employeeNo: string; name: string; department: string | null; position: string | null; clocksInOut?: boolean; celebrateBirthday?: boolean } | null;
   isManager: boolean;
 }
 export interface BalanceLine {
@@ -264,6 +281,12 @@ export interface Announcement {
   title: string;
   body: string;
   publishAt: string;
+  /** Who posted it (D197): name and current position. */
+  postedBy?: { name: string; position: string | null } | null;
+  /** "birthday": posted by the system for someone who opted in (D209); otherwise written by a person. */
+  kind?: "manual" | "birthday";
+  /** True on the viewer's own birthday greeting (D217): their screen gets fireworks. */
+  forMe?: boolean;
 }
 export interface Notice {
   id: string;

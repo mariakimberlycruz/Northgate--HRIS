@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { request, qs, type Me } from "../api";
-import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction } from "../kit";
+import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { EmployeePicker, usePeople } from "./shared";
 
@@ -94,7 +94,10 @@ export function LeaveSetupPage({ me }: { me: Me }) {
   return (
     <>
       <PageHeading>Leave setup</PageHeading>
-      <Card title="Leave types">
+      <Card
+        title="Leave types"
+        info={<p>Working days follow each person's own schedule: their roster, else the rest days of their shift, else the company's rest days below. A night shift that ends the next morning counts as one day, on the date it starts.</p>}
+      >
         {types.loading ? <Loading what="leave types" /> : <ErrorNote error={types.error} />}
         {types.data ? (
           <DataTable caption="Leave types in use">
@@ -117,7 +120,7 @@ export function LeaveSetupPage({ me }: { me: Me }) {
                   <tr key={t.id}>
                     <td>{t.code}</td>
                     <th scope="row">{t.name}</th>
-                    <td>{t.dayCount === "working" ? "Working days" : "Calendar days"}</td>
+                    <td>{t.dayCount === "working" ? "Working days (by schedule)" : "Calendar days"}</td>
                     <td>{t.allowHalfDay ? "Allowed" : "No"}</td>
                     <td>{t.requiresDocument ? "Yes" : "No"}</td>
                   </tr>
@@ -133,8 +136,7 @@ export function LeaveSetupPage({ me }: { me: Me }) {
         ) : null}
       </Card>
 
-      <Card title="Leave policies">
-        <p className="muted">A policy says how many days a person earns and when. Where several apply to one person, the highest priority wins.</p>
+      <Card title="Leave policies" info={<p>A policy says how many days a person earns and when. Where several apply to one person, the highest priority wins.</p>}>
         {policies.loading ? <Loading what="policies" /> : <ErrorNote error={policies.error} />}
         {policies.data ? (
           <DataTable caption="Leave policies in use">
@@ -220,8 +222,8 @@ export function LeaveSetupPage({ me }: { me: Me }) {
       </Card>
 
       {canManage ? (
-        <Card title="Rest days">
-          <p className="muted">The weekly rest days for the whole company. {restNow.data ? (restNow.data.isDefault ? "None has been saved yet, so the default of Saturday and Sunday applies." : "These are the saved rest days.") : ""}</p>
+        <Card title="Rest days" info={<p>The weekly rest days for anyone without a shift that sets its own, for example office staff. Night or weekend shifts set their rest days on the shift.</p>}>
+          {restNow.data ? <p className="muted">{restNow.data.isDefault ? "None has been saved yet, so the default of Saturday and Sunday applies." : "These are the saved rest days."}</p> : null}
           <Form label="Rest days" onSubmit={async () => { const r = await restAct.run(() => request("PUT", "/v1/leave/rest-days", { restDays: rest }), "Rest days saved."); if (r !== undefined) restNow.reload(); }}>
             <fieldset>
               <legend>Rest days of the week</legend>
@@ -283,7 +285,7 @@ function TypeDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
       <Form label="Add leave type" onSubmit={save}>
         <TextField label="Code" value={f.code} onChange={(v) => setF({ ...f, code: v })} required hint="Capital letters and digits, like VL" autoComplete="off" />
         <TextField label="Name" value={f.name} onChange={(v) => setF({ ...f, name: v })} required autoComplete="off" />
-        <SelectField label="Count days as" value={f.dayCount} onChange={(v) => setF({ ...f, dayCount: v })} options={[{ value: "working", label: "Working days" }, { value: "calendar", label: "Calendar days" }]} />
+        <SelectField label="Count days as" value={f.dayCount} onChange={(v) => setF({ ...f, dayCount: v })} options={[{ value: "working", label: "Working days" }, { value: "calendar", label: "Calendar days" }]} hint="Working days skip each person's own rest days and holidays, so night and weekend shifts count correctly. Calendar days count every day." />
         <label className="check">
           <input type="checkbox" checked={f.half} onChange={(e) => setF({ ...f, half: e.target.checked })} />
           Allow half days
@@ -433,8 +435,7 @@ export function BalancesPage({ me }: { me: Me }) {
               </DataTable>
             ) : null}
           </Card>
-          <Card title="Ledger">
-            <p className="muted">Every change to a balance, newest first. Entries are never edited; a correction is a new adjustment with a reason.</p>
+          <Card title="Ledger" info={<p>Every change to a balance, newest first. Entries are never edited; a correction is a new adjustment with a reason.</p>}>
             {ledger.loading ? <Loading what="the ledger" /> : <ErrorNote error={ledger.error} />}
             {ledger.data ? (
               <DataTable caption="Leave ledger entries">
@@ -509,8 +510,7 @@ export function CalendarPage() {
   const cal = useLoad(() => (range ? request<{ entries: CalendarEntry[] }>("GET", `/v1/leave/calendar${qs(range)}`) : Promise.resolve(null)), [month]);
   return (
     <>
-      <PageHeading>Leave calendar</PageHeading>
-      <p className="muted">Approved and waiting leave for the people you may see: your team, your department or the whole company, depending on your role.</p>
+      <PageHeading info={<p>Approved and waiting leave for the people you may see: your team, your department or the whole company, depending on your role.</p>}>Leave calendar</PageHeading>
       <TextField label="Month" type="month" value={month} onChange={setMonth} />
       {cal.loading ? <Loading what="the calendar" /> : <ErrorNote error={cal.error} />}
       {cal.data ? (
@@ -536,7 +536,7 @@ export function CalendarPage() {
                   <td>{e.leaveType}</td>
                   <td>{fmtRange(e.startDate, e.endDate)}</td>
                   <td>{e.days}</td>
-                  <td>{statusLabel(e.status)}</td>
+                  <td><StatusPill status={e.status} /></td>
                 </tr>
               ))
             )}

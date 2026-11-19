@@ -9,8 +9,8 @@ import { PayrollOutputsService, PayrollService } from "@northgate/platform-payro
 import { PortalService } from "@northgate/platform-portal";
 import { ReportingService } from "@northgate/platform-reporting";
 import { CountryPackService, RuleService } from "@northgate/platform-rules";
-import { EmployeeImportService, EmployeeService, ErasureLedger, OrgService, PgOrgResolver, PrivacyServices, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
-import { AccessService, AuthService, InvitationMailer, ProvisioningService, RoleService, SessionService, TokenService, UserService } from "@northgate/platform-identity";
+import { EmployeeImportService, EmployeeService, ErasureLedger, OrgImportService, OrgService, PgOrgResolver, PrivacyServices, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
+import { AccessService, AuthService, EmployeeAccountService, InvitationMailer, ProvisioningService, RoleService, SessionService, TokenService, UserService } from "@northgate/platform-identity";
 import { OutboxService } from "@northgate/platform-jobs";
 import { MailSettingsService, NotificationService } from "@northgate/platform-notifications";
 import { WorkflowService, type OrgResolver } from "@northgate/platform-workflow";
@@ -79,6 +79,8 @@ export interface Services {
   privacySweeper: PrivacySweeper;
   privacyLedger: ErasureLedger;
   imports: EmployeeImportService;
+  /** The organization upload and download (D208). */
+  orgImport: OrgImportService;
   documents: DocumentService;
   documentSettings: DocumentSettingsService;
   coe: CoeService;
@@ -97,6 +99,7 @@ export interface Services {
   auth: AuthService;
   access: AccessService;
   users: UserService;
+  accounts: EmployeeAccountService;
   roles: RoleService;
   sessions: SessionService;
   provisioning: ProvisioningService;
@@ -124,7 +127,8 @@ export function buildServices(o: ServicesOptions): Services {
   const rules = new RuleService(db, clock);
   const workflow = new WorkflowService(db, clock, outbox, o.orgResolver ?? new PgOrgResolver(clock));
   const attendance = new AttendanceService({ db, clock, workflow });
-  const employees = new EmployeeService({ db, clock, cipher, outbox, seats, sensitive });
+  const accounts = new EmployeeAccountService(db, clock);
+  const employees = new EmployeeService({ db, clock, cipher, outbox, seats, sensitive, accounts });
   const access = new AccessService(db, clock);
   const privacy = new PrivacyServices({ db, clock, employees, storage: o.storage ?? null });
   return {
@@ -145,7 +149,8 @@ export function buildServices(o: ServicesOptions): Services {
     invitations: new InvitationMailer(o.invitationMail ?? null, o.webBaseUrl ?? "http://localhost:5173", (t) => mailSettings.mailFor(t)),
     privacyLedger: privacy.ledger,
     privacySweeper: new PrivacySweeper({ db, clock, storage: o.storage ?? null }),
-    imports: new EmployeeImportService(db, clock, employees),
+    imports: new EmployeeImportService(db, clock, employees, attendance, new OrgService(db, clock), workflow),
+    orgImport: new OrgImportService(db, clock, new OrgService(db, clock), employees),
     documents: new DocumentService({ db, clock, cipher, outbox, storage: o.storage ?? null, scanner: o.scanner ?? null, secret: o.jwtSecret }),
     documentSettings: new DocumentSettingsService({ db, clock }),
     coe: new CoeService({ db, clock, cipher, sensitive }),
@@ -155,7 +160,7 @@ export function buildServices(o: ServicesOptions): Services {
     payroll: new PayrollService({ db, clock, sensitive, rules, attendance }),
     payrollOutputs: new PayrollOutputsService({ db, clock, sensitive, cipher, storage: o.storage ?? null }),
     reporting: new ReportingService({ db, clock, sensitive, cipher, storage: o.storage ?? null, loadPrincipal: (t, u) => access.loadPrincipal(t, u) }),
-    portal: new PortalService({ db, clock }),
+    portal: new PortalService({ db, clock, outbox }),
     integration: new IntegrationService({ db, clock, cipher, ...(o.webhookTransport ? { transport: o.webhookTransport } : {}), allowLocalTargets: o.allowLocalWebhookTargets ?? false, ...(o.webhookLagMs !== undefined ? { lagMs: o.webhookLagMs } : {}) }),
     countryPacks: new CountryPackService(db, clock),
     tenants,
@@ -164,6 +169,7 @@ export function buildServices(o: ServicesOptions): Services {
     auth: new AuthService(db, tenants, tokens, cipher, clock),
     access,
     users,
+    accounts,
     roles: new RoleService(db),
     sessions: new SessionService(db, clock),
     provisioning: new ProvisioningService(db, tenants, users, kms, clock),

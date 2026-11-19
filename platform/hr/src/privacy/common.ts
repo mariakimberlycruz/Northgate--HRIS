@@ -99,6 +99,17 @@ export async function anonymiseEmployee(tx: Tx, employeeId: string, now: Date, r
   // certificates keep only that one existed; recurring pay items lose their free-text note (amounts are payroll records, kept like payroll lines)
   await tx.query(`UPDATE coe_request SET purpose = '[erased]', snapshot = NULL, salary_enc = NULL, decision_note = NULL, status = CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END WHERE employee_id = $1`, [employeeId]);
   await tx.query(`UPDATE employee_pay_item SET note = NULL WHERE employee_id = $1 AND note IS NOT NULL`, [employeeId]);
+  // birthday greetings name the person (D209): the announcements are blanked and removed, and so are the notices about them
+  const greetings = await tx.query(
+    `UPDATE announcement SET title = '[erased]', body = '[erased]', deleted_at = COALESCE(deleted_at, $2) WHERE subject_employee_id = $1 RETURNING id`,
+    [employeeId, now],
+  );
+  if (greetings.length > 0) {
+    const ids = greetings.map((g) => String(g["id"]));
+    await tx.query(`DELETE FROM notification_delivery WHERE notification_id IN (SELECT id FROM notification WHERE template_key = 'announcement.published' AND data->>'announcementId' = ANY($1::text[]))`, [ids]);
+    await tx.query(`DELETE FROM notification WHERE template_key = 'announcement.published' AND data->>'announcementId' = ANY($1::text[])`, [ids]);
+  }
+  await tx.query(`UPDATE employee SET celebrate_birthday = false, celebrate_birthday_at = NULL WHERE id = $1`, [employeeId]);
   const docs = await tx.query(`UPDATE document SET deleted_at = COALESCE(deleted_at, $2), status = 'archived' WHERE employee_id = $1 RETURNING id`, [employeeId, now]);
   // the encrypted files follow: queued here with the erasure, removed from storage once it has committed (files.ts)
   const files = await queueFileRemovals(tx, runId, employeeId, (e["user_id"] as string | null) ?? null, now);

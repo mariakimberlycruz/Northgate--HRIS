@@ -8,6 +8,7 @@ import { revokeSessionsInTx } from "./sessions.js";
 import { sha256Hex, type AccessClaims, type SessionScope, type TokenService } from "./tokens.js";
 import { generateTotpSecret, totpUri, verifyTotp } from "./totp.js";
 import { roleKeysForUsers } from "./users.js";
+import { ensureManagerRoleIn, manilaDate } from "./accounts.js";
 
 const MAX_FAILED = 5;
 const LOCK_MS = 15 * 60_000;
@@ -37,7 +38,8 @@ type LoginOutcome =
   | { kind: "ok"; issue: IssueData }
   | { kind: "invalid" }
   | { kind: "locked" }
-  | { kind: "mfa_required" };
+  | { kind: "mfa_required" }
+  | { kind: "starting_expired" };
 
 const totpAad = (userId: string) => `app_user.totp_secret:${userId}`;
 const pendingTotpAad = (userId: string) => `app_user.totp_pending_secret:${userId}`;
@@ -72,7 +74,8 @@ export class AuthService {
     const outcome = await this.db.withTenant(tenant.id, async (tx): Promise<LoginOutcome & { dummy?: boolean }> => {
       const now = this.clock.now();
       const rows = await tx.query(
-        `SELECT id, password_hash, status, failed_login_count, locked_until, totp_secret_enc, totp_last_step, mfa_enrolled_at
+        `SELECT id, password_hash, status, failed_login_count, locked_until, totp_secret_enc, totp_last_step, mfa_enrolled_at,
+                must_change_password, starting_password_expires_at
            FROM app_user WHERE lower(email) = lower($1) AND deleted_at IS NULL FOR UPDATE`,
         [input.email.trim()],
       );
@@ -99,9 +102,20 @@ export class AuthService {
         }
       }
 
+      // a starting password (D239) works until it expires, and only to choose the person's own password
+      if (u["must_change_password"] && u["starting_password_expires_at"] && new Date(u["starting_password_expires_at"]) <= now) {
+        await recordSecurityEvent(tx, {
+          tenantId: tenant.id, eventType: "auth.login_failed", occurredAt: now, actorUserId: u["id"], entity: "app_user", entityId: u["id"],
+          ip: input.ip ?? null, details: { reason: "starting_password_expired" },
+        });
+        return { kind: "starting_expired" };
+      }
+      // someone who has people reporting to them gets the Manager role before their session starts (D240)
+      const [own] = await tx.query(`SELECT id FROM employee WHERE user_id = $1 AND deleted_at IS NULL`, [u["id"]]);
+      if (own) await ensureManagerRoleIn(tx, tenant.id, own["id"], null, manilaDate(now), now);
       const roles = (await roleKeysForUsers(tx, [u["id"]])).get(u["id"]) ?? [];
       const privileged = roles.some((r) => MFA_REQUIRED_ROLES.has(r));
-      const scope: SessionScope = privileged && !u["mfa_enrolled_at"] ? "mfa_enrollment" : "full";
+      const scope: SessionScope = u["must_change_password"] ? "password_change" : privileged && !u["mfa_enrolled_at"] ? "mfa_enrollment" : "full";
 
       await tx.query(
         `UPDATE app_user SET failed_login_count = 0, locked_until = NULL, totp_last_step = COALESCE($2, totp_last_step) WHERE id = $1`,
@@ -125,7 +139,43 @@ export class AuthService {
     }
     if (outcome.kind === "locked") throw new DomainError(423, "account_locked", "The account is temporarily locked. Try again later.");
     if (outcome.kind === "mfa_required") throw new DomainError(401, "mfa_required", "A verification code is required.");
+    if (outcome.kind === "starting_expired") throw new DomainError(401, "starting_password_expired", "Your starting password has expired. Ask HR to give you a new one.");
     return this.issue(outcome.issue);
+  }
+
+  /**
+   * The first sign-in with a starting password (D239): the person chooses their own password, and the session becomes a normal one (or a
+   * two-step enrolment one for a role that needs it). The new password must follow the company's rules and differ from the starting one.
+   */
+  async changeStartingPassword(claims: AccessClaims, password: string): Promise<TokenPair> {
+    if (claims.scope !== "password_change" || !claims.tid || !claims.sid) throw new DomainError(409, "no_password_change", "There is no starting password to change.");
+    const tenantId = claims.tid;
+    const issue = await this.db.withTenant(tenantId, async (tx): Promise<IssueData> => {
+      const now = this.clock.now();
+      const u = (await tx.query(
+        `SELECT u.id, u.password_hash, u.must_change_password, u.mfa_enrolled_at FROM app_user u JOIN auth_session s ON s.user_id = u.id AND s.tenant_id = u.tenant_id
+          WHERE u.id = $1 AND s.id = $2 AND s.scope = 'password_change' AND s.revoked_at IS NULL AND s.expires_at > $3 AND u.status = 'active' AND u.deleted_at IS NULL
+          FOR UPDATE OF u`,
+        [claims.sub, claims.sid, now],
+      ))[0];
+      if (!u || !u["must_change_password"]) throw new DomainError(401, "invalid_session", "The session has ended. Sign in again.");
+      const min = (await tx.query(`SELECT password_min_length FROM tenant WHERE id = $1`, [tenantId]))[0]!["password_min_length"] as number;
+      if (password.length < min) throw new DomainError(400, "weak_password", `The password must be at least ${min} characters.`);
+      if (password.length > 128) throw new DomainError(400, "weak_password", "The password must be at most 128 characters.");
+      if (await verifyPassword(u["password_hash"], password)) throw new DomainError(400, "same_as_starting", "Choose a password of your own, not the starting password.");
+      await tx.query(
+        `UPDATE app_user SET password_hash = $2, must_change_password = false, starting_password_expires_at = NULL, failed_login_count = 0, locked_until = NULL WHERE id = $1`,
+        [u["id"], await hashPassword(password)],
+      );
+      const roles = (await roleKeysForUsers(tx, [u["id"]])).get(u["id"]) ?? [];
+      const scope: SessionScope = roles.some((r) => MFA_REQUIRED_ROLES.has(r)) && !u["mfa_enrolled_at"] ? "mfa_enrollment" : "full";
+      const sessionExpires = now.getTime() + (scope === "full" ? SESSION_MS : ENROLL_SESSION_MS);
+      await tx.query(`UPDATE auth_session SET scope = $2, expires_at = $3 WHERE id = $1`, [claims.sid, scope, new Date(sessionExpires)]);
+      const refreshToken = scope === "full" ? await this.issueRefresh(tx, tenantId, claims.sid!, null, now, sessionExpires) : undefined;
+      await recordSecurityEvent(tx, { tenantId, eventType: "auth.starting_password_changed", occurredAt: now, actorUserId: u["id"], entity: "app_user", entityId: u["id"] });
+      return { userId: u["id"], tenantId, sessionId: claims.sid!, roles, scope, tenantKind: claims.tk, ...(refreshToken ? { refreshToken } : {}) };
+    });
+    return this.issue(issue);
   }
 
   private async registerFailure(
@@ -267,7 +317,9 @@ export class AuthService {
       if (input.password.length > 128) throw new DomainError(400, "weak_password", "The password must be at most 128 characters.");
 
       await tx.query(
-        `UPDATE app_user SET password_hash = $2, status = 'active', invite_token_hash = NULL, invite_expires_at = NULL WHERE id = $1`,
+        // the person chose this password themselves, so any starting-password duty (D239) is over
+        `UPDATE app_user SET password_hash = $2, status = 'active', invite_token_hash = NULL, invite_expires_at = NULL,
+                must_change_password = false, starting_password_expires_at = NULL WHERE id = $1`,
         [u["id"], await hashPassword(input.password)],
       );
       await recordSecurityEvent(tx, { tenantId: tenant.id, eventType: "user.activated", occurredAt: now, actorUserId: u["id"], entity: "app_user", entityId: u["id"] });

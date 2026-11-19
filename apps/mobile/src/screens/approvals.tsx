@@ -11,10 +11,10 @@ import { invalidateQueue } from "../ui/shell";
 // The approvals queue for every kind of request (leave, overtime, punch corrections, and any flow added later), and a read-only viewer
 // of the approval workflow definitions. The workflow engine decides who may decide: the screen only shows the buttons.
 
-export const FLOW_LABEL: Record<string, string> = { leave_request: "Leave request", overtime_request: "Overtime request", attendance_correction: "Punch correction" };
+export const FLOW_LABEL: Record<string, string> = { leave_request: "Leave request", overtime_request: "Overtime request", attendance_correction: "Punch correction", schedule_change: "Schedule change" };
 const flowName = (key: string) => FLOW_LABEL[key] ?? statusLabel(key);
-const KIND: Record<string, { text: string; tone: Tone }> = { leave_request: { text: "Leave", tone: "info" }, overtime_request: { text: "Overtime", tone: "warn" }, attendance_correction: { text: "Correction", tone: "info" } };
-type Filter = "all" | "leave_request" | "overtime_request" | "attendance_correction";
+const KIND: Record<string, { text: string; tone: Tone }> = { leave_request: { text: "Leave", tone: "info" }, overtime_request: { text: "Overtime", tone: "warn" }, attendance_correction: { text: "Correction", tone: "info" }, schedule_change_request: { text: "Schedule", tone: "info" } };
+type Filter = "all" | "leave_request" | "overtime_request" | "attendance_correction" | "schedule_change_request";
 
 export interface Described {
   task: Task;
@@ -132,7 +132,7 @@ export function ApprovalsScreen() {
   const all = (q.tasks.data?.tasks ?? []).map(q.describe).sort((a, b) => (a.due === "overdue" ? 0 : a.due ? 1 : 2) - (b.due === "overdue" ? 0 : b.due ? 1 : 2));
   const list = filter === "all" ? all : all.filter((d) => d.task.entityType === filter);
   const count = (f: Filter) => (f === "all" ? all.length : all.filter((d) => d.task.entityType === f).length);
-  const filters = (["all", "leave_request", "overtime_request", "attendance_correction"] as Filter[]).filter((f) => f === "all" || count(f) > 0).map((f) => ({ key: f, label: `${f === "all" ? "All" : KIND[f]!.text} ${count(f)}` }));
+  const filters = (["all", "leave_request", "overtime_request", "attendance_correction", "schedule_change_request"] as Filter[]).filter((f) => f === "all" || count(f) > 0).map((f) => ({ key: f, label: `${f === "all" ? "All" : KIND[f]!.text} ${count(f)}` }));
   const finished = (m: string) => {
     setDone(m);
     setSel(null);

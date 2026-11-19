@@ -103,6 +103,14 @@ export class LeaveController {
     return this.s.leave.cancel(principal.tenantId, principal, id, body?.["reason"] as string | undefined);
   }
 
+  /** The approver changes their own decision while the leave is still ahead (D223): { to: "approved" | "rejected", reason }. */
+  @Post("requests/:id/change-decision")
+  @HttpCode(200)
+  async changeDecision(@Param("id") id: string, @Body() body: Obj, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.changeDecision(principal.tenantId, principal, id, body);
+  }
+
   @Get("employees/:id/balance")
   async balance(@Param("id") id: string, @Query("asOf") asOf: string | undefined, @Req() req: HttpRequest) {
     const { principal } = authOf(req);

@@ -23,7 +23,7 @@ beforeAll(async () => {
   const bSessions = await ctx.http("GET", "/v1/sessions", { token: bOwner });
   targets["/v1/users/{id}"] = bUser.userId;
   targets["/v1/users/{id}/roles"] = bUser.userId;
-  for (const op of ["disable", "revoke-sessions", "reset-mfa", "reset-password", "enable", "resend-invitation"]) targets[`/v1/users/{id}/${op}`] = bUser.userId;
+  for (const op of ["disable", "revoke-sessions", "reset-mfa", "reset-password", "enable", "resend-invitation", "starting-password"]) targets[`/v1/users/{id}/${op}`] = bUser.userId;
   targets["/v1/roles/{id}"] = bRoles.body.roles[0].id;
   targets["/v1/sessions/{id}"] = bSessions.body.sessions[0].id;
   targets["/v1/platform/tenants/{id}"] = B.tenantId;
@@ -88,6 +88,11 @@ beforeAll(async () => {
   for (const p of ["/assignments", "/roster", "/punches", "/days", "/recompute"]) targets[`/v1/attendance/employees/{id}${p}`] = bLeaveEmp;
   targets["/v1/attendance/overtime/{id}/cancel"] = bOt.id;
   targets["/v1/attendance/corrections/{id}/cancel"] = bCorr.id;
+  // a schedule change request of tenant B (D225), and the schedule of its employee
+  const soon = new Date(ctx.clock.now().getTime() + 5 * 86_400_000).toISOString().slice(0, 10);
+  const bSched = await ctx.services.attendance.requestScheduleChange(B.tenantId, bUserP, { kind: "days", days: [{ date: soon, shiftId: null }], reason: "B" });
+  targets["/v1/attendance/schedule-changes/{id}/cancel"] = bSched.id;
+  targets["/v1/attendance/employees/{id}/schedule"] = bLeaveEmp;
   // payroll objects that belong to tenant B: a pay group, a pay component, a run, an adjustment and a loan
   const bGroup = await ctx.services.payroll.createGroup(B.tenantId, bOwnerP, { code: "BGRP", name: "B group", frequency: "monthly", hoursPerDay: "8" });
   const bComp = await ctx.services.payroll.createComponent(B.tenantId, bOwnerP, { code: "BALLOW", name: "B allowance", kind: "earning", source: "allowance" });

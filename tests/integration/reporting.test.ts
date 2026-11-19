@@ -81,6 +81,45 @@ describe("attendance, leave, payroll and statutory reports", () => {
     expect(row["days_present"]).toBeGreaterThan(0);
   });
 
+  it("late beyond the limit lists only the people over the company's limit, worst first, and says which limit (D196)", async () => {
+    // made-up late days in a month with no other attendance: emp late 3 times (10 + 20 + 45 = 75 min), emp2 once (5 min)
+    const day = async (empId: string, date: string, late: number) =>
+      ctx.admin.query(
+        `INSERT INTO attendance_day (id, tenant_id, employee_id, work_date, scheduled_minutes, worked_minutes, late_minutes, day_type, status, settings_version, inputs_hash, computed_at)
+         VALUES (gen_random_uuid(), $1, $2, $3::date, 480, $4, $5, 'ordinary', 'present', 0, 'test', now())`,
+        [T(), empId, date, 480 - late, late],
+      );
+    await day(W.emp.empId, "2025-06-02", 10);
+    await day(W.emp.empId, "2025-06-03", 0);
+    await day(W.emp.empId, "2025-06-04", 20);
+    await day(W.emp.empId, "2025-06-09", 45);
+    await day(W.emp2.empId, "2025-06-05", 5);
+    const no = async (id: string) => (await q(`SELECT employee_no FROM employee WHERE id = $1`, [id]))[0].employee_no as string;
+    const [a, b] = [await no(W.emp.empId), await no(W.emp2.empId)];
+    const run = (params: Record<string, string>) => R().run(T(), W.hr, "late_over_limit", { params: { from: "2025-06-01", to: "2025-06-30", ...params } });
+
+    // no limit set: everyone late at least once, most minutes first
+    const all = await run({});
+    expect(all.rows.map((r) => r["employee_no"])).toEqual([a, b]);
+    expect(all.rows[0]).toMatchObject({ times_late: 3, late_minutes: 75, longest_late_minutes: 45, average_late_minutes: "25.0", last_late_date: "2025-06-09" });
+    // more than 2 times late: only emp, and the reason says so
+    const times = await run({ maxTimes: "2" });
+    expect(times.rows.map((r) => r["employee_no"])).toEqual([a]);
+    expect(times.rows[0]!["over_limit"]).toBe("Times late 3 (limit 2)");
+    // more than 60 minutes in all
+    expect((await run({ maxMinutes: "60" })).rows.map((r) => r["employee_no"])).toEqual([a]);
+    // either limit: emp2 is over 4 minutes; emp is over both
+    const both = await run({ maxTimes: "2", maxMinutes: "4" });
+    expect(both.rows.map((r) => r["employee_no"])).toEqual([a, b]);
+    expect(both.rows[0]!["over_limit"]).toBe("Times late 3 (limit 2); late minutes 75 (limit 4)");
+    expect(both.rows[1]!["over_limit"]).toBe("Late minutes 5 (limit 4)");
+    // nobody over a high limit; a limit that is not a whole number is refused
+    expect((await run({ maxTimes: "5", maxMinutes: "500" })).rows).toEqual([]);
+    await expect(run({ maxTimes: "three" })).rejects.toMatchObject({ status: 400 });
+    // an employee's own view is their own row only (row-level scope like every report): they do not hold report.read
+    await expect(R().run(T(), W.emp.principal, "late_over_limit", { params: {} })).rejects.toMatchObject({ status: 403 });
+  });
+
   it("leave summary gives the balance from the ledger", async () => {
     const type = await ctx.services.leave.createType(T(), W.hr, { code: "VL", name: "Vacation", dayCount: "working" });
     await ctx.services.leave.adjust(T(), W.hr, W.emp.empId, { leaveTypeId: type.id, days: "10", reason: "Opening balance (test)", effectiveDate: "2025-01-02" });

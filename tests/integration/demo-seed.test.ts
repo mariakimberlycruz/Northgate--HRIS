@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildServices, type Services } from "../../apps/api/src/compose";
-import { DEMO_PLATFORM_SLUG, DEMO_SLUG, cleanupDemo, loadPackManifest, seedDemo, type DemoSummary } from "../../apps/api/src/demo";
+import { DEMO_PLATFORM_SLUG, DEMO_SLUG, cleanupDemo, loadPackManifest, seedDemo, seedHrDesk, type DemoSummary } from "../../apps/api/src/demo";
 import { prepareDatabase } from "./demo-helpers";
 import { FakeScanner, FakeStorage } from "./fakes";
 import { APP_PW, FakeClock, PASSWORD, PLATFORM_PW, WORKER_PW, testUrls, urlFor } from "./harness";
@@ -62,11 +62,47 @@ describe("the demo company", () => {
       expect(r, a.email).toBeTruthy();
     }
     expect((await q(`SELECT DISTINCT verification FROM rule_version WHERE tenant_id = $1 AND pack_version = 'v1'`, [T])).map((r) => r.verification)).toEqual(["unverified"]);
-    expect((await q(`SELECT count(*)::int AS n FROM leave_request WHERE tenant_id = $1 AND status = 'pending'`, [T]))[0].n).toBe(1);
+    // the month of scenarios (D175): Ana's vacation and offset and Jun's vacation wait; past leave approved; one rejected, one cancelled
+    const leaveBy = async (status: string) => (await q(`SELECT count(*)::int AS n FROM leave_request WHERE tenant_id = $1 AND status = $2`, [T, status]))[0].n;
+    // plus the HR desk (D196): Jun's 6-day vacation at HR's step and Rina's vacation wait; Rina's sick leave today is approved on a weekday
+    const weekdayToday = ![0, 6].includes(new Date(`${new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(clock.now())}T00:00:00Z`).getUTCDay());
+    expect(await leaveBy("pending")).toBe(5);
+    expect(await leaveBy("approved")).toBe(14 + (weekdayToday ? 1 : 0)); // Ana 4 per 30 days, Jun 1 in each older block
+    expect(await leaveBy("rejected")).toBe(1);
+    expect(await leaveBy("cancelled")).toBe(1);
+    const byStatus = async (table: string) => (await q(`SELECT status, count(*)::int AS n FROM ${table} WHERE tenant_id = $1 GROUP BY status ORDER BY status`, [T])).map((r) => `${r.status}:${r.n}`);
+    expect(await byStatus("overtime_request")).toEqual(["approved:9", "cancelled:3", "pending:4", "rejected:3"]);
+    // the two latest fixes wait only when there is a workday after the walkthrough's period (it depends on today's date); otherwise they are approved
+    const fixes = await byStatus("attendance_correction");
+    expect([["approved:7", "pending:2"], ["approved:9"]]).toContainEqual(fixes);
+    expect((await q(`SELECT name FROM leave_type WHERE tenant_id = $1 AND code = 'OFS'`, [T]))[0].name).toBe("Offset");
+    // three months of sample pay runs are paid and every person has six payslips; approved overtime is paid
+    expect(summary.samplePayRuns.runs).toHaveLength(6);
+    expect((await q(`SELECT status, count(*)::int AS n FROM payroll_run WHERE tenant_id = $1 GROUP BY status`, [T])).map((r) => `${r.status}:${r.n}`)).toEqual(["paid:6"]);
+    expect(summary.samplePayRuns.payslips).toBe(84);
+    expect((await q(`SELECT count(*)::int AS n FROM payroll_output WHERE tenant_id = $1 AND kind = 'payslip'`, [T]))[0].n).toBe(84);
+    expect((await q(`SELECT count(*)::int AS n FROM payroll_line WHERE tenant_id = $1 AND component_code = 'OT'`, [T]))[0].n).toBeGreaterThan(0);
+    const ana = await principalOf(summary.accounts.find((a) => a.name === "Ana Reyes")!.email);
+    expect((await s.payrollOutputs.myPayslips(ana.tenantId, ana.principal)).items).toHaveLength(6);
+    // the people list carries the made-up government numbers
+    expect(summary.people).toHaveLength(14);
+    for (const e of summary.people) expect(e.sssNo && e.philhealthNo && e.pagibigNo && e.tin, e.name).toBeTruthy();
     expect((await q(`SELECT count(*)::int AS n FROM privacy_request WHERE tenant_id = $1`, [T]))[0].n).toBe(1);
     expect((await q(`SELECT count(*)::int AS n FROM time_log WHERE tenant_id = $1`, [T]))[0].n).toBeGreaterThan(100);
     // fake data only: every e-mail address is on the reserved .test domain
     expect((await q(`SELECT email FROM app_user WHERE tenant_id = ANY($1)`, [[T, (await q(`SELECT id FROM tenant WHERE slug = $1`, [DEMO_PLATFORM_SLUG]))[0].id]])).every((r) => String(r.email).endsWith(".test"))).toBe(true);
+  });
+
+  it("gives the HR manager a desk: her team, three requests waiting for her, and it is added only once", async () => {
+    const liza = await principalOf(summary.accounts.find((a) => a.role === "hr_admin")!.email);
+    const T = liza.tenantId;
+    const team = await q(
+      `SELECT e.first_name FROM employee e JOIN employment m ON m.employee_id = e.id AND m.effective_to IS NULL AND m.deleted_at IS NULL
+        JOIN employee boss ON boss.id = m.manager_employee_id WHERE e.tenant_id = $1 AND boss.user_id = $2 ORDER BY e.first_name`, [T, liza.principal.userId]);
+    expect(team.map((r) => r.first_name)).toEqual(["Joy", "Rina"]);
+    const tasks = await s.workflow.myTasks(T, liza.principal.userId);
+    expect(tasks.map((t) => t.entityType).sort()).toEqual(["leave_request", "leave_request", "overtime_request"]);
+    await expect(seedHrDesk(s, T, clock.now())).rejects.toThrow(/already/);
   });
 
   it("is ready for the walkthrough's payroll run: compute, review, approve and lock all work, with no errors", async () => {
@@ -90,7 +126,7 @@ describe("the demo company", () => {
     const other = await s.provisioning.provisionTenant({ name: "Another company", slug: "another-co", seatLimit: 5, ownerEmail: "o@another-co.test", ownerName: "O" });
 
     const r = await cleanupDemo({ adminUrl: ADMIN_URL, storage: store });
-    expect(r).toMatchObject({ companies: 2, files: 2 });
+    expect(r).toMatchObject({ companies: 2, files: 2 + 84 }); // the two put above, and the sample runs' 84 payslips (D175)
     expect(r.rows).toBeGreaterThan(500);
 
     const tables = (await q(`SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'tenant_id'`)).map((x) => x.table_name as string);

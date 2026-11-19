@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
-import { accessLevel, businessDate, loadScope, type HrScope } from "@northgate/platform-hr";
+import { accessLevel, businessDate, CsvError, loadScope, parseCsv, type HrScope } from "@northgate/platform-hr";
 import { authorize, type Principal } from "@northgate/platform-identity";
 import type { OutboxMessage, OutboxService } from "@northgate/platform-jobs";
 import type { WorkflowService } from "@northgate/platform-workflow";
@@ -66,6 +66,23 @@ const corrInput = z
   .object({ workDate: z.string(), direction: z.enum(["in", "out"]), correctedAt: z.string(), reason: z.string().trim().min(1).max(500) })
   .strict();
 const settingsInput = z.object({ ndStart: z.string().regex(HM, "a time like 22:00"), ndEnd: z.string().regex(HM, "a time like 06:00") }).strict();
+const scheduleReason = z.string().trim().min(1, "give a reason").max(500);
+const scheduleInput = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("regular"), shiftId: z.string(), effectiveFrom: z.string(), reason: scheduleReason }).strict(),
+  z
+    .object({
+      kind: z.literal("days"),
+      days: z.array(z.object({ date: z.string(), shiftId: z.string().nullable() }).strict()).min(1, "choose at least one day").max(31, "at most 31 days in one request"),
+      reason: scheduleReason,
+    })
+    .strict(),
+]);
+/** A schedule change for particular days may be asked for up to this many days back (a swap agreed on the day) and ahead. */
+const SCHEDULE_DAYS_BACK = 7;
+const SCHEDULE_DAYS_AHEAD = 90;
+/** A new regular shift can start from today up to this many days ahead. */
+const REGULAR_DAYS_AHEAD = 180;
+const SCHEDULE_VIEW_DAYS = 62;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Views
@@ -126,6 +143,54 @@ const corrView = (r: Row): CorrectionView => ({
   status: r["status"], workflowInstanceId: r["workflow_instance_id"],
 });
 
+export interface ScheduleChangeView {
+  id: string;
+  employeeId: string;
+  /** regular: a new regular shift from effectiveFrom; days: particular days on another shift (shiftId) or off (shiftId null). */
+  kind: "regular" | "days";
+  shiftId: string | null;
+  shiftCode: string | null;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  days: Array<{ date: string; shiftId: string | null; shiftCode: string | null }>;
+  reason: string;
+  status: string;
+  workflowInstanceId: string;
+  appliedAt: string | null;
+  createdAt: string;
+}
+const SCHED_SQL = `SELECT r.*, to_char(r.effective_from,'YYYY-MM-DD') AS from_s, to_char(r.effective_to,'YYYY-MM-DD') AS to_s, s.code AS shift_code,
+                          e.user_id AS emp_user_id, e.company_id AS emp_company_id
+                     FROM schedule_change_request r JOIN employee e ON e.id = r.employee_id AND e.tenant_id = r.tenant_id
+                     LEFT JOIN shift s ON s.id = r.shift_id AND s.tenant_id = r.tenant_id`;
+
+/** One day of a person's schedule: the shift they work (with its time in and out) or a rest day, and where that comes from. */
+export interface ScheduleDay {
+  date: string;
+  shiftId: string | null;
+  shiftCode: string | null;
+  shiftName: string | null;
+  start: string | null;
+  end: string | null;
+  restDay: boolean;
+  /** roster: a one-day change; assignment: their regular shift; default: no shift, the company's rest days. */
+  source: "roster" | "assignment" | "default";
+}
+type Scheduled = { shift: Row | null; restDay: boolean; source: ScheduleDay["source"] };
+
+export interface AssignmentImportReport {
+  dryRun: boolean;
+  total: number;
+  imported: number;
+  rejected: number;
+  rows: Array<{ line: number; employeeNo?: string; errors: string[] }>;
+}
+class DryRunDone extends Error {
+  constructor() {
+    super("dry run");
+  }
+}
+
 export interface RecomputeResult {
   /** Days that have a record (a status) after the recompute. */
   days: number;
@@ -155,9 +220,20 @@ const DEFAULT_WORKFLOWS: Record<string, unknown> = {
     on_approve: "add_corrected_punch",
     on_reject: "notify_requester",
   },
+  // D225: the person's manager (or named approver), then HR. HR can change the steps in the workflow editor.
+  schedule_change: {
+    key: "schedule_change",
+    steps: [
+      { id: "mgr", approver: { type: "direct_manager" }, sla_hours: 48, on_timeout: "escalate" },
+      { id: "hr", approver: { type: "role", role: "hr_admin" } },
+    ],
+    on_approve: "apply_schedule_change",
+    on_reject: "notify_requester",
+  },
 };
 const OUTCOME_TOPICS = ["workflow.approved", "workflow.rejected", "workflow.cancelled", "workflow.expired"] as const;
-const ENTITIES = ["overtime_request", "attendance_correction"];
+const ENTITIES = ["overtime_request", "attendance_correction", "schedule_change_request"];
+type RequestTable = "overtime_request" | "attendance_correction" | "schedule_change_request";
 
 export interface AttendanceDeps {
   db: Db;
@@ -288,29 +364,128 @@ export class AttendanceService {
     return this.d.db.withTenant(tenantId, async (tx) => {
       await this.employeeFor(tx, employeeId, principal, "attendance.manage", true);
       const v = parseWith(assignInput, input);
-      if (!isDate(v.effectiveFrom) || (v.effectiveTo !== undefined && !isDate(v.effectiveTo))) throw fail(400, "validation_error", "Invalid request: dates must be real dates like 2025-01-01.");
-      if (v.effectiveTo !== undefined && v.effectiveTo < v.effectiveFrom) throw fail(400, "validation_error", "Invalid request: effectiveTo is before effectiveFrom.");
-      if (!isUuid(v.shiftId)) throw notFound("Shift");
-      const [shift] = await tx.query(`SELECT id FROM shift WHERE id = $1 AND deleted_at IS NULL`, [v.shiftId]);
-      if (!shift) throw notFound("Shift");
-      const overlapping = await tx.query(
-        `SELECT id, to_char(effective_from,'YYYY-MM-DD') AS from_s, to_char(effective_to,'YYYY-MM-DD') AS to_s FROM shift_assignment
-          WHERE employee_id = $1 AND deleted_at IS NULL AND daterange(effective_from, effective_to, '[]') && daterange($2::date, $3::date, '[]')`,
-        [employeeId, v.effectiveFrom, v.effectiveTo ?? null],
-      );
-      const toClose: string[] = [];
-      for (const o of overlapping) {
-        const startsBefore = o["from_s"] < v.effectiveFrom;
-        const endsWithin = v.effectiveTo === undefined || (o["to_s"] !== null && o["to_s"] <= v.effectiveTo);
-        if (startsBefore && endsWithin) toClose.push(o["id"]);
-        else throw fail(409, "overlapping_assignment", "That overlaps another shift assignment of this person.");
-      }
-      for (const id of toClose) await tx.query(`UPDATE shift_assignment SET effective_to = $2::date, updated_by = $3 WHERE id = $1`, [id, addDaysTo(v.effectiveFrom, -1), principal.userId]);
-      const id = newId();
-      await tx.query(`INSERT INTO shift_assignment (id, tenant_id, employee_id, shift_id, effective_from, effective_to, created_by) VALUES ($1,$2,$3,$4,$5::date,$6::date,$7)`, [id, tenantId, employeeId, v.shiftId, v.effectiveFrom, v.effectiveTo ?? null, principal.userId]);
-      await recordAudit(tx, { tenantId, action: "shift_assignment.create", entity: "shift_assignment", entityId: id, actorUserId: principal.userId, after: { employeeId, shiftId: v.shiftId, effectiveFrom: v.effectiveFrom }, occurredAt: this.d.clock.now() });
-      return { id };
+      return { id: await this.assignIn(tx, tenantId, principal.userId, employeeId, v.shiftId, v.effectiveFrom, v.effectiveTo) };
     });
+  }
+
+  /**
+   * Assigns a shift inside the caller's transaction (the caller has checked who may). Used by "Assign a shift", the bulk shift file and
+   * the hire import (D225). A newer assignment closes the open one before it; one that would overlap a later one is refused.
+   */
+  async assignIn(tx: Tx, tenantId: string, actorUserId: string, employeeId: string, shiftId: string, effectiveFrom: string, effectiveTo?: string): Promise<string> {
+    if (!isDate(effectiveFrom) || (effectiveTo !== undefined && !isDate(effectiveTo))) throw fail(400, "validation_error", "Invalid request: dates must be real dates like 2025-01-01.");
+    if (effectiveTo !== undefined && effectiveTo < effectiveFrom) throw fail(400, "validation_error", "Invalid request: effectiveTo is before effectiveFrom.");
+    if (!isUuid(shiftId)) throw notFound("Shift");
+    const [shift] = await tx.query(`SELECT id FROM shift WHERE id = $1 AND deleted_at IS NULL`, [shiftId]);
+    if (!shift) throw notFound("Shift");
+    const overlapping = await tx.query(
+      `SELECT id, to_char(effective_from,'YYYY-MM-DD') AS from_s, to_char(effective_to,'YYYY-MM-DD') AS to_s FROM shift_assignment
+        WHERE employee_id = $1 AND deleted_at IS NULL AND daterange(effective_from, effective_to, '[]') && daterange($2::date, $3::date, '[]')`,
+      [employeeId, effectiveFrom, effectiveTo ?? null],
+    );
+    const toClose: string[] = [];
+    for (const o of overlapping) {
+      const startsBefore = o["from_s"] < effectiveFrom;
+      const endsWithin = effectiveTo === undefined || (o["to_s"] !== null && o["to_s"] <= effectiveTo);
+      if (startsBefore && endsWithin) toClose.push(o["id"]);
+      else throw fail(409, "overlapping_assignment", "That overlaps another shift assignment of this person.");
+    }
+    for (const id of toClose) await tx.query(`UPDATE shift_assignment SET effective_to = $2::date, updated_by = $3 WHERE id = $1`, [id, addDaysTo(effectiveFrom, -1), actorUserId]);
+    const id = newId();
+    await tx.query(`INSERT INTO shift_assignment (id, tenant_id, employee_id, shift_id, effective_from, effective_to, created_by) VALUES ($1,$2,$3,$4,$5::date,$6::date,$7)`, [id, tenantId, employeeId, shiftId, effectiveFrom, effectiveTo ?? null, actorUserId]);
+    await recordAudit(tx, { tenantId, action: "shift_assignment.create", entity: "shift_assignment", entityId: id, actorUserId, after: { employeeId, shiftId, effectiveFrom }, occurredAt: this.d.clock.now() });
+    return id;
+  }
+
+  /** The id of a live shift by its code, in any case; null when there is none. */
+  async shiftIdByCode(tx: Tx, code: string): Promise<string | null> {
+    const [s] = await tx.query(`SELECT id FROM shift WHERE code = upper($1) AND deleted_at IS NULL`, [code.trim()]);
+    return s ? (s["id"] as string) : null;
+  }
+
+  /**
+   * Shifts for people already on file, in bulk (D225). Columns: employee_no, shift_code, effective_from (required); effective_to and name
+   * (for the reader) are optional. One bad row never stops the file; a dry run does everything and keeps nothing.
+   */
+  async importAssignments(tenantId: string, principal: Principal, body: { csv?: unknown; dryRun?: unknown } | undefined): Promise<AssignmentImportReport> {
+    this.manager(principal, tenantId); // before the file is looked at
+    const bad = (m: string) => fail(400, "bad_file", m);
+    const csv = body?.csv;
+    const dryRun = body?.dryRun === true;
+    if (typeof csv !== "string") throw bad("The file content must be text.");
+    if (Buffer.byteLength(csv) > 5 * 1024 * 1024) throw bad("The file is larger than 5 MB.");
+    let parsed;
+    try {
+      parsed = parseCsv(csv);
+    } catch (e) {
+      if (e instanceof CsvError) throw bad(e.message);
+      throw e;
+    }
+    const header = parsed.header.map((h) => h.toLowerCase());
+    const known = ["employee_no", "shift_code", "effective_from", "effective_to", "name"];
+    const unknown = header.filter((h) => !known.includes(h));
+    if (unknown.length > 0) throw bad(`Unknown column(s): ${unknown.join(", ")}. Allowed: ${known.join(", ")}.`);
+    const missing = ["employee_no", "shift_code", "effective_from"].filter((c) => !header.includes(c));
+    if (missing.length > 0) throw bad(`Missing required column(s): ${missing.join(", ")}.`);
+    if (parsed.rows.length > MAX_IMPORT_ROWS) throw bad(`At most ${MAX_IMPORT_ROWS} rows per file.`);
+
+    const report: AssignmentImportReport = { dryRun, total: parsed.rows.length, imported: 0, rejected: 0, rows: [] };
+    try {
+      await this.d.db.withTenant(tenantId, async (tx) => {
+        const scope = await loadScope(tx, principal, this.today());
+        for (const [i, cells] of parsed.rows.entries()) {
+          const line = parsed.lines[i]!;
+          const at = (c: string) => (cells[header.indexOf(c)] ?? "").trim();
+          const no = at("employee_no");
+          const reject = (errors: string[]) => {
+            report.rejected++;
+            report.rows.push({ line, ...(no ? { employeeNo: no } : {}), errors });
+          };
+          if (cells.length !== header.length) {
+            reject([`the row has ${cells.length} columns, the header has ${header.length}`]);
+            continue;
+          }
+          const errors: string[] = [];
+          let emp: Row | undefined;
+          if (!no) errors.push("employee_no: missing");
+          else {
+            [emp] = await tx.query(`SELECT id, tenant_id, user_id, company_id FROM employee WHERE employee_no = $1 AND deleted_at IS NULL`, [no]);
+            if (!emp) errors.push(`employee_no: no employee has the number "${no}"`);
+            else if (accessLevel(principal, "attendance.manage", this.resource(emp), scope) !== "full") errors.push("employee_no: you may not set this person's shift");
+          }
+          const code = at("shift_code");
+          const shiftId = code ? await this.shiftIdByCode(tx, code) : null;
+          if (!code) errors.push("shift_code: missing");
+          else if (!shiftId) errors.push(`shift_code: unknown shift "${code}"`);
+          const from = at("effective_from");
+          const to = at("effective_to") || undefined;
+          if (!isDate(from)) errors.push("effective_from: write the date like 2026-12-01");
+          if (to !== undefined && !isDate(to)) errors.push("effective_to: write the date like 2026-12-31, or leave it empty");
+          if (errors.length > 0 || !emp || !shiftId) {
+            reject(errors);
+            continue;
+          }
+          await tx.query("SAVEPOINT assign_row");
+          try {
+            await this.assignIn(tx, tenantId, principal.userId, emp["id"], shiftId, from, to);
+            // a shift from a past date changes days already computed: the daily job recomputes them (locked days stay as they are)
+            if (from < this.today()) await this.queueRecompute(tx, tenantId, emp["id"], from, "shifts imported", principal.userId);
+            await tx.query("RELEASE SAVEPOINT assign_row");
+            report.imported++;
+          } catch (err) {
+            await tx.query("ROLLBACK TO SAVEPOINT assign_row");
+            const msg = err instanceof DomainError ? err.message.replace(/^Invalid request:\s*/, "") : `could not be saved: ${err instanceof Error ? err.message : String(err)}`;
+            reject([err instanceof DomainError && err.code === "overlapping_assignment" ? "effective_from: overlaps a shift this person already has from a later date" : msg]);
+          }
+        }
+        if (dryRun) throw new DryRunDone();
+        // counts only (each assignment has its own entry)
+        await recordAudit(tx, { tenantId, action: "shift_assignment.import", entity: "shift_assignment", entityId: tenantId, actorUserId: principal.userId, after: { total: report.total, imported: report.imported, rejected: report.rejected, dryRun: false }, occurredAt: this.d.clock.now() });
+      });
+    } catch (e) {
+      if (!(e instanceof DryRunDone)) throw e;
+    }
+    return report;
   }
 
   async listAssignments(tenantId: string, principal: Principal, employeeId: string): Promise<{ items: Array<Record<string, unknown>> }> {
@@ -363,6 +538,8 @@ export class AttendanceService {
     this.anyone(principal, tenantId);
     return this.d.db.withTenant(tenantId, async (tx) => {
       const emp = await this.ownEmployee(tx, principal, "attendance.punch");
+      // HR can mark a person as not clocking in and out (D194): their web clock is hidden and a punch is refused
+      if (emp["clocks_in_out"] === false) throw fail(409, "does_not_clock", "Your record is set to not clock in and out. Ask HR if this is wrong.");
       const v = parseWith(punchInput, input);
       await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 41))`, [`punch:${emp["id"]}`]);
       const now = new Date(Math.floor(this.d.clock.now().getTime() / 1000) * 1000);
@@ -457,21 +634,66 @@ export class AttendanceService {
   // ---------------------------------------------------------------------------------------------------------------
 
   /** Recomputes an employee's days from `from` to `to` (inclusive), writing a record for each day that has something to show. */
-  private async computeRange(tx: Tx, tenantId: string, emp: Row, from: string, to: string, today: string): Promise<RecomputeResult> {
-    const lo = addDaysTo(from, -3);
-    const hi = addDaysTo(to, 3);
-    const settings = await this.settingsIn(tx);
+  /**
+   * Which shift a person works on each date from `lo` to `hi`: a one-day roster entry first (a null shift is a day off), else their
+   * assignment with its rest days (or the company's rest days when the shift names none), else no shift and the company's rest days.
+   */
+  private async scheduler(tx: Tx, employeeId: string, lo: string, hi: string): Promise<(date: string) => Scheduled> {
     const shifts = new Map((await tx.query(`SELECT * FROM shift WHERE deleted_at IS NULL`)).map((s) => [s["id"] as string, s]));
     const assignments = await tx.query(
       `SELECT shift_id, to_char(effective_from,'YYYY-MM-DD') AS from_s, to_char(effective_to,'YYYY-MM-DD') AS to_s FROM shift_assignment
         WHERE employee_id = $1 AND deleted_at IS NULL AND daterange(effective_from, effective_to, '[]') && daterange($2::date, $3::date, '[]')`,
-      [emp["id"], lo, hi],
+      [employeeId, lo, hi],
     );
     const roster = new Map(
-      (await tx.query(`SELECT to_char(work_date,'YYYY-MM-DD') AS d, shift_id FROM roster_entry WHERE employee_id = $1 AND deleted_at IS NULL AND work_date BETWEEN $2::date AND $3::date`, [emp["id"], lo, hi])).map((r) => [r["d"] as string, r["shift_id"] as string | null]),
+      (await tx.query(`SELECT to_char(work_date,'YYYY-MM-DD') AS d, shift_id FROM roster_entry WHERE employee_id = $1 AND deleted_at IS NULL AND work_date BETWEEN $2::date AND $3::date`, [employeeId, lo, hi])).map((r) => [r["d"] as string, r["shift_id"] as string | null]),
     );
     const [setting] = await tx.query(`SELECT rest_days FROM leave_setting WHERE deleted_at IS NULL`);
     const tenantRest = new Set<number>((setting?.["rest_days"] as number[] | undefined) ?? [0, 6]);
+    const cache = new Map<string, Scheduled>();
+    return (date: string): Scheduled => {
+      const hit = cache.get(date);
+      if (hit) return hit;
+      let out: Scheduled;
+      if (roster.has(date)) {
+        const id = roster.get(date)!;
+        out = id === null ? { shift: null, restDay: true, source: "roster" } : { shift: shifts.get(id) ?? null, restDay: false, source: "roster" };
+      } else {
+        const a = assignments.find((x) => x["from_s"] <= date && (x["to_s"] === null || x["to_s"] >= date));
+        const s = a ? shifts.get(a["shift_id"]) ?? null : null;
+        const rest = s ? new Set<number>((s["rest_days"] as number[] | null) ?? [...tenantRest]).has(weekday(date)) : tenantRest.has(weekday(date));
+        const source = s ? "assignment" : "default";
+        out = rest ? { shift: null, restDay: true, source } : { shift: s, restDay: false, source };
+      }
+      cache.set(date, out);
+      return out;
+    };
+  }
+
+  /** A person's schedule, day by day (D225): what they work and when, or that it is a rest day. At most 62 days at a time. */
+  async schedule(tenantId: string, principal: Principal, employeeId: string, o: { from?: unknown; to?: unknown }): Promise<{ days: ScheduleDay[] }> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      await this.employeeFor(tx, employeeId, principal, "attendance.read");
+      const { from, to } = this.range(o.from, o.to);
+      if (daysBetween(from, to) + 1 > SCHEDULE_VIEW_DAYS) throw fail(400, "validation_error", `The range can be at most ${SCHEDULE_VIEW_DAYS} days.`);
+      const at = await this.scheduler(tx, employeeId, from, to);
+      const days: ScheduleDay[] = [];
+      for (let date = from; date <= to; date = addDaysTo(date, 1)) {
+        const s = at(date);
+        days.push({
+          date, shiftId: s.shift?.["id"] ?? null, shiftCode: s.shift?.["code"] ?? null, shiftName: s.shift?.["name"] ?? null,
+          start: s.shift ? fmtHm(s.shift["start_min"]) : null, end: s.shift ? fmtHm(s.shift["end_min"]) : null, restDay: s.restDay, source: s.source,
+        });
+      }
+      return { days };
+    });
+  }
+
+  private async computeRange(tx: Tx, tenantId: string, emp: Row, from: string, to: string, today: string): Promise<RecomputeResult> {
+    const lo = addDaysTo(from, -3);
+    const hi = addDaysTo(to, 3);
+    const settings = await this.settingsIn(tx);
+    const scheduleFor = await this.scheduler(tx, emp["id"], lo, hi);
     const holidays = new Map(
       (await tx.query(`SELECT to_char(holiday_date,'YYYY-MM-DD') AS d, day_type FROM holiday WHERE deleted_at IS NULL AND holiday_date BETWEEN $1::date AND $2::date`, [from, to])).map((r) => [r["d"] as string, r["day_type"] as HolidayType]),
     );
@@ -487,23 +709,6 @@ export class AttendanceService {
     const paired = pairPunches(punches);
 
     const specOf = (s: Row): ShiftSpec => ({ kind: s["kind"], startMin: s["start_min"], endMin: s["end_min"], breakMin: s["break_min"], graceMin: s["grace_min"], requiredMin: s["required_min"] ?? 0 });
-    const schedules = new Map<string, { shift: Row | null; restDay: boolean }>();
-    const scheduleFor = (date: string): { shift: Row | null; restDay: boolean } => {
-      const hit = schedules.get(date);
-      if (hit) return hit;
-      let out: { shift: Row | null; restDay: boolean };
-      if (roster.has(date)) {
-        const id = roster.get(date)!;
-        out = id === null ? { shift: null, restDay: true } : { shift: shifts.get(id) ?? null, restDay: false };
-      } else {
-        const a = assignments.find((x) => x["from_s"] <= date && (x["to_s"] === null || x["to_s"] >= date));
-        const s = a ? shifts.get(a["shift_id"]) ?? null : null;
-        const rest = s ? new Set<number>((s["rest_days"] as number[] | null) ?? [...tenantRest]).has(weekday(date)) : tenantRest.has(weekday(date));
-        out = rest ? { shift: null, restDay: true } : { shift: s, restDay: false };
-      }
-      schedules.set(date, out);
-      return out;
-    };
     const startAbsFor = (date: string): number | null => {
       const s = scheduleFor(date).shift;
       return s ? absMinute(date, s["start_min"]) : null;
@@ -738,6 +943,185 @@ export class AttendanceService {
     });
   }
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // Schedule changes (D225): the employee asks, the approval workflow decides, an approved change applies itself
+  // ---------------------------------------------------------------------------------------------------------------
+
+  private async scheduleViews(tx: Tx, rows: Row[]): Promise<ScheduleChangeView[]> {
+    if (rows.length === 0) return [];
+    const days = await tx.query(
+      `SELECT d.request_id, to_char(d.work_date,'YYYY-MM-DD') AS d, d.shift_id, s.code FROM schedule_change_day d LEFT JOIN shift s ON s.id = d.shift_id AND s.tenant_id = d.tenant_id
+        WHERE d.request_id = ANY($1::uuid[]) AND d.deleted_at IS NULL ORDER BY d.work_date`,
+      [rows.map((r) => r["id"])],
+    );
+    return rows.map((r) => ({
+      id: r["id"], employeeId: r["employee_id"], kind: r["kind"], shiftId: r["shift_id"], shiftCode: r["shift_code"] ?? null, effectiveFrom: r["from_s"], effectiveTo: r["to_s"],
+      days: days.filter((d) => d["request_id"] === r["id"]).map((d) => ({ date: d["d"], shiftId: d["shift_id"], shiftCode: d["code"] ?? null })),
+      reason: r["reason"], status: r["status"], workflowInstanceId: r["workflow_instance_id"],
+      appliedAt: r["applied_at"] ? (r["applied_at"] as Date).toISOString() : null, createdAt: (r["created_at"] as Date).toISOString(),
+    }));
+  }
+
+  /**
+   * An employee asks for a schedule change: a new regular shift from a date (today up to 180 days ahead), or particular days (up to 31,
+   * from 7 days back to 90 ahead) worked on another shift or taken as a day off. It waits for the schedule_change approval.
+   */
+  async requestScheduleChange(tenantId: string, principal: Principal, input: unknown): Promise<ScheduleChangeView> {
+    this.anyone(principal, tenantId);
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const emp = await this.ownEmployee(tx, principal, "attendance.request");
+      const v = parseWith(scheduleInput, input);
+      const today = this.today();
+      const bad = (m: string) => fail(400, "validation_error", `Invalid request: ${m}`);
+      const liveShift = async (id: string) => {
+        if (!isUuid(id)) throw notFound("Shift");
+        const [s] = await tx.query(`SELECT id FROM shift WHERE id = $1 AND deleted_at IS NULL AND active`, [id]);
+        if (!s) throw notFound("Shift");
+      };
+      let from: string;
+      let to: string | null = null;
+      let shiftId: string | null = null;
+      let days: Array<{ date: string; shiftId: string | null }> = [];
+      if (v.kind === "regular") {
+        if (!isDate(v.effectiveFrom)) throw bad("effectiveFrom must be a real date like 2026-12-01.");
+        if (v.effectiveFrom < today) throw bad("a new regular shift can start today at the earliest.");
+        if (daysBetween(today, v.effectiveFrom) > REGULAR_DAYS_AHEAD) throw bad(`a new regular shift can start at most ${REGULAR_DAYS_AHEAD} days ahead.`);
+        if (v.effectiveFrom < emp["hired_s"]) throw bad("the date is before your hire date.");
+        await liveShift(v.shiftId);
+        const [later] = await tx.query(
+          `SELECT to_char(effective_from,'YYYY-MM-DD') AS f FROM shift_assignment WHERE employee_id = $1 AND deleted_at IS NULL AND effective_from >= $2::date ORDER BY effective_from LIMIT 1`,
+          [emp["id"], v.effectiveFrom],
+        );
+        if (later) throw fail(409, "schedule_planned", `HR has already planned a shift change for you from ${later["f"]}. Ask HR to change it.`);
+        const [current] = await tx.query(
+          `SELECT shift_id FROM shift_assignment WHERE employee_id = $1 AND deleted_at IS NULL AND effective_from <= $2::date AND (effective_to IS NULL OR effective_to >= $2::date)`,
+          [emp["id"], v.effectiveFrom],
+        );
+        if (current && current["shift_id"] === v.shiftId) throw fail(409, "same_schedule", "That is already your shift on that date.");
+        const [waiting] = await tx.query(`SELECT 1 FROM schedule_change_request WHERE employee_id = $1 AND kind = 'regular' AND status = 'pending' AND deleted_at IS NULL`, [emp["id"]]);
+        if (waiting) throw fail(409, "already_requested", "You already have a regular shift change waiting for approval. Cancel it first to ask for another.");
+        from = v.effectiveFrom;
+        shiftId = v.shiftId;
+      } else {
+        const seen = new Set<string>();
+        for (const d of v.days) {
+          if (!isDate(d.date)) throw bad(`${String(d.date)} is not a real date like 2026-12-01.`);
+          if (seen.has(d.date)) throw bad(`${d.date} appears twice.`);
+          seen.add(d.date);
+          if (daysBetween(d.date, today) > SCHEDULE_DAYS_BACK) throw bad(`${d.date} is more than ${SCHEDULE_DAYS_BACK} days ago; ask HR to change past days.`);
+          if (daysBetween(today, d.date) > SCHEDULE_DAYS_AHEAD) throw bad(`${d.date} is more than ${SCHEDULE_DAYS_AHEAD} days ahead.`);
+          if (d.date < emp["hired_s"]) throw bad(`${d.date} is before your hire date.`);
+          if (emp["sep_s"] && d.date >= emp["sep_s"]) throw bad(`${d.date} is after your last day.`);
+          if (d.shiftId !== null) await liveShift(d.shiftId);
+        }
+        days = [...v.days].sort((a, b) => a.date.localeCompare(b.date));
+        const [taken] = await tx.query(
+          `SELECT to_char(d.work_date,'YYYY-MM-DD') AS d FROM schedule_change_day d JOIN schedule_change_request r ON r.id = d.request_id AND r.tenant_id = d.tenant_id
+            WHERE r.employee_id = $1 AND r.status = 'pending' AND r.deleted_at IS NULL AND d.deleted_at IS NULL AND d.work_date = ANY($2::date[]) ORDER BY d.work_date LIMIT 1`,
+          [emp["id"], days.map((d) => d.date)],
+        );
+        if (taken) throw fail(409, "already_requested", `You already asked to change ${taken["d"]}, and that request is still waiting. Cancel it first to ask again.`);
+        from = days[0]!.date;
+        to = days[days.length - 1]!.date;
+      }
+      await this.needWorkflow(tx, "schedule_change");
+      const id = newId();
+      await tx.query(
+        `INSERT INTO schedule_change_request (id, tenant_id, employee_id, kind, shift_id, effective_from, effective_to, reason, created_by) VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9)`,
+        [id, tenantId, emp["id"], v.kind, shiftId, from, to, v.reason, principal.userId],
+      );
+      for (const d of days) {
+        await tx.query(`INSERT INTO schedule_change_day (id, tenant_id, request_id, work_date, shift_id, created_by) VALUES ($1,$2,$3,$4::date,$5,$6)`, [newId(), tenantId, id, d.date, d.shiftId, principal.userId]);
+      }
+      // `days` lets HR write a condition such as request.days > 3 in the workflow editor (0 for a regular shift change)
+      const inst = await this.d.workflow.submit(tx, {
+        tenantId, definitionKey: "schedule_change", entityType: "schedule_change_request", entityId: id, requesterUserId: principal.userId,
+        payload: { kind: v.kind, days: days.length, effectiveFrom: from, employeeId: emp["id"] },
+      });
+      await tx.query(`UPDATE schedule_change_request SET workflow_instance_id = $2 WHERE id = $1`, [id, inst.id]);
+      await recordAudit(tx, { tenantId, action: "schedule_change_request.create", entity: "schedule_change_request", entityId: id, actorUserId: principal.userId, after: { kind: v.kind, effectiveFrom: from, effectiveTo: to, days: days.length }, occurredAt: this.d.clock.now() });
+      return (await this.scheduleViews(tx, await tx.query(`${SCHED_SQL} WHERE r.id = $1`, [id])))[0]!;
+    });
+  }
+
+  /** Schedule change requests the viewer may see (their own, their team's, or everyone's for HR), newest first. */
+  async listScheduleChanges(tenantId: string, principal: Principal, o: { status?: unknown; employeeId?: unknown }): Promise<{ items: ScheduleChangeView[] }> {
+    if (o.status !== undefined && !["pending", "approved", "rejected", "cancelled", "expired"].includes(String(o.status))) throw fail(400, "validation_error", "Unknown status.");
+    if (o.employeeId !== undefined && !isUuid(o.employeeId)) throw fail(400, "validation_error", "employeeId must be an id.");
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const scope = await loadScope(tx, principal, this.today());
+      const rows = await tx.query(
+        `${SCHED_SQL} WHERE r.deleted_at IS NULL AND ($1::text IS NULL OR r.status = $1) AND ($2::uuid IS NULL OR r.employee_id = $2) ORDER BY r.created_at DESC, r.id LIMIT 500`,
+        [o.status ?? null, o.employeeId ?? null],
+      );
+      const allowed = rows.filter((r) => this.can(principal, "attendance.read", { tenant_id: r["tenant_id"], user_id: r["emp_user_id"], id: r["employee_id"], company_id: r["emp_company_id"] }, scope)).slice(0, 200);
+      return { items: await this.scheduleViews(tx, allowed) };
+    });
+  }
+
+  async cancelScheduleChange(tenantId: string, principal: Principal, id: string): Promise<ScheduleChangeView> {
+    await this.cancelRequest(tenantId, principal, id, "schedule_change_request", SCHED_SQL, "r", (r) => r);
+    return this.d.db.withTenant(tenantId, async (tx) => (await this.scheduleViews(tx, await tx.query(`${SCHED_SQL} WHERE r.id = $1`, [id])))[0]!);
+  }
+
+  /**
+   * Writes an approved schedule change into the schedule. Never throws for a clash: a regular change ends the day before a later
+   * assignment HR made meanwhile (or replaces one that starts the same day); days become roster entries. Runs once (applied_at).
+   */
+  private async applyScheduleChange(tx: Tx, tenantId: string, r: Row, actor: string | null): Promise<void> {
+    if (r["applied_at"] !== null) return;
+    const now = this.d.clock.now();
+    const empId = r["employee_id"] as string;
+    const from = r["from_s"] as string;
+    let recomputeFrom: string | null = null;
+    let recomputeTo: string = this.today();
+    if (r["kind"] === "regular") {
+      const [same] = await tx.query(`SELECT id FROM shift_assignment WHERE employee_id = $1 AND deleted_at IS NULL AND effective_from = $2::date`, [empId, from]);
+      if (same) {
+        await tx.query(`UPDATE shift_assignment SET deleted_at = $2, updated_by = $3 WHERE id = $1`, [same["id"], now, actor]);
+        await recordAudit(tx, { tenantId, action: "shift_assignment.replace", entity: "shift_assignment", entityId: same["id"], actorUserId: actor, after: { by: "schedule_change_request", requestId: r["id"] }, occurredAt: now });
+      }
+      const [later] = await tx.query(
+        `SELECT to_char(effective_from,'YYYY-MM-DD') AS f FROM shift_assignment WHERE employee_id = $1 AND deleted_at IS NULL AND effective_from > $2::date ORDER BY effective_from LIMIT 1`,
+        [empId, from],
+      );
+      await tx.query(
+        `UPDATE shift_assignment SET effective_to = $2::date, updated_by = $3
+          WHERE employee_id = $1 AND deleted_at IS NULL AND effective_from < $4::date AND (effective_to IS NULL OR effective_to >= $4::date)`,
+        [empId, addDaysTo(from, -1), actor, from],
+      );
+      const id = newId();
+      await tx.query(
+        `INSERT INTO shift_assignment (id, tenant_id, employee_id, shift_id, effective_from, effective_to, created_by) VALUES ($1,$2,$3,$4,$5::date,$6::date,$7)`,
+        [id, tenantId, empId, r["shift_id"], from, later ? addDaysTo(later["f"], -1) : null, actor],
+      );
+      await recordAudit(tx, { tenantId, action: "shift_assignment.create", entity: "shift_assignment", entityId: id, actorUserId: actor, after: { employeeId: empId, shiftId: r["shift_id"], effectiveFrom: from, via: "schedule_change_request" }, occurredAt: now });
+      if (from <= recomputeTo) recomputeFrom = from;
+    } else {
+      const days = await tx.query(`SELECT to_char(work_date,'YYYY-MM-DD') AS d, shift_id FROM schedule_change_day WHERE request_id = $1 AND deleted_at IS NULL ORDER BY work_date`, [r["id"]]);
+      for (const d of days) {
+        await tx.query(
+          `INSERT INTO roster_entry (id, tenant_id, employee_id, work_date, shift_id, created_by) VALUES ($1,$2,$3,$4::date,$5,$6)
+           ON CONFLICT (tenant_id, employee_id, work_date) DO UPDATE SET shift_id = EXCLUDED.shift_id, deleted_at = NULL, updated_by = EXCLUDED.created_by`,
+          [newId(), tenantId, empId, d["d"], d["shift_id"], actor],
+        );
+      }
+      const first = days[0]?.["d"] as string | undefined;
+      const last = days[days.length - 1]?.["d"] as string | undefined;
+      if (first && first <= recomputeTo) {
+        recomputeFrom = first;
+        if (last && last < recomputeTo) recomputeTo = last;
+      }
+    }
+    await tx.query(`UPDATE schedule_change_request SET applied_at = $2 WHERE id = $1`, [r["id"], now]);
+    await recordAudit(tx, { tenantId, action: "schedule_change_request.apply", entity: "schedule_change_request", entityId: r["id"], actorUserId: actor, after: { kind: r["kind"], effectiveFrom: from }, occurredAt: now });
+    // days that have already begun are recomputed now (payroll-locked days stay as they are); future days are computed when they come
+    if (recomputeFrom) {
+      const [emp] = await tx.query(`SELECT *, to_char(date_hired,'YYYY-MM-DD') AS hired_s, to_char(separated_on,'YYYY-MM-DD') AS sep_s FROM employee WHERE id = $1`, [empId]);
+      if (emp) await this.computeRange(tx, tenantId, emp, recomputeFrom, recomputeTo, this.today());
+    }
+  }
+
   private async listRequests<T>(tenantId: string, principal: Principal, sql: string, alias: string, o: { status?: unknown; employeeId?: unknown }, view: (r: Row) => T): Promise<{ items: T[] }> {
     if (o.status !== undefined && !["pending", "approved", "rejected", "cancelled", "expired"].includes(String(o.status))) throw fail(400, "validation_error", "Unknown status.");
     if (o.employeeId !== undefined && !isUuid(o.employeeId)) throw fail(400, "validation_error", "employeeId must be an id.");
@@ -758,7 +1142,7 @@ export class AttendanceService {
   }
 
   /** A request still waiting can be cancelled by the person who filed it or by HR; the approval is cancelled with it. */
-  private async cancelRequest<T>(tenantId: string, principal: Principal, id: string, table: "overtime_request" | "attendance_correction", sql: string, alias: string, view: (r: Row) => T): Promise<T> {
+  private async cancelRequest<T>(tenantId: string, principal: Principal, id: string, table: RequestTable, sql: string, alias: string, view: (r: Row) => T): Promise<T> {
     if (!isUuid(id)) throw notFound("Request");
     const instanceId = await this.d.db.withTenant(tenantId, async (tx) => {
       const [r] = await tx.query(`${sql} WHERE ${alias}.id = $1 AND ${alias}.deleted_at IS NULL`, [id]);
@@ -785,6 +1169,34 @@ export class AttendanceService {
     return this.cancelRequest(tenantId, principal, id, "attendance_correction", CORR_SQL, "c", corrView);
   }
 
+  /**
+   * The approver changes their own decision on overtime while its day is still ahead (D223). Nothing has been worked or paid yet, so only
+   * the status changes; the decision change and the status commit together. Punch fixes are always about a past day, so they never qualify.
+   */
+  async changeOvertimeDecision(tenantId: string, principal: Principal, id: string, input: unknown): Promise<OvertimeView> {
+    const b = (input ?? {}) as { to?: unknown; reason?: unknown };
+    if (b.to !== "approved" && b.to !== "rejected") throw fail(400, "validation_error", "Invalid request: to must be approved or rejected.");
+    if (typeof b.reason !== "string" || b.reason.trim().length === 0 || b.reason.length > 500) throw fail(400, "reason_required", "Give a reason for changing the decision (up to 500 characters).");
+    if (!isUuid(id)) throw notFound("Overtime request");
+    const to = b.to;
+    const reason = b.reason.trim();
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const [r] = await tx.query(`${OT_SQL} WHERE o.id = $1 AND o.deleted_at IS NULL FOR UPDATE OF o`, [id]);
+      if (!r) throw notFound("Overtime request");
+      if (!["approved", "rejected"].includes(r["status"])) throw fail(409, "not_decided", `A ${r["status"]} request cannot be changed.`);
+      if (!(r["work_s"] > this.today())) throw fail(409, "day_passed", "The day of this overtime has come, so the decision can no longer be changed.");
+      if (!r["workflow_instance_id"]) throw fail(409, "not_decided", "This request has no approval to change.");
+      await this.d.workflow.changeDecisionIn(tx, tenantId, principal.userId, r["workflow_instance_id"], to, reason);
+      const now = this.d.clock.now();
+      await tx.query(`UPDATE overtime_request SET status = $2, decided_at = $3, updated_by = $4 WHERE id = $1`, [id, to, now, principal.userId]);
+      await recordAudit(tx, {
+        tenantId, action: "overtime_request.change_decision", entity: "overtime_request", entityId: id, actorUserId: principal.userId, reason,
+        before: { status: r["status"] }, after: { status: to }, occurredAt: now,
+      });
+      return otView((await tx.query(`${OT_SQL} WHERE o.id = $1`, [id]))[0]!);
+    });
+  }
+
   // ---------------------------------------------------------------------------------------------------------------
   // Workflow outcomes arrive as outbox events. Idempotent: delivered twice, they act once.
   // ---------------------------------------------------------------------------------------------------------------
@@ -796,9 +1208,28 @@ export class AttendanceService {
   async onWorkflowOutcome(m: OutboxMessage): Promise<void> {
     const p = m.payload as Row;
     if (!ENTITIES.includes(p["entityType"]) || !isUuid(p["entityId"])) return;
-    const table = p["entityType"] as "overtime_request" | "attendance_correction";
+    const table = p["entityType"] as RequestTable;
     const outcome = m.topic.slice("workflow.".length);
     const decidedBy = isUuid(p["decidedBy"]) ? (p["decidedBy"] as string) : null;
+    if (table === "schedule_change_request") {
+      await this.d.db.withTenant(m.tenantId, async (tx) => {
+        const [r] = await tx.query(`SELECT *, to_char(effective_from,'YYYY-MM-DD') AS from_s, to_char(effective_to,'YYYY-MM-DD') AS to_s FROM schedule_change_request WHERE id = $1 FOR UPDATE`, [p["entityId"]]);
+        if (!r) return;
+        const now = this.d.clock.now();
+        if (outcome !== "approved") {
+          if (r["status"] !== "pending") return;
+          await tx.query(`UPDATE schedule_change_request SET status = $2, decided_at = $3, updated_by = $4 WHERE id = $1`, [r["id"], outcome, now, decidedBy]);
+          await recordAudit(tx, { tenantId: m.tenantId, action: `schedule_change_request.${outcome}`, entity: "schedule_change_request", entityId: r["id"], actorUserId: decidedBy, occurredAt: now });
+          return;
+        }
+        if (r["status"] === "pending") {
+          await tx.query(`UPDATE schedule_change_request SET status = 'approved', decided_at = $2, updated_by = $3 WHERE id = $1`, [r["id"], now, decidedBy]);
+          await recordAudit(tx, { tenantId: m.tenantId, action: "schedule_change_request.approve", entity: "schedule_change_request", entityId: r["id"], actorUserId: decidedBy, occurredAt: now });
+        } else if (r["status"] !== "approved") return;
+        await this.applyScheduleChange(tx, m.tenantId, r, decidedBy);
+      });
+      return;
+    }
     await this.d.db.withTenant(m.tenantId, async (tx) => {
       const [r] = await tx.query(`SELECT *, to_char(work_date,'YYYY-MM-DD') AS work_s FROM ${table} WHERE id = $1 FOR UPDATE`, [p["entityId"]]);
       if (!r) return;

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { request, type Me } from "../api";
-import { Confirm, Form, SelectField, TextField, statusLabel, useAction } from "../kit";
+import { Confirm, Form, SelectField, TextField, statusLabel, useAction, StatusPill } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
 
 // 13b-4: the rules a company uses and where each stands (draft, published, retired; verified or not), the publish and retire steps with the
@@ -34,8 +34,8 @@ export function RulesPage() {
   const sets = useLoad(() => request<{ sets: RuleSet[] }>("GET", "/v1/rules/sets"), []);
   return (
     <>
-      <PageHeading>Rules and Country Pack</PageHeading>
-      <p className="muted">The rules payroll, leave and attendance use. A Country Pack holds a country's statutory rules as data, installed from official documents and checked by a payroll specialist. Until a specialist has verified a statutory rule it is marked unverified, and payroll output is for development use only.</p>
+      <PageHeading info={<p>The rules payroll, leave and attendance use. A Country Pack holds a country's statutory rules as data, installed from official documents and checked by a payroll specialist.</p>}>Rules and Country Pack</PageHeading>
+      <p className="muted">Until a specialist has verified a statutory rule it is marked unverified, and payroll output is for development use only.</p>
       {sets.loading ? <Loading what="rules" /> : <ErrorNote error={sets.error} />}
       {sets.data ? (
         <DataTable caption="Rules in use">
@@ -106,7 +106,7 @@ export function RuleSetPage({ me, id }: { me: Me; id: string }) {
               {set.data.versions.map((v) => (
                 <tr key={v.id}>
                   <th scope="row">{v.version}</th>
-                  <td>{statusLabel(v.status)}</td>
+                  <td><StatusPill status={v.status} /></td>
                   <td>{fmtDate(v.effectiveFrom)}</td>
                   <td>{v.verification === "verified" ? `Verified${v.verifiedAt ? `, ${fmtDate(v.verifiedAt)}` : ""}` : "Unverified"}</td>
                   <td>{v.sourceRef ?? v.packVersion ?? ""}</td>
@@ -206,8 +206,7 @@ export function PlatformPackPage() {
 
   return (
     <>
-      <PageHeading>Country Pack (platform)</PageHeading>
-      <p className="muted">For the vendor's platform staff. A pack is installed for one company from the documents it was built from, by one administrator, and published by a different one. A payroll specialist then verifies the rules one version at a time. Nothing here types or changes a rate, bracket or ceiling.</p>
+      <PageHeading info={<p>For the vendor's platform staff. A pack is installed for one company from the documents it was built from, by one administrator, and published by a different one. A payroll specialist then verifies the rules one version at a time. Nothing here types or changes a rate, bracket or ceiling.</p>}>Country Pack (platform)</PageHeading>
       {tenants.loading ? <Loading what="companies" /> : null}
       {tenants.error ? (
         <TextField label="Company" value={company} onChange={setCompany} hint="The company list could not be loaded. Paste the company's id; its rule versions are then listed below." autoComplete="off" />

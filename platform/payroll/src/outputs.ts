@@ -11,6 +11,7 @@ import { DomainError, forbidden, notFound } from "@northgate/validation";
 import { loadDocumentSettings, renderPdf } from "@northgate/platform-pdf";
 import { parseCsv, renderBankFile, toCsv, validateLayout, type BankRecord } from "./files.js";
 import { payslipSpec } from "./payslip.js";
+import { payslipPassword, protectPdf } from "@northgate/platform-pdf";
 
 type Row = Record<string, any>;
 const fail = (status: number, code: string, message: string, details?: unknown) => new DomainError(status, code, message, details);
@@ -194,6 +195,16 @@ export class PayrollOutputsService {
     return bytes;
   }
 
+  /**
+   * A payslip leaves the system with a password (D201): the employee number, a dash, and the birth month and day. Put on a copy at
+   * download, so the stored file and its hash never change. A person with no birth date on file cannot get an unprotected copy.
+   */
+  private async locked(tx: Tx, row: Row, bytes: Buffer): Promise<Buffer> {
+    const [e] = await tx.query(`SELECT employee_no, to_char(birth_date,'YYYY-MM-DD') AS birth FROM employee WHERE id = $1`, [row["employee_id"]]);
+    if (!e?.["employee_no"] || !e["birth"]) throw fail(409, "payslip_password_missing", "This payslip cannot be downloaded: the employee's number or birth date is missing, and the payslip password is made from them.");
+    return Buffer.from(await protectPdf(bytes, payslipPassword(e["employee_no"], e["birth"])));
+  }
+
   /** For payroll staff: any output of the tenant. The read is logged. */
   async download(tenantId: string, principal: Principal, outputId: string): Promise<{ output: OutputView; bytes: Buffer }> {
     if (!isUuid(outputId)) throw notFound("Output");
@@ -201,7 +212,8 @@ export class PayrollOutputsService {
       const [row] = await tx.query(`SELECT * FROM payroll_output WHERE id = $1`, [outputId]);
       if (!row) throw notFound("Output");
       this.need(principal, tenantId, "payroll.read");
-      const bytes = await this.readBytes(tx, tenantId, row);
+      const stored = await this.readBytes(tx, tenantId, row);
+      const bytes = row["kind"] === "payslip" ? await this.locked(tx, row, stored) : stored;
       await this.logRead(tx, tenantId, principal, outputId, row["kind"], `download of a ${row["kind"]} output`);
       return { output: view(row), bytes };
     });
@@ -296,7 +308,7 @@ export class PayrollOutputsService {
       if (!row || !emp || row["employee_id"] !== emp["id"]) throw notFound("Payslip");
       this.ownPayslips(principal, tenantId);
       if (!["paid", "posted"].includes(row["run_status"]) || !row["released"]) throw fail(403, "payslip_not_released", "This payslip is released on the pay date, once the run is paid.");
-      const bytes = await this.readBytes(tx, tenantId, row);
+      const bytes = await this.locked(tx, row, await this.readBytes(tx, tenantId, row));
       await this.logRead(tx, tenantId, principal, outputId, "payslip", "employee viewed own payslip");
       return { output: view(row), bytes };
     });

@@ -104,6 +104,14 @@ export class UsersController {
     return { emailed: await this.mail("invitation", principal.tenantId, r.email, r.displayName, r.inviteToken) };
   }
 
+  /** Gives the person the company's starting password again (D239): no e-mail needed; they choose their own at the next sign-in. */
+  @Post(":id/starting-password")
+  @HttpCode(200)
+  async giveStartingPassword(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal, actor } = this.actor(req, id);
+    return this.s.users.giveStartingPassword(principal.tenantId, id, actor);
+  }
+
   /** Brings a disabled account back. Owner only (the service decides), never yourself, never an erased person. */
   @Post(":id/enable")
   @HttpCode(200)

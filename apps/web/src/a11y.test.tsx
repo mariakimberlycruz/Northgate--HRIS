@@ -91,7 +91,7 @@ describe("AC-34 every core screen passes the automated WCAG 2.1 AA structure che
   const screens: Array<[string, string, boolean, string]> = [
     ["sign in", "#/", false, "Sign in to Northgate HRIS"],
     ["home", "#/", true, "Hello, Maria Santos"],
-    ["leave", "#/leave", true, "Leave"],
+    ["requests", "#/leave", true, "Requests"],
     ["approvals", "#/approvals", true, "Approvals"],
     ["payslips", "#/payslips", true, "Payslips"],
     ["team", "#/team", true, "My team"],
@@ -151,11 +151,33 @@ describe("keyboard and screen-reader behaviour", () => {
     for (const th of host.querySelectorAll("thead th")) expect(th.getAttribute("scope")).toBe("col");
   });
 
+  it("the leave request modal opens with the type picked: from a link with ?type=, and from a balance tile", async () => {
+    await mount("#/leave?type=t1", true);
+    let select = host.querySelector<HTMLSelectElement>("[role='dialog'] select");
+    expect(select?.value).toBe("t1");
+    const close = [...host.querySelectorAll<HTMLButtonElement>("[role='dialog'] button")].find((b) => b.textContent?.trim() === "Cancel")!;
+    await act(async () => { close.click(); });
+    expect(host.querySelector("[role='dialog']")).toBeNull();
+    const tile = host.querySelector<HTMLButtonElement>(".leave-tile")!;
+    expect(tile.getAttribute("aria-label")).toBe("Request Vacation leave: 11 left of 12 days");
+    await act(async () => { tile.click(); });
+    select = host.querySelector<HTMLSelectElement>("[role='dialog'] select");
+    expect(select?.value).toBe("t1");
+    expect(await violations()).toEqual([]);
+  });
+
   it("a failed request is announced as an alert, and a success as a polite status", async () => {
     await mount("#/leave", true);
     expect(host.querySelector("[role='status'][aria-live='polite']")).not.toBeNull();
     failNext = { status: 400, code: "validation_error", message: "That leave type has no policy for you." };
-    const form = host.querySelector("form")!;
+    // the request form is a modal opened from the page heading (or from a balance tile, with that type picked)
+    expect(host.querySelector("[role='dialog']")).toBeNull();
+    const openBtn = [...host.querySelectorAll<HTMLButtonElement>(".ph-a button")].find((b) => /Request leave/.test(b.textContent ?? ""))!;
+    await act(async () => { openBtn.click(); });
+    const dialog = host.querySelector("[role='dialog']")!;
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(dialog.textContent).toMatch(/Request leave/);
+    const form = dialog.querySelector("form")!;
     await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     await settle();
     expect(host.querySelector("[role='alert']")?.textContent).toBe("That leave type has no policy for you.");
@@ -219,7 +241,7 @@ describe("colour contrast from the stylesheet, light and dark themes (WCAG 1.4.3
     for (const [what, fg, bg] of nonText) it(`${theme}: ${what} are at least 3:1`, () => expect(ratio(fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(3));
   }
   it("the queue count on the navigation is readable", () => {
-    expect(css).toContain("background: #f5b83d; color: #1a1200;");
-    expect(ratio("#1a1200", "#f5b83d")).toBeGreaterThanOrEqual(4.5);
+    expect(css).toContain("background: #f59e0b; color: #1a1200;");
+    expect(ratio("#1a1200", "#f59e0b")).toBeGreaterThanOrEqual(4.5);
   });
 });

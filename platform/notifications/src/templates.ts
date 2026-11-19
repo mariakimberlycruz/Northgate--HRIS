@@ -17,6 +17,7 @@ const t = (key: string, urgent: boolean, subject: string, body: string): Templat
 });
 
 const DOC_VARS = ["employeeName", "docType", "expiresOn", "whenLine"] as const;
+const ANNOUNCEMENT_VARS = ["title", "body", "posterName"] as const;
 
 /** Built-in wording. A tenant may override subject and body per template; the variables cannot change. */
 export const TEMPLATES: Record<string, TemplateDef> = Object.fromEntries(
@@ -34,6 +35,9 @@ export const TEMPLATES: Record<string, TemplateDef> = Object.fromEntries(
       "Your {{entityType}} expired because nobody was able to decide it in time. Please submit it again or contact HR.\n{{reasonLine}}"),
     { key: "document.expiring", category: "hr" as const, urgent: false, subject: "Document expiring: {{docType}} for {{employeeName}}",
       body: "A {{docType}} document for {{employeeName}} {{whenLine}}.\nOpen Northgate to review or replace it.", variables: DOC_VARS },
+    // a company announcement, sent to everyone it is for when it goes live (D198)
+    { key: "announcement.published", category: "hr" as const, urgent: false, subject: "Announcement: {{title}}",
+      body: "{{body}}\n\nPosted by {{posterName}}.", variables: ANNOUNCEMENT_VARS },
   ].map((d) => [d.key, d]),
 );
 

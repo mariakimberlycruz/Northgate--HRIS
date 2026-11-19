@@ -96,6 +96,7 @@ services:
       ROLE: demo
       DEMO_ALLOWED: "1"
       DATABASE_PLATFORM_URL: postgres://northgate_platform:northgate_platform_dev@postgres:5432/northgate
+      DATABASE_WORKER_URL: postgres://northgate_worker:northgate_worker_dev@postgres:5432/northgate
       DATABASE_ADMIN_URL: postgres://northgate:northgate_dev@postgres:5432/northgate
       JWT_SIGNING_SECRET: dev-only-fake-jwt-signing-secret-do-not-use-0123456789
       KMS_LOCAL_MASTER_KEY: ZGV2LW9ubHktZmFrZS1rbXMtbWFzdGVyLWtleS0zMmI=

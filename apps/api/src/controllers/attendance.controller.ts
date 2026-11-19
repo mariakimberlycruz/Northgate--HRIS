@@ -57,6 +57,42 @@ export class AttendanceController {
     return this.s.attendance.assignShift(principal.tenantId, principal, id, body);
   }
 
+  /** Shifts for people already on file, in bulk (D225): { csv, dryRun? }. */
+  @Post("assignments/import")
+  @HttpCode(200)
+  async importAssignments(@Body() body: Obj, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.attendance.importAssignments(principal.tenantId, principal, body ?? {});
+  }
+
+  /** A person's schedule day by day (D225): the shift with its time in and out, or a rest day. */
+  @Get("employees/:id/schedule")
+  async schedule(@Param("id") id: string, @Query("from") from: string | undefined, @Query("to") to: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.attendance.schedule(principal.tenantId, principal, id, { from, to });
+  }
+
+  @Get("schedule-changes")
+  async scheduleChanges(@Query("status") status: string | undefined, @Query("employeeId") employeeId: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.attendance.listScheduleChanges(principal.tenantId, principal, { status, employeeId });
+  }
+
+  /** The employee asks for a schedule change (D225): { kind: "regular", shiftId, effectiveFrom, reason } or { kind: "days", days: [{ date, shiftId | null }], reason }. */
+  @Post("schedule-changes")
+  @HttpCode(201)
+  async requestScheduleChange(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.attendance.requestScheduleChange(principal.tenantId, principal, body);
+  }
+
+  @Post("schedule-changes/:id/cancel")
+  @HttpCode(200)
+  async cancelScheduleChange(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.attendance.cancelScheduleChange(principal.tenantId, principal, id);
+  }
+
   @Put("employees/:id/roster")
   async roster(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
@@ -121,6 +157,14 @@ export class AttendanceController {
   async cancelOvertime(@Param("id") id: string, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
     return this.s.attendance.cancelOvertime(principal.tenantId, principal, id);
+  }
+
+  /** The approver changes their own decision while the overtime day is still ahead (D223): { to: "approved" | "rejected", reason }. */
+  @Post("overtime/:id/change-decision")
+  @HttpCode(200)
+  async changeOvertimeDecision(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.attendance.changeOvertimeDecision(principal.tenantId, principal, id, body);
   }
 
   @Get("corrections")

@@ -1,5 +1,5 @@
 import { recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
-import { revokeSessionsInTx } from "@northgate/platform-identity";
+import { revokeSessionsInTx, syncManagerRolesIn } from "@northgate/platform-identity";
 import type { SeatService } from "@northgate/platform-tenant";
 import { DomainError } from "@northgate/validation";
 import { businessDate } from "./access.js";
@@ -70,10 +70,15 @@ export class HrSweeper {
     });
   }
 
+  /** People who have reports today and an account without the Manager role get it (D240): reporting lines dated ahead, and anything missed. */
+  async syncManagerRoles(tenantId: string): Promise<number> {
+    return this.db.withTenant(tenantId, (tx) => syncManagerRolesIn(tx, tenantId, null, this.today(), this.clock.now()));
+  }
+
   /** Both sweeps for every active customer tenant. Failures are collected and thrown at the end so the job is seen to fail. */
-  async sweepAll(): Promise<{ tenants: number; separated: number; activated: number; blocked: number }> {
+  async sweepAll(): Promise<{ tenants: number; separated: number; activated: number; blocked: number; managers: number }> {
     const tenants = await this.db.withWorker((tx) => tx.query(`SELECT id FROM tenant WHERE status = 'active' AND kind = 'customer' AND deleted_at IS NULL ORDER BY id`));
-    const total = { tenants: tenants.length, separated: 0, activated: 0, blocked: 0 };
+    const total = { tenants: tenants.length, separated: 0, activated: 0, blocked: 0, managers: 0 };
     const failures: string[] = [];
     for (const t of tenants) {
       try {
@@ -81,6 +86,7 @@ export class HrSweeper {
         const a = await this.activatePreHires(t["id"]);
         total.activated += a.activated;
         total.blocked += a.blocked;
+        total.managers += await this.syncManagerRoles(t["id"]);
       } catch (e) {
         failures.push(`${t["id"]}: ${e instanceof Error ? e.message : String(e)}`);
       }

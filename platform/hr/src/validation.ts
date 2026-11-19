@@ -77,6 +77,7 @@ const employeeSchema = z
     managerEmployeeId: optionalRef,
     compensation: z.unknown().optional(),
     allowDuplicate: z.boolean().optional(),
+    clocksInOut: z.boolean().optional(),
   })
   .strict();
 
@@ -104,6 +105,8 @@ export interface EmployeeInput {
   managerEmployeeId?: string;
   compensation?: unknown;
   allowDuplicate: boolean;
+  /** Whether the person clocks in and out (D194); on unless said otherwise. */
+  clocksInOut: boolean;
 }
 
 const issues = (e: z.ZodError): string => e.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; ");
@@ -157,6 +160,7 @@ export function validateEmployee(input: unknown, today: string, opts: { minAge?:
     ...(d.managerEmployeeId ? { managerEmployeeId: d.managerEmployeeId } : {}),
     ...(d.compensation !== undefined ? { compensation: d.compensation } : {}),
     allowDuplicate: d.allowDuplicate === true,
+    clocksInOut: d.clocksInOut !== false,
   };
 }
 
@@ -176,12 +180,15 @@ const updateSchema = z
     philhealthNo: z.string().nullable().optional(),
     pagibigNo: z.string().nullable().optional(),
     tin: z.string().nullable().optional(),
+    clocksInOut: z.boolean().optional(),
   })
   .strict();
 
 export interface EmployeeUpdate {
   fields: Record<string, string | null>;
   govIds: Partial<Record<GovKey, string | null>>;
+  /** Set when the patch turns clocking in and out on or off (D194). */
+  clocksInOut?: boolean;
 }
 
 export function validateUpdate(input: unknown, today: string): EmployeeUpdate {
@@ -191,7 +198,7 @@ export function validateUpdate(input: unknown, today: string): EmployeeUpdate {
   const govIds: Partial<Record<GovKey, string | null>> = {};
   const problems: string[] = [];
   for (const [k, v] of Object.entries(r.data)) {
-    if (v === undefined) continue;
+    if (v === undefined || k === "clocksInOut") continue;
     if ((GOV_KEYS as readonly string[]).includes(k)) {
       if (v === null || (v as string).trim() === "") govIds[k as GovKey] = null;
       else {
@@ -205,8 +212,9 @@ export function validateUpdate(input: unknown, today: string): EmployeeUpdate {
   }
   if (typeof fields["birthDate"] === "string" && fields["birthDate"] > today) problems.push("birthDate: cannot be in the future");
   if (problems.length > 0) throw invalid(problems.join("; "));
-  if (Object.keys(fields).length + Object.keys(govIds).length === 0) throw invalid("nothing to change");
-  return { fields, govIds };
+  const clocksInOut = r.data.clocksInOut;
+  if (Object.keys(fields).length + Object.keys(govIds).length === 0 && clocksInOut === undefined) throw invalid("nothing to change");
+  return { fields, govIds, ...(clocksInOut !== undefined ? { clocksInOut } : {}) };
 }
 
 // --- employment events -------------------------------------------------------------------------------------------------

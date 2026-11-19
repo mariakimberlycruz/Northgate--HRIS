@@ -185,3 +185,77 @@ describe("AC-15 employee import", () => {
     expect(JSON.stringify(audit.after)).not.toContain("example.test");
   });
 });
+
+describe("words typed in a spreadsheet (D231)", () => {
+  it("matches employment type, civil status and sex in any case, and says what a cell held when it still does not match", async () => {
+    const tag = `K${++batch}`;
+    const header = [...cols, "civil_status"];
+    const rows = [
+      { ...good(1, tag), employment_type: "Regular", sex: "Male", civil_status: "MARRIED" },
+      { ...good(2, tag), employment_type: " PROBATIONARY ", sex: "f", civil_status: "Single" },
+      { ...good(3, tag), employment_type: "Permanent" },
+      { ...good(4, tag), employment_type: "Project-Based" },
+      { ...good(5, tag), employment_type: "contract" },
+    ];
+    const r = await ctx.services.imports.run(T.tenantId, S.hr.principal, toCsv(rows, header), { dryRun: false });
+    expect(r).toMatchObject({ total: 5, imported: 4, rejected: 1 });
+    expect(r.rows[0]!.errors).toEqual(['employment_type: "Permanent" is not one of regular, probationary, project, casual, contractual']);
+    const saved = (await ctx.admin.query(`SELECT e.employee_no, (SELECT m.employment_type FROM employment m WHERE m.employee_id = e.id LIMIT 1) AS employment_type, e.sex, e.civil_status FROM employee e WHERE e.tenant_id=$1 AND e.employee_no LIKE $2 ORDER BY e.employee_no`, [T.tenantId, `${tag}-%`])).rows;
+    expect(saved.map((e) => [e.employment_type, e.sex, e.civil_status])).toEqual([["regular", "M", "married"], ["probationary", "F", "single"], ["project", "F", null], ["contractual", "M", null]]);
+  });
+});
+
+describe("new departments and positions, and the same person twice (D233)", () => {
+  const deptCount = async (code: string) => Number((await ctx.admin.query(`SELECT count(*) FROM department WHERE tenant_id=$1 AND code=$2 AND deleted_at IS NULL`, [T.tenantId, code])).rows[0].count);
+
+  it("lists codes not on file with their lines, and adds nothing on a check", async () => {
+    const tag = `N${++batch}`;
+    const rows = [good(1, tag), good(2, tag), good(3, tag)];
+    rows[0]!.department_code = "MKTG";
+    rows[1]!.department_code = "mktg";
+    rows[2]!.position_code = "CLERK";
+    const r = await ctx.services.imports.run(T.tenantId, S.hr.principal, toCsv(rows), { dryRun: true });
+    expect(r.newCodes).toEqual({ department: [{ code: "MKTG", lines: [2, 3] }], position: [{ code: "CLERK", lines: [4] }] });
+    expect(r.rows.flatMap((x) => x.errors).join(" | ")).toMatch(/"MKTG" is a new department; choose to add it or to use an existing one/);
+    expect(await deptCount("MKTG")).toBe(0);
+  });
+
+  it("adds a new one only with the import, or uses an existing one instead, as HR chose", async () => {
+    const tag = `N${++batch}`;
+    const rows = [good(1, tag), good(2, tag)];
+    rows[0]!.department_code = "MKTG";
+    rows[1]!.position_code = "ANL";
+    const resolve = { department: { MKTG: { action: "create", name: "Marketing" } }, position: { ANL: { action: "use", id: (await ctx.admin.query(`SELECT id FROM position WHERE tenant_id=$1 AND code='ANALYST'`, [T.tenantId])).rows[0].id } } };
+    const check = await ctx.services.imports.run(T.tenantId, S.hr.principal, toCsv(rows), { dryRun: true, resolve });
+    expect(check).toMatchObject({ rejected: 0, newCodes: { department: [], position: [] } });
+    expect(await deptCount("MKTG")).toBe(0); // a check never adds it
+    const done = await ctx.services.imports.run(T.tenantId, S.hr.principal, toCsv(rows), { dryRun: false, resolve });
+    expect(done).toMatchObject({ imported: 2, rejected: 0 });
+    const [d] = (await ctx.admin.query(`SELECT name FROM department WHERE tenant_id=$1 AND code='MKTG'`, [T.tenantId])).rows;
+    expect(d.name).toBe("Marketing");
+    // the "use" choice is for this file only: no ANL position was made
+    expect(Number((await ctx.admin.query(`SELECT count(*) FROM position WHERE tenant_id=$1 AND code='ANL'`, [T.tenantId])).rows[0].count)).toBe(0);
+    const audit = (await ctx.admin.query(`SELECT 1 FROM audit_log WHERE tenant_id=$1 AND action='org.department.create'`, [T.tenantId])).rows;
+    expect(audit.length).toBeGreaterThan(0);
+  });
+
+  it("refuses choices that make no sense", async () => {
+    const csv = toCsv([good(1, `N${++batch}`)]);
+    await expect(ctx.services.imports.run(T.tenantId, S.hr.principal, csv, { dryRun: true, resolve: { department: { X: { action: "create", name: "" } } } })).rejects.toMatchObject({ code: "bad_file" });
+    await expect(ctx.services.imports.run(T.tenantId, S.hr.principal, csv, { dryRun: true, resolve: { branch: {} } })).rejects.toMatchObject({ code: "bad_file" });
+    await expect(ctx.services.imports.run(T.tenantId, S.hr.principal, csv, { dryRun: true, resolve: { department: { X: { action: "use", id: "00000000-0000-0000-0000-000000000000" } } } })).rejects.toMatchObject({ code: "bad_file" });
+  });
+
+  it("catches the same name and birth date twice in the file, and names who is already on file", async () => {
+    const tag = `N${++batch}`;
+    const a = good(1, tag);
+    const twin = { ...good(2, tag), first_name: ` ${a.first_name.toUpperCase()} `, last_name: a.last_name.toLowerCase(), birth_date: a.birth_date };
+    const r = await ctx.services.imports.run(T.tenantId, S.hr.principal, toCsv([a, twin]), { dryRun: false });
+    expect(r).toMatchObject({ imported: 1, rejected: 1 });
+    expect(r.rows[0]!.errors.join(" ")).toMatch(/same name and birth date as line 2 in this file/);
+    // a later file with the same person again: the message names who is on file
+    const again = { ...good(3, tag), first_name: a.first_name, last_name: `${a.last_name}  `, birth_date: a.birth_date };
+    const r2 = await ctx.services.imports.run(T.tenantId, S.hr.principal, toCsv([again]), { dryRun: true });
+    expect(r2.rows[0]!.errors.join(" ")).toContain(`looks like ${a.first_name} ${a.last_name} (${a.employee_no}), already on file`);
+  });
+});

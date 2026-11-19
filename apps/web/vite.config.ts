@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 import { CSP_HEADER, CSP_META } from "./csp";
 
 // The app talks to the API on its own origin (/v1/...), so no CORS is needed: in development and preview the dev server forwards
@@ -15,4 +16,4 @@ const csp = (): Plugin => ({
 });
 const securityHeaders = { "Content-Security-Policy": CSP_HEADER, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY" };
 
-export default defineConfig({ plugins: [react(), csp()], server: { proxy: api }, preview: { proxy: api, headers: securityHeaders } });
+export default defineConfig({ plugins: [react(), tailwindcss(), csp()], server: { proxy: api }, preview: { proxy: api, headers: securityHeaders } });

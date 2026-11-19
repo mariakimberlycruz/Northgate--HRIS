@@ -104,6 +104,13 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     privileged: true,
     fieldRules: ["salary", "bank_account", "sss_no", "philhealth_no", "pagibig_no", "tin"],
     grants: [
+      // their own time, leave and payslips, like any worker (D194); the employee record decides whether they clock in and out
+      { permission: "attendance.read", scope: "own" },
+      { permission: "attendance.punch", scope: "own" },
+      { permission: "attendance.request", scope: "own" },
+      { permission: "leave.read", scope: "own" },
+      { permission: "leave.request", scope: "own" },
+      { permission: "payslip.read", scope: "own" },
       { permission: "coe.request", scope: "own" },
       { permission: "coe.manage", scope: "tenant" },
       { permission: "document.manage", scope: "tenant" },
@@ -143,6 +150,13 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     // salary and bank account are granted separately (BRS 4); government IDs are needed for HR records
     fieldRules: ["sss_no", "philhealth_no", "pagibig_no", "tin"],
     grants: [
+      // their own time, leave and payslips, like any worker (D194); the employee record decides whether they clock in and out
+      { permission: "attendance.read", scope: "own" },
+      { permission: "attendance.punch", scope: "own" },
+      { permission: "attendance.request", scope: "own" },
+      { permission: "leave.read", scope: "own" },
+      { permission: "leave.request", scope: "own" },
+      { permission: "payslip.read", scope: "own" },
       { permission: "coe.request", scope: "own" },
       { permission: "coe.manage", scope: "tenant" },
       { permission: "document.manage", scope: "tenant" },
@@ -175,6 +189,13 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     privileged: true,
     fieldRules: ["salary", "bank_account", "sss_no", "philhealth_no", "pagibig_no", "tin"],
     grants: [
+      // their own time, leave and payslips, like any worker (D194); the employee record decides whether they clock in and out
+      { permission: "attendance.read", scope: "own" },
+      { permission: "attendance.punch", scope: "own" },
+      { permission: "attendance.request", scope: "own" },
+      { permission: "leave.read", scope: "own" },
+      { permission: "leave.request", scope: "own" },
+      { permission: "payslip.read", scope: "own" },
       { permission: "coe.request", scope: "own" },
       { permission: "coe.manage", scope: "tenant" },
       { permission: "user.read", scope: "own" },
@@ -198,6 +219,13 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     privileged: true,
     fieldRules: ["salary"],
     grants: [
+      // their own time, leave and payslips, like any worker (D194); the employee record decides whether they clock in and out
+      { permission: "attendance.read", scope: "own" },
+      { permission: "attendance.punch", scope: "own" },
+      { permission: "attendance.request", scope: "own" },
+      { permission: "leave.read", scope: "own" },
+      { permission: "leave.request", scope: "own" },
+      { permission: "payslip.read", scope: "own" },
       { permission: "coe.request", scope: "own" },
       { permission: "user.read", scope: "own" },
       { permission: "employee.read", scope: "company" },
@@ -273,6 +301,13 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     privileged: true,
     // no field rules: the officer never reads a government number, bank account or salary (an export for a request shows only that they are on file)
     grants: [
+      // their own time, leave and payslips, like any worker (D194); the employee record decides whether they clock in and out
+      { permission: "attendance.read", scope: "own" },
+      { permission: "attendance.punch", scope: "own" },
+      { permission: "attendance.request", scope: "own" },
+      { permission: "leave.read", scope: "own" },
+      { permission: "leave.request", scope: "own" },
+      { permission: "payslip.read", scope: "own" },
       { permission: "coe.request", scope: "own" },
       { permission: "user.read", scope: "own" },
       { permission: "directory.read", scope: "tenant" },

@@ -20,24 +20,60 @@ export class EmployeesController {
   constructor(@Inject(SERVICES) private readonly s: Services) {}
 
   @Get()
-  async list(@Req() req: HttpRequest, @Query("q") q?: string, @Query("status") status?: string, @Query("limit") limit?: string, @Query("offset") offset?: string) {
+  async list(@Req() req: HttpRequest, @Query("q") q?: string, @Query("status") status?: string, @Query("limit") limit?: string, @Query("offset") offset?: string, @Query("team") team?: string) {
     const { principal } = authOf(req);
-    return this.s.employees.list(principal.tenantId, principal, { q, status, limit: intParam("limit", limit), offset: intParam("offset", offset) });
+    // team=mine: only the viewer's reporting line (D248)
+    return this.s.employees.list(principal.tenantId, principal, { q, status, limit: intParam("limit", limit), offset: intParam("offset", offset), team });
   }
 
   @Post()
   @HttpCode(201)
   async create(@Body() body: unknown, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
-    return this.s.employees.create(principal.tenantId, principal, body);
+    // createLogin: false keeps this person without a sign-in account when the company gives new hires one automatically (D241)
+    const { createLogin, ...input } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+    if (createLogin !== undefined && typeof createLogin !== "boolean") throw new DomainError(400, "validation_error", "Invalid request: createLogin is true or false.");
+    return this.s.employees.create(principal.tenantId, principal, body && typeof body === "object" ? input : body, { createLogin: createLogin !== false });
   }
 
-  /** Bulk import: { csv: "<file text>", dryRun?: true }. */
+  /** Bulk import: { csv: "<file text>", dryRun?: true, resolve?: { department?: { CODE: choice }, position?: { CODE: choice } } } (D233). */
   @Post("import")
   @HttpCode(200)
-  async import(@Body() body: { csv?: unknown; dryRun?: unknown } | undefined, @Req() req: HttpRequest) {
+  async import(@Body() body: { csv?: unknown; dryRun?: unknown; resolve?: unknown } | undefined, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
-    return this.s.imports.run(principal.tenantId, principal, body?.csv, { dryRun: body?.dryRun === true });
+    return this.s.imports.run(principal.tenantId, principal, body?.csv, { dryRun: body?.dryRun === true, resolve: body?.resolve });
+  }
+
+  /** Bulk switch for people already on file: { csv: "employee_no,clocks_in_out
+...", dryRun?: true } (D194). */
+  @Post("clocking-import")
+  @HttpCode(200)
+  async clockingImport(@Body() body: { csv?: unknown; dryRun?: unknown } | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.imports.clocking(principal.tenantId, principal, body?.csv, { dryRun: body?.dryRun === true });
+  }
+
+  /** Approvers and position levels for people already on file (D254): { csv, dryRun?: true }. */
+  @Post("approvers-import")
+  @HttpCode(200)
+  async approversImport(@Body() body: { csv?: unknown; dryRun?: unknown } | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.imports.approversAndLevels(principal.tenantId, principal, body?.csv, { dryRun: body?.dryRun === true });
+  }
+
+  /** Everyone's level and approvers in the upload's format (D254). Before ":id", so it is not read as an id. */
+  @Get("approvers-export")
+  async approversExport(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.imports.approversExport(principal.tenantId, principal);
+  }
+
+  /** Bulk salaries for people already on file: { csv, reason?, effectiveFrom?, dryRun?: true }. Payroll officer or owner (compensation.manage). */
+  @Post("compensation-import")
+  @HttpCode(200)
+  async compensationImport(@Body() body: { csv?: unknown; dryRun?: unknown; reason?: unknown; effectiveFrom?: unknown } | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.imports.compensation(principal.tenantId, principal, body);
   }
 
   @Get(":id")
@@ -56,6 +92,14 @@ export class EmployeesController {
   async employment(@Param("id") id: string, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
     return { history: await this.s.employees.employmentHistory(principal.tenantId, principal, id) };
+  }
+
+  /** A person and their manager change places (D247): { effectiveFrom?, reason, eventType?, swapPositions? }. */
+  @Post(":id/swap-with-manager")
+  @HttpCode(200)
+  async swapWithManager(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.employees.swapWithManager(principal.tenantId, principal, id, body);
   }
 
   @Post(":id/events")

@@ -24,6 +24,8 @@ export const SECTION_LABEL: Record<Section, string> = { ess: "My work", people: 
 
 export const can = (...perms: string[]) => (m: Me) => perms.some((p) => m.permissions.includes(p));
 export const anyone = () => true;
+/** Shows the web clock: the person may punch and their record says they clock in and out (D194; missing means yes). */
+export const clocksInOut = (m: Me): boolean => m.employee !== null && m.employee.clocksInOut !== false && can("attendance.punch")(m);
 
 /**
  * Roles whose work happens in the staff screens. An employee or a manager also holds "read" permissions (for their own record or their

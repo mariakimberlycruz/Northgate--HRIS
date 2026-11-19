@@ -66,10 +66,15 @@ export function MailSettingsPage({ me }: { me: Me }) {
   const s = loaded.data;
   return (
     <>
-      <PageHeading>Email settings</PageHeading>
-      <p className="muted">
-        Which mail server sends your company's e-mails. Approval notices go to each person's <strong>work e-mail</strong> (People &gt; employee); invitations and password resets go to their <strong>sign-in e-mail</strong>.
-      </p>
+      <PageHeading
+        info={
+          <p>
+            Which mail server sends your company's e-mails. Approval notices go to each person's <strong>work e-mail</strong> (People &gt; employee); invitations and password resets go to their <strong>sign-in e-mail</strong>.
+          </p>
+        }
+      >
+        Email settings
+      </PageHeading>
       {loaded.loading ? <Loading what="email settings" /> : <ErrorNote error={loaded.error} />}
       <Status message={done} />
       {s ? (

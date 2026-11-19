@@ -13,6 +13,7 @@ import { BreakdownPage, OutputsPage, RunPage, RunsPage, VariancePage } from "./p
 import { OutputsHubPage, ParallelPage } from "./payroll-outputs";
 import { AdjustmentsPage, ComponentsPage, GroupsPage, LoansPage, OpeningYtdPage } from "./payroll-setup";
 import { PayItemsPage } from "./pay-items";
+import { SalariesPage } from "./salaries";
 import { CoeQueuePage, DocumentSettingsPage } from "./documents";
 import { MailSettingsPage } from "./mail-settings";
 import { EmployeeListPage, EmployeeNewPage, EmployeeProfilePage } from "./people";
@@ -37,7 +38,7 @@ const time: RouteDef[] = [
   { pattern: "/calendar", label: "Leave calendar", section: "time", menu: true, gate: staffCan("leave.read"), render: () => <CalendarPage /> },
   { pattern: "/shifts", label: "Shifts and schedules", section: "time", menu: true, gate: staffCan("attendance.read"), render: ({ me }) => <ShiftsPage me={me} /> },
   { pattern: "/attendance", label: "Attendance", section: "time", menu: true, gate: staffCan("attendance.read"), render: ({ me }) => <AttendancePage me={me} /> },
-  { pattern: "/attendance/requests", label: "Overtime and corrections", section: "time", menu: true, gate: staffCan("attendance.read"), render: ({ me }) => <RequestsPage me={me} /> },
+  { pattern: "/attendance/requests", label: "Time requests", section: "time", menu: true, gate: staffCan("attendance.read"), render: ({ me }) => <RequestsPage me={me} /> },
   { pattern: "/workflows", label: "Approval workflows", section: "time", menu: true, gate: staffCan("workflow.manage"), render: ({ me }) => <WorkflowsHomePage me={me} /> },
   { pattern: "/workflows/tree", label: "Approval tree", section: "time", gate: staffCan("workflow.manage"), render: ({ query }) => <ApprovalTreePage initialKey={query.get("key") ?? undefined} /> },
   { pattern: "/workflows/approvers", label: "Approver per employee", section: "time", gate: staffCan("workflow.manage"), render: () => <ApproversPage /> },
@@ -53,6 +54,7 @@ const payroll: RouteDef[] = [
   { pattern: "/payroll/runs/:id/variance", label: "Variance", section: "payroll", gate: pay, render: ({ me, params }) => <VariancePage me={me} id={params["id"]!} /> },
   { pattern: "/payroll/runs/:id/people/:eid", label: "Pay breakdown", section: "payroll", gate: pay, render: ({ me, params }) => <BreakdownPage me={me} id={params["id"]!} employeeId={params["eid"]!} /> },
   { pattern: "/payroll/groups", label: "Pay groups", section: "payroll", menu: true, gate: pay, render: ({ me }) => <GroupsPage me={me} /> },
+  { pattern: "/payroll/salaries", label: "Salaries in bulk", section: "payroll", menu: true, gate: staffCan("compensation.manage"), render: ({ me }) => <SalariesPage me={me} /> },
   { pattern: "/payroll/components", label: "Components", section: "payroll", menu: true, gate: pay, render: ({ me }) => <ComponentsPage me={me} /> },
   { pattern: "/payroll/pay-items", label: "Pay items", section: "payroll", menu: true, gate: pay, render: ({ me }) => <PayItemsPage me={me} /> },
   { pattern: "/payroll/loans", label: "Loans", section: "payroll", menu: true, gate: pay, render: ({ me }) => <LoansPage me={me} /> },

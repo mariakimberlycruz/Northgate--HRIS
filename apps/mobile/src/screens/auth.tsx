@@ -3,7 +3,7 @@ import * as LocalAuthentication from "expo-local-authentication";
 import { useEffect, useState } from "react";
 import { Image, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { activate, ApiError, beginEnrollment, confirmEnrollment, getServer, login, logout, messageOf, prefs, saveText, setServer, startSession } from "../lib/api";
+import { activate, ApiError, beginEnrollment, changeStartingPassword, confirmEnrollment, getServer, login, logout, messageOf, prefs, saveText, setServer, startSession } from "../lib/api";
 import { Body, Button, Card, ErrorNote, Loading, Note, SecretBox, T, TextField, useAction } from "../ui/kit";
 import { useTheme } from "../ui/theme";
 
@@ -46,6 +46,7 @@ export function LoginScreen() {
   const [busy, setBusy] = useState(false);
   const [enrolling, setEnrolling] = useState(false);
   const [activating, setActivating] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const [showServer, setShowServer] = useState(false);
   const [server, setServerText] = useState(getServer());
 
@@ -61,7 +62,9 @@ export function LoginScreen() {
       await setServer(o?.srv ?? server);
       const r = await login({ tenantSlug: t.trim(), email: (o?.mail ?? email).trim(), password: o?.pw ?? password, ...(needCode ? { totpCode: totpCode.trim() } : {}) });
       await prefs.set("company", t.trim());
-      if (r.needsEnrollment) setEnrolling(true);
+      setPassword("");
+      if (r.needsPasswordChange) setChoosing(true);
+      else if (r.needsEnrollment) setEnrolling(true);
     } catch (err) {
       if (err instanceof ApiError && err.code === "mfa_required") {
         setNeedCode(true);
@@ -73,6 +76,7 @@ export function LoginScreen() {
   }
 
   if (enrolling) return <EnrollmentScreen />;
+  if (choosing) return <ChooseOwnPasswordScreen onEnroll={() => { setChoosing(false); setEnrolling(true); }} onCancel={() => { void logout(); setChoosing(false); }} />;
   if (activating) return <ActivateScreen onDone={() => setActivating(false)} />;
   return (
     <Frame title="Sign in to Northgate HRIS">
@@ -168,6 +172,34 @@ export function EnrollmentScreen() {
 }
 
 /** Choose a password from an invitation or reset link (paste the whole link, or type the company and the token). */
+/** After signing in with the company's starting password (D239): the person chooses their own before anything else. Same as the web app. */
+export function ChooseOwnPasswordScreen({ onEnroll, onCancel }: { onEnroll: () => void; onCancel: () => void }) {
+  const [pw, setPw] = useState("");
+  const [again, setAgain] = useState("");
+  const act = useAction();
+  return (
+    <Frame title="Choose your own password" intro="You signed in with your company's starting password. Choose a password only you know; you will use it from now on.">
+      <Card>
+        <TextField label="New password" hint="Your company sets the minimum length. A long phrase is best." value={pw} onChange={setPw} secure autoCapitalize="none" autoComplete="new-password" />
+        <TextField label="Repeat the new password" value={again} onChange={setAgain} secure autoCapitalize="none" autoComplete="new-password" error={again && pw !== again ? "The passwords do not match." : null} />
+        <ErrorNote error={act.error} />
+        <Button
+          kind="primary"
+          label="Save and continue"
+          busy={act.busy}
+          disabled={!pw || pw !== again}
+          onPress={async () => {
+            let enroll = false;
+            const ok = await act.run(async () => { enroll = (await changeStartingPassword(pw)).needsEnrollment; });
+            if (ok && enroll) onEnroll();
+          }}
+        />
+        <Button kind="ghost" label="Back to sign in" onPress={onCancel} />
+      </Card>
+    </Frame>
+  );
+}
+
 export function ActivateScreen({ onDone }: { onDone: () => void }) {
   const [link, setLink] = useState("");
   const [pw, setPw] = useState("");

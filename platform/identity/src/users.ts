@@ -1,8 +1,9 @@
 import { DomainError, notFound } from "@northgate/validation";
 import { newId, recordSecurityEvent, type Clock, type Db, type Tx } from "@northgate/platform-db";
 import { revokeSessionsInTx } from "./sessions.js";
-import { OWNER_ONLY_ROLES } from "./rbac.js";
+import { MFA_REQUIRED_ROLES, OWNER_ONLY_ROLES } from "./rbac.js";
 import { randomToken, sha256Hex } from "./tokens.js";
+import { STARTING_PASSWORD_DAYS } from "./accounts.js";
 
 export interface UserView {
   id: string;
@@ -11,6 +12,8 @@ export interface UserView {
   status: "invited" | "active" | "disabled";
   roles: string[];
   mfaEnrolled: boolean;
+  /** Signs in with the company's starting password and must choose their own first (D239). */
+  startingPassword: boolean;
 }
 
 export interface Actor {
@@ -40,9 +43,10 @@ const toView = (r: Record<string, any>, roles: string[]): UserView => ({
   status: r["status"],
   roles,
   mfaEnrolled: r["mfa_enrolled_at"] != null,
+  startingPassword: r["must_change_password"] === true,
 });
 
-const USER_COLUMNS = `id, email, display_name, status, mfa_enrolled_at`;
+const USER_COLUMNS = `id, email, display_name, status, mfa_enrolled_at, must_change_password`;
 
 /** What re-enabling an account asks of the seat rules (SeatService supplies it; identity does not depend on the tenant package's counter). */
 export interface ReEnableSeatGuard {
@@ -311,6 +315,31 @@ export class UserService {
       const revoked = (await revokeSessionsInTx(tx, { userId }, "password_reset", now)).length;
       await this.audited(tx, tenantId, actor, "user.password_reset", userId, { sessionsEnded: revoked, linkExpires: expiresAt.toISOString() });
       return { inviteToken: token, expiresAt, revoked };
+    });
+  }
+
+  /**
+   * Gives the person the company's starting password again (D239), for someone with no e-mail who forgot theirs or let it expire: their
+   * password is replaced by the starting one, which they must change at the next sign-in, and their sessions end. Not for a role that needs
+   * two-step verification (use the e-mailed reset for staff).
+   */
+  async giveStartingPassword(tenantId: string, userId: string, actor: Actor): Promise<{ expiresAt: Date; revoked: number }> {
+    return this.db.withTenant(tenantId, async (tx) => {
+      await this.lockTarget(tx, userId, actor, ["active", "invited"]);
+      const roles = (await roleKeysForUsers(tx, [userId])).get(userId) ?? [];
+      if (roles.some((r) => MFA_REQUIRED_ROLES.has(r))) throw new DomainError(409, "staff_account", "Staff accounts use the e-mailed password reset, not the starting password.");
+      const [cfg] = await tx.query(`SELECT starting_password_hash FROM account_setting WHERE deleted_at IS NULL`);
+      if (!cfg?.["starting_password_hash"]) throw new DomainError(409, "starting_password_needed", "Set a starting password first.");
+      const now = this.clock.now();
+      const expiresAt = new Date(now.getTime() + STARTING_PASSWORD_DAYS * 24 * 3600_000);
+      await tx.query(
+        `UPDATE app_user SET password_hash = $2, status = 'active', must_change_password = true, starting_password_expires_at = $3, invite_token_hash = NULL,
+                invite_expires_at = NULL, failed_login_count = 0, locked_until = NULL, updated_by = $4 WHERE id = $1`,
+        [userId, cfg["starting_password_hash"], expiresAt, actor.userId],
+      );
+      const revoked = (await revokeSessionsInTx(tx, { userId }, "starting_password_given", now)).length;
+      await this.audited(tx, tenantId, actor, "user.starting_password_given", userId, { sessionsEnded: revoked, expires: expiresAt.toISOString() });
+      return { expiresAt, revoked };
     });
   }
 }

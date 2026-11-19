@@ -26,7 +26,7 @@ describe("setting up the approvals", () => {
     await expect(A().setupWorkflows(t.T.tenantId, t.emp.principal)).rejects.toMatchObject({ status: 403 });
     const fresh = await ctx.newTenant("attwf1", { seatLimit: 10 });
     const hr = (await import("./hr-helpers")).principalOfOwner(ctx, fresh);
-    expect((await A().setupWorkflows(fresh.tenantId, await hr)).created.sort()).toEqual(["attendance_correction", "overtime_request"]);
+    expect((await A().setupWorkflows(fresh.tenantId, await hr)).created.sort()).toEqual(["attendance_correction", "overtime_request", "schedule_change"]);
     expect(await A().setupWorkflows(fresh.tenantId, await hr)).toEqual({ created: [] });
   });
 });

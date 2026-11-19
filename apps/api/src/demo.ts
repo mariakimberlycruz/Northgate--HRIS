@@ -6,6 +6,7 @@ import pg from "pg";
 import { createSecrets, createStorageFromSettings, kmsOptionsFromEnv, type StorageAdapter } from "@northgate/platform-adapters";
 import type { Principal } from "@northgate/platform-identity";
 import { loadConfig } from "@northgate/validation";
+import { OutboxService } from "@northgate/platform-jobs";
 import { buildServices, type Services } from "./compose.js";
 
 /**
@@ -13,6 +14,7 @@ import { buildServices, type Services } from "./compose.js";
  *
  *   ROLE=demo node dist/demo.js seed      creates it and prints the sign-in details (once)
  *   ROLE=demo node dist/demo.js cleanup   removes it, every row and every stored file, as if it had never been made
+ *   ROLE=demo node dist/demo.js hr-desk   adds only the HR manager's desk (seedHrDesk) to a demo company seeded before it existed
  *
  * Everything in it is made up: names, numbers, salaries, bank accounts, government numbers. No statutory figure is typed in here; the statutory
  * rules come from the Country Pack manifest, as data, marked "unverified" (BRS A8): the figures it produces are for demonstration only.
@@ -35,6 +37,11 @@ export interface DemoSummary {
   employees: number;
   payPeriod: { start: string; end: string; pay: string };
   pendingLeave: { employee: string; start: string; end: string };
+  /** The month of time, leave and approval scenarios (see seedMonth), and the finished pay run that gives everyone a payslip. */
+  month: { from: string; to: string; scenarios: string[] };
+  samplePayRuns: { runs: Array<{ start: string; end: string; pay: string }>; payslips: number };
+  /** The made-up government numbers given to each person, printed once with the sign-ins. They belong to nobody. */
+  people: Array<{ name: string; employeeNo: string; email: string; department: string; position: string; type: string; sssNo: string; philhealthNo: string; pagibigNo: string; tin: string }>;
 }
 
 interface Person {
@@ -109,14 +116,17 @@ export function newDemoPassword(): string {
   return `Demo-${randomBytes(9).toString("base64url")}-1a`;
 }
 
-/** The business day that starts the pay period the walkthrough runs: the first half of last month, so punches are all in the past. */
+/** The half month the walkthrough runs: the latest one that has ended (1-15 or 16-end of month, Manila), so its punches are all in the past. */
 export function demoPeriod(now: Date): { start: string; end: string; pay: string } {
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
-  const first = new Date(Date.UTC(m === 0 ? y - 1 : y, m === 0 ? 11 : m - 1, 1));
-  const start = iso(first);
-  return { start, end: addDays(start, 14), pay: addDays(start, 19) };
+  const today = manilaToday(now);
+  const [start, end] = Number(today.slice(8)) > 15 ? [`${today.slice(0, 8)}01`, `${today.slice(0, 8)}15`] : halfBefore(`${today.slice(0, 8)}01`);
+  return { start, end, pay: addDays(end, 5) };
 }
+/** The half month that ends the day before `start` (which is the 1st or the 16th). */
+const halfBefore = (start: string): [string, string] => {
+  const end = addDays(start, -1);
+  return [Number(end.slice(8)) === 15 ? `${end.slice(0, 8)}01` : `${end.slice(0, 8)}16`, end];
+};
 
 export async function seedDemo(services: Services, o: { manifest: unknown; password?: string }): Promise<DemoSummary> {
   const password = o.password ?? newDemoPassword();
@@ -171,11 +181,13 @@ export async function seedDemo(services: Services, o: { manifest: unknown; passw
     position[title] = (await services.org.create(T, hr, "position", { code, title }))["id"] as string;
   }
   const empId: Record<string, string> = {};
+  const idsOf: Record<string, ReturnType<typeof fakeIds>> = {};
   let managerId: string | undefined;
   const ordered = [...PEOPLE.filter((p) => p.manager), ...PEOPLE.filter((p) => !p.manager)];
   let n = 0;
   for (const p of ordered) {
     n++;
+    idsOf[emailOf(p)] = fakeIds(n);
     const userId = p.role ? await loginOf(T, emailOf(p)) : undefined;
     const e = await services.employees.create(T, hr, {
       firstName: p.first,
@@ -215,6 +227,9 @@ export async function seedDemo(services: Services, o: { manifest: unknown; passw
   const P = services.payroll;
   const c = (x: Record<string, unknown>) => P.createComponent(T, owner, x);
   await c({ code: "RICE", name: "Rice allowance", kind: "earning", source: "allowance", taxable: true, sortOrder: 5 });
+  // approved overtime and night hours, paid by the pack's own rules (unverified data, not figures typed in here)
+  await c({ code: "OT", name: "Overtime pay", kind: "earning", source: "rule", ruleKey: "ph.overtime_pay", taxable: true, sortOrder: 6 });
+  await c({ code: "ND", name: "Night differential", kind: "earning", source: "rule", ruleKey: "ph.night_differential", taxable: true, sortOrder: 7 });
   await c({ code: "SSS_EE", name: "SSS employee", kind: "deduction", source: "rule", ruleKey: "ph.sss_employee", preTax: true, monthlyBasis: "split", remitAgency: "sss", remitPart: "employee", sortOrder: 10 });
   await c({ code: "SSS_ER", name: "SSS employer", kind: "employer_contribution", source: "rule", ruleKey: "ph.sss_employer", monthlyBasis: "split", remitAgency: "sss", remitPart: "employer", sortOrder: 10 });
   await c({ code: "SSS_EC", name: "SSS EC", kind: "employer_contribution", source: "rule", ruleKey: "ph.sss_ec", monthlyBasis: "split", remitAgency: "sss", remitPart: "ec", sortOrder: 11 });
@@ -225,8 +240,12 @@ export async function seedDemo(services: Services, o: { manifest: unknown; passw
   const group = (await P.createGroup(T, owner, { code: "SEMI", name: "Semi-monthly", frequency: "semi_monthly", hoursPerDay: "8" })).id;
   for (const p of PEOPLE) await P.addMember(T, owner, group, { employeeId: empId[emailOf(p)]!, effectiveFrom: p.hired });
 
-  // ---- time and attendance: a day shift for everyone and a half month of punches ----
+  // ---- time and attendance: a day shift for everyone, and punches from the sample pay period up to yesterday ----
   const period = demoPeriod(now);
+  const samples = samplePeriods(period.start, SAMPLE_RUNS);
+  const todayPh = manilaToday(now);
+  const month = { from: addDays(todayPh, -SCENARIO_DAYS), to: addDays(todayPh, -1) };
+  const scripted = new Set<string>(SCRIPTED.map((x) => x.first));
   const A = services.attendance;
   await A.setupWorkflows(T, hr);
   const shift = (await A.createShift(T, hr, { code: "DAY", name: "Day shift", kind: "fixed", start: "08:00", end: "17:00", breakMinutes: 60 })).id;
@@ -236,12 +255,13 @@ export async function seedDemo(services: Services, o: { manifest: unknown; passw
   const noOf = new Map(numbers.map((r) => [r["id"] as string, r["employee_no"] as string]));
   PEOPLE.forEach((p, i) => {
     const no = noOf.get(empId[emailOf(p)]!)!;
-    for (let d = period.start; d <= period.end; d = addDays(d, 1)) {
+    for (let d = samples[0]!.start; d <= month.to; d = addDays(d, 1)) {
       if (weekday(d) === 0 || weekday(d) === 6 || d < p.hired) continue;
-      const k = (Number(d.slice(8)) + i) % 11; // a few lates, an undertime and one absence each, spread across people
-      if (k === 0 && i % 3 === 0) continue; // absent
-      rows.push({ employeeNo: no, punchedAt: stamp(d, k === 1 ? "08:25" : "07:58"), direction: "in" });
-      rows.push({ employeeNo: no, punchedAt: stamp(d, k === 2 ? "16:00" : k === 3 ? "19:00" : "17:02"), direction: "out" });
+      if (scripted.has(p.first) && d >= month.from) continue; // their last three months are written scenario by scenario below
+      const r = routineDay(d, i);
+      if (!r) continue; // absent
+      rows.push({ employeeNo: no, punchedAt: stamp(d, r[0]), direction: "in" });
+      rows.push({ employeeNo: no, punchedAt: stamp(d, r[1]), direction: "out" });
     }
   });
   const imported = await A.importPunches(T, hr, { rows });
@@ -255,16 +275,374 @@ export async function seedDemo(services: Services, o: { manifest: unknown; passw
   await L.createPolicy(T, hr, { leaveTypeId: vl, name: "Vacation (demo policy)", schedule: "front_loaded", daysPerPeriod: "10", accrueFrom: "2026-01-01", carryOverMaxDays: "5" });
   await L.createPolicy(T, hr, { leaveTypeId: sl, name: "Sick (demo policy)", schedule: "front_loaded", daysPerPeriod: "7", accrueFrom: "2026-01-01" });
   await L.runDaily(T, today);
+
+  // ---- the calendar (D228): made-up sample holidays, never an official proclamation (HR enters the real ones). Dated past the leave
+  // requests and the pay period seeded here so no demo figure moves; the one this month is a special working day, which leave and pay
+  // treat as an ordinary day. A few people have birthday greetings switched on, so birthdays show too. ----
+  const weekdayFrom = (d: string) => {
+    while (weekday(d) === 0 || weekday(d) === 6) d = addDays(d, 1);
+    return d;
+  };
+  const sample = "Demo data: made up, not an official proclamation";
+  // tomorrow, so the calendar shows one straight away (a special working day: leave and pay treat it as an ordinary day)
+  await L.addHoliday(T, hr, { date: addDays(todayPh, 1), name: "Sample: company founding day", dayType: "special_working", source: sample });
+  await L.addHoliday(T, hr, { date: weekdayFrom(addDays(todayPh, 40)), name: "Sample: regular holiday", dayType: "regular_holiday", source: sample });
+  await L.addHoliday(T, hr, { date: weekdayFrom(addDays(todayPh, 55)), name: "Sample: special non-working day", dayType: "special_nonworking", source: sample });
+  const celebrants = PEOPLE.filter((p) => ["Grace", "Jun", "Joy", "Ramon", "Ana"].includes(p.first)).map((p) => empId[emailOf(p)]!);
+  await services.db.withTenant(T, (tx) => tx.query(`UPDATE employee SET celebrate_birthday = true, celebrate_birthday_at = $2 WHERE id = ANY($1::uuid[])`, [celebrants, now]));
+  // Jun's birthday is moved to the day the demo is seeded, so a birthday shows today (a leap year of birth, so 29 February works too)
+  const jun = PEOPLE.find((p) => p.first === "Jun")!;
+  await services.db.withTenant(T, (tx) => tx.query(`UPDATE employee SET birth_date = $2::date WHERE id = $1`, [empId[emailOf(jun)], `1992-${todayPh.slice(5)}`]));
+
   const ana = PEOPLE.find((p) => p.first === "Ana")!;
-  let start = addDays(today, 14);
+  let start = addDays(todayPh, 14);
   while (weekday(start) !== 1) start = addDays(start, 1);
   const end = addDays(start, 1);
   await L.request(T, await principal(T, emailOf(ana)), { leaveTypeId: vl, startDate: start, endDate: end, reason: "Family trip (demo data)" });
 
+  // ---- three months of every time, leave and approval scenario for Ana and Jun, and offset as a leave type (D174) ----
+  const scenarios = await seedMonth(services, {
+    T, hr, month, today: todayPh, now, noOf, empId, emailOf, principal,
+    leaveTypes: { vl, sl }, payEnd: period.end,
+  });
+
+  // ---- the HR manager's desk: a team, requests waiting for her, and a full day of attendance today ----
+  scenarios.push(...(await seedHrDesk(services, T, now)));
+
+  // ---- three months of finished pay runs before the walkthrough's, oldest first, so everyone has six payslips ----
+  const approverP = await principal(T, emailOf(PEOPLE[2]!));
+  let payslips = 0;
+  for (const [i, sample] of samples.entries()) {
+    const run = await P.createRun(T, officer, { payGroupId: group, periodStart: sample.start, periodEnd: sample.end, payDate: sample.pay });
+    const r = await P.compute(T, officer, run.id, {});
+    if (r.errors > 0) throw new Error(`demo pay run ${sample.start} to ${sample.end} had ${r.errors} errors`);
+    await P.review(T, officer, run.id, { comment: "Sample run (demo data)" });
+    await P.approve(T, approverP, run.id);
+    await P.lock(T, approverP, run.id);
+    const slips = await services.payrollOutputs.generatePayslips(T, officer, run.id);
+    payslips += slips.generated + slips.unchanged;
+    await P.markPaid(T, approverP, run.id, { paymentReference: `DEMO-SAMPLE-PAYMENT-${i + 1}` });
+  }
+
   // ---- privacy: an access request waiting for the data protection officer ----
   await services.privacy.requests.create(T, dpo, { employeeId: empId[emailOf(PEOPLE.find((p) => p.first === "Jun")!)]!, requestType: "access", channel: "email", details: "Asked for a copy of the data held about them (demo data)." });
 
-  return { company: DEMO_SLUG, platform: DEMO_PLATFORM_SLUG, password, accounts: [...accounts, ...extra], employees: PEOPLE.length, payPeriod: period, pendingLeave: { employee: "Ana Reyes", start, end } };
+  const people = ordered.map((p) => ({
+    name: `${p.first} ${p.last}`, employeeNo: noOf.get(empId[emailOf(p)]!)!, email: emailOf(p), department: DEPTS.find(([c]) => c === p.dept)![1], position: p.position, type: p.type, ...idsOf[emailOf(p)]!,
+  }));
+  return {
+    company: DEMO_SLUG, platform: DEMO_PLATFORM_SLUG, password, accounts: [...accounts, ...extra], employees: PEOPLE.length, payPeriod: period, pendingLeave: { employee: "Ana Reyes", start, end },
+    month: { ...month, scenarios }, samplePayRuns: { runs: samples, payslips }, people,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// Three months of scenarios (D175). Ana Reyes and Jun Dela Cruz (both report to Ben Aquino) get the last 90 days, in three 30-day blocks, so every
+// screen has something to show: on time, late, undertime, overtime (approved, waiting, rejected, cancelled), an absence with and without
+// leave, a missing time out fixed by a correction (approved and waiting), a missing time in, a half day, a rest-day shift, a late-night
+// shift, vacation and sick leave, offset (a leave type, D174) used and waiting, and leave rejected and cancelled. Everything made up.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+/** An ordinary day for the person at `i` in PEOPLE: a few lates, an undertime, some overtime and one absence each, spread across people. Null is absent. */
+function routineDay(d: string, i: number): [string, string] | null {
+  const k = (Number(d.slice(8)) + i) % 11;
+  if (k === 0 && i % 3 === 0) return null;
+  return [k === 1 ? "08:25" : "07:58", k === 2 ? "16:00" : k === 3 ? "19:00" : "17:02"];
+}
+
+const SCRIPTED = [{ first: "Ana" }, { first: "Jun" }] as const;
+const manilaToday = (now: Date): string => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(now);
+
+const SAMPLE_RUNS = 6; // three months of semi-monthly runs
+const SCENARIO_DAYS = 90; // three blocks of 30 days
+
+/** The `n` half months before the walkthrough's period, oldest first: the finished sample runs, each paid five days after it ends. */
+export function samplePeriods(walkthroughStart: string, n: number): Array<{ start: string; end: string; pay: string }> {
+  const out: Array<{ start: string; end: string; pay: string }> = [];
+  let start = walkthroughStart;
+  for (let i = 0; i < n; i++) {
+    const [s, e] = halfBefore(start);
+    out.unshift({ start: s, end: e, pay: addDays(e, 5) });
+    start = s;
+  }
+  return out;
+}
+
+interface MonthContext {
+  T: string;
+  hr: Principal;
+  month: { from: string; to: string };
+  today: string;
+  now: Date;
+  noOf: Map<string, string>;
+  empId: Record<string, string>;
+  emailOf: (p: Person) => string;
+  principal: (tenantId: string, email: string) => Promise<Principal>;
+  leaveTypes: { vl: string; sl: string };
+  /** The walkthrough's pay period ends here: no punch may still be missing on or before it, or that run cannot be locked. */
+  payEnd: string;
+}
+
+async function seedMonth(services: Services, c: MonthContext): Promise<string[]> {
+  const { T, hr, month, today } = c;
+  const A = services.attendance;
+  const L = services.leave;
+  const W = services.workflow;
+  const person = (first: string) => PEOPLE.find((p) => p.first === first)!;
+  const [ana, jun, ben] = [person("Ana"), person("Jun"), person("Ben")];
+  const pAna = await c.principal(T, c.emailOf(ana));
+  const pJun = await c.principal(T, c.emailOf(jun));
+  const pBen = await c.principal(T, c.emailOf(ben));
+  const idOf = (p: Person) => c.empId[c.emailOf(p)]!;
+  const noOfP = (p: Person) => c.noOf.get(idOf(p))!;
+  const done: string[] = [];
+
+  // offset: a company leave type with a small starting credit; HR adds days earned for overtime at the start of each block
+  const ofs = (await L.createType(T, hr, { code: "OFS", name: "Offset", dayCount: "working", allowHalfDay: true })).id;
+  await L.createPolicy(T, hr, { leaveTypeId: ofs, name: "Offset (demo policy)", schedule: "front_loaded", daysPerPeriod: "1", accrueFrom: "2026-01-01" });
+  await L.runDaily(T, today);
+
+  const rows: Array<{ employeeNo: string; punchedAt: string; direction: "in" | "out" }> = [];
+  const day = (p: Person, d: string, tin: string | null, tout: string | null) => {
+    if (tin) rows.push({ employeeNo: noOfP(p), punchedAt: stamp(d, tin), direction: "in" });
+    if (tout) rows.push({ employeeNo: noOfP(p), punchedAt: stamp(d, tout), direction: "out" });
+  };
+  // Ana: position in a block's working days -> what happened that day
+  const anaPlan: Record<number, [string | null, string | null]> = {
+    1: ["08:22", "17:04"], // late
+    2: ["07:57", "19:30"], // overtime, approved
+    4: ["07:59", "16:00"], // undertime
+    5: [null, null], // sick, approved
+    7: ["08:01", null], // missing time out, correction approved
+    8: [null, null], // vacation, approved (2 days)
+    9: [null, null],
+    11: ["07:55", "20:00"], // overtime, rejected
+    12: ["13:00", "17:02"], // half day, sick in the morning
+    14: [null, null], // offset, approved
+    15: ["08:40", "17:05"], // late
+    16: ["07:58", "19:00"], // overtime: waiting in the latest block, approved before
+    17: ["08:02", null], // missing time out: correction waiting in the latest block, approved before
+    19: ["07:56", "18:30"], // overtime, cancelled
+  };
+  // Jun: regular days, a late night, an absence (sick leave in older blocks, none filed in the latest), a missing time in, a rest-day shift
+  const junPlan: Record<number, [string | null, string | null]> = {
+    3: ["08:15", "17:00"], // late
+    6: [null, null], // absent
+    10: [null, "17:03"], // missing time in, correction
+    13: ["13:00", "23:30"], // late-night shift (night hours), overtime
+    18: ["08:31", "17:02"], // late
+  };
+
+  // pendFix: in the latest block, the day whose missing punch is still waiting for a correction (after the walkthrough's period)
+  interface Block { from: string; to: string; workdays: string[]; restDay: string | undefined; latest: boolean; pendFix: string | null }
+  const blocks: Block[] = [];
+  const count = SCENARIO_DAYS / 30;
+  for (let b = 0; b < count; b++) {
+    const from = addDays(month.from, b * 30);
+    const to = b === count - 1 ? month.to : addDays(from, 29);
+    const workdays: string[] = [];
+    const saturdays: string[] = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      if (weekday(d) >= 1 && weekday(d) <= 5) workdays.push(d);
+      if (weekday(d) === 6) saturdays.push(d);
+    }
+    const lastWd = workdays[workdays.length - 1];
+    const pendFix = b === count - 1 && lastWd && lastWd > c.payEnd ? lastWd : null;
+    blocks.push({ from, to, workdays, restDay: saturdays[saturdays.length - 1], latest: b === count - 1, pendFix });
+  }
+  for (const blk of blocks) {
+    blk.workdays.forEach((d, i) => {
+      if (d === blk.pendFix) {
+        day(ana, d, "08:02", null); // missing time out, correction waiting
+        day(jun, d, null, "17:03"); // missing time in, correction waiting
+        return;
+      }
+      const moved = blk.pendFix !== null; // the waiting fixes moved to pendFix, so these two days are ordinary
+      const a = moved && i === 17 ? undefined : anaPlan[i];
+      if (a) day(ana, d, a[0], a[1]);
+      else day(ana, d, i % 2 ? "07:58" : "08:04", i % 3 ? "17:03" : "17:10");
+      const j = moved && i === 10 ? undefined : junPlan[i];
+      if (j) day(jun, d, j[0], j[1]);
+      else day(jun, d, "07:52", "17:01");
+    });
+    if (blk.restDay) day(jun, blk.restDay, "08:00", "14:00"); // worked on a rest day
+  }
+  // today: clocked in, not out yet (only if that time has already passed)
+  if (weekday(today) >= 1 && weekday(today) <= 5) {
+    for (const [p, t] of [[ana, "08:03"], [jun, "07:56"], [ben, "07:50"]] as const) {
+      if (Date.parse(stamp(today, t)) < c.now.getTime()) day(p, today, t, null);
+    }
+  }
+  const imported = await A.importPunches(T, hr, { rows });
+  if (imported.errors.length > 0) throw new Error(`demo scenario punches failed: ${JSON.stringify(imported.errors.slice(0, 3))}`);
+
+  // requests, filed by the employees themselves, decided by their manager
+  const approve = (instanceId: string) => W.approve(T, pBen.userId, instanceId, "Approved (demo data)");
+  const reject = (instanceId: string, why: string) => W.reject(T, pBen.userId, instanceId, why);
+  const ot = (p: Principal, workDate: string, minutes: number, reason: string) => A.requestOvertime(T, p, { workDate, minutes, reason: `${reason} (demo data)` });
+  const fix = (p: Principal, workDate: string, direction: "in" | "out", time: string, reason: string) => A.requestCorrection(T, p, { workDate, direction, correctedAt: stamp(workDate, time), reason: `${reason} (demo data)` });
+  const leave = (p: Principal, leaveTypeId: string, startDate: string, endDate: string, reason: string, dayPart?: "am" | "pm") =>
+    L.request(T, p, { leaveTypeId, startDate, endDate, reason: `${reason} (demo data)`, ...(dayPart ? { dayPart } : {}) });
+
+  for (const blk of blocks) {
+    const wd = (i: number) => blk.workdays[Math.min(i, blk.workdays.length - 1)]!;
+    // waiting in the latest block; already decided (approved) in the older ones
+    const keep = async (instanceId: string) => {
+      if (!blk.latest) await approve(instanceId);
+    };
+    await L.adjust(T, hr, idOf(ana), { leaveTypeId: ofs, days: "1.50", reason: "Offset earned for approved overtime (demo data)", effectiveDate: blk.from });
+
+    await approve((await ot(pAna, wd(2), 150, "Month-end inventory")).workflowInstanceId);
+    await reject((await ot(pAna, wd(11), 180, "Stayed for a client call")).workflowInstanceId, "Not pre-approved; please file before the work (demo data)");
+    await keep((await ot(pAna, wd(16), 120, "Finishing the delivery schedule")).workflowInstanceId);
+    await A.cancelOvertime(T, pAna, (await ot(pAna, wd(19), 90, "Filed by mistake")).id);
+    await approve((await fix(pAna, wd(7), "out", "17:05", "Forgot to clock out")).workflowInstanceId);
+    const anaFix = await fix(pAna, blk.pendFix ?? wd(17), "out", "17:06", "The kiosk was offline");
+    if (!blk.pendFix) await approve(anaFix.workflowInstanceId);
+    await approve((await leave(pAna, c.leaveTypes.sl, wd(5), wd(5), "Fever")).workflowInstanceId!);
+    await approve((await leave(pAna, c.leaveTypes.vl, wd(8), wd(9), "Out of town")).workflowInstanceId!);
+    await approve((await leave(pAna, c.leaveTypes.sl, wd(12), wd(12), "Doctor's appointment", "am")).workflowInstanceId!);
+    await approve((await leave(pAna, ofs, wd(14), wd(14), "Offset for the inventory overtime")).workflowInstanceId!);
+
+    await keep((await ot(pJun, wd(13), 390, "Night inventory count")).workflowInstanceId);
+    if (blk.restDay) await keep((await ot(pJun, blk.restDay, 360, "Saturday stock delivery")).workflowInstanceId);
+    const junFix = await fix(pJun, blk.pendFix ?? wd(10), "in", "07:58", "Badge not read at the door");
+    if (!blk.pendFix) await approve(junFix.workflowInstanceId);
+    if (!blk.latest) await approve((await leave(pJun, c.leaveTypes.sl, wd(6), wd(6), "Flu")).workflowInstanceId!);
+  }
+  done.push("Ana, every 30 days: on time, late, undertime, sick leave, 2 days vacation, a half day, offset used, overtime approved / rejected / cancelled, a missing time out fixed");
+  done.push("Jun, every 30 days: late, a late-night shift, a rest-day shift, a missing time in; sick leave in the older months, an absence with no leave in the latest");
+  done.push("Latest 30 days still waiting for Ben Aquino (manager): Ana's overtime and correction, Jun's two overtime requests and correction");
+
+  // future leave: offset and vacation waiting, one rejected and one cancelled (Ana's 2-day vacation waiting is made by the main seed)
+  let next = addDays(today, 21);
+  while (weekday(next) !== 1) next = addDays(next, 1);
+  await leave(pAna, ofs, addDays(next, 3), addDays(next, 3), "Offset for the delivery overtime");
+  await reject((await leave(pAna, c.leaveTypes.vl, addDays(next, 7), addDays(next, 7), "Long weekend")).workflowInstanceId!, "Stock count that day (demo data)");
+  await L.cancel(T, pAna, (await leave(pAna, c.leaveTypes.vl, addDays(next, 8), addDays(next, 8), "Plans changed")).id, "Plans changed (demo data)");
+  await leave(pJun, c.leaveTypes.vl, addDays(next, 1), addDays(next, 2), "Family event");
+  done.push("Future leave: Ana's vacation and offset and Jun's vacation waiting, one vacation rejected, one cancelled");
+
+  await applyOutcomes(services, T);
+  for (const p of [ana, jun]) await A.recompute(T, hr, idOf(p), { from: month.from, to: today });
+  return done;
+}
+
+/** Decisions take effect through the outbox; apply them now (the worker would do it a moment later anyway, and acts once). */
+async function applyOutcomes(services: Services, T: string): Promise<void> {
+  for (const topic of ["workflow.approved", "workflow.rejected", "workflow.cancelled"]) {
+    const box = new OutboxService(services.db, services.clock, { topicPrefix: topic, tenantId: T });
+    box.register(topic, (m) => services.leave.onWorkflowOutcome(m));
+    box.register(topic, (m) => services.attendance.onWorkflowOutcome(m));
+    for (let i = 0; i < 5; i++) await box.dispatchBatch(200);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// The HR manager's desk (D196). Liza Ramos (hr_admin) leads the HR team, so her overview, inbox and team screens have work in them:
+//   - Rina Bautista and Joy Mercado report to her;
+//   - waiting for her: Jun's 6-day vacation (approved by Ben, then HR's step, which every leave over 5 days has), Rina's vacation and
+//     Rina's overtime; already decided by her: Rina's sick leave today;
+//   - today: everyone not scripted elsewhere clocked in (two late), Rina on sick leave, Nico not in yet.
+// It only ADDS to the demo company, so it also runs on its own against a demo seeded before it existed (`demo hr-desk`). Made-up data.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+const HR_DESK_TAG = "(demo data, HR desk)";
+
+export async function seedHrDesk(services: Services, T: string, now: Date): Promise<string[]> {
+  const q = (sql: string, params: unknown[] = []) => services.db.withTenant(T, (tx) => tx.query(sql, params));
+  if ((await q(`SELECT 1 FROM leave_request WHERE reason LIKE $1 LIMIT 1`, [`%${HR_DESK_TAG}%`])).length > 0) {
+    throw new Error("The HR desk is already in the demo company.");
+  }
+  const today = manilaToday(now);
+  // by name, not work e-mail: HR may have changed a demo person's work e-mail since the seed
+  const nameOf = (p: Person) => `${p.first} ${p.last}`;
+  const person = (first: string) => PEOPLE.find((p) => p.first === first)!;
+  const emp = new Map<string, { id: string; no: string; hired: string; userId: string | null }>();
+  for (const r of await q(`SELECT id, employee_no, to_char(date_hired,'YYYY-MM-DD') AS hired, user_id, first_name || ' ' || last_name AS name FROM employee WHERE deleted_at IS NULL`)) {
+    emp.set(r["name"] as string, { id: r["id"] as string, no: r["employee_no"] as string, hired: r["hired"] as string, userId: (r["user_id"] as string | null) ?? null });
+  }
+  const of = (first: string) => {
+    const e = emp.get(nameOf(person(first)));
+    if (!e) throw new Error(`demo employee ${first} not found`);
+    return e;
+  };
+  const principalOf = async (first: string): Promise<Principal> => services.access.loadPrincipal(T, of(first).userId!);
+  const [liza, rina, jun, ben] = [await principalOf("Liza"), await principalOf("Rina"), await principalOf("Jun"), await principalOf("Ben")];
+  const typeId = async (code: string) => (await q(`SELECT id FROM leave_type WHERE code = $1 AND deleted_at IS NULL`, [code]))[0]!["id"] as string;
+  const [vl, sl] = [await typeId("VL"), await typeId("SL")];
+  const L = services.leave;
+  const A = services.attendance;
+  const W = services.workflow;
+  const weekdayOn = (d: string) => weekday(d) >= 1 && weekday(d) <= 5;
+  const done: string[] = [];
+
+  // the HR team reports to its manager (an employment correction from the hire date, as HR would record it)
+  for (const first of ["Rina", "Joy"]) {
+    const [cur] = await q(`SELECT manager_employee_id FROM employment WHERE employee_id = $1 AND effective_to IS NULL AND deleted_at IS NULL`, [of(first).id]);
+    if (cur?.["manager_employee_id"] === of("Liza").id) continue; // already recorded (a rerun after a failure part way)
+    await services.employees.recordEvent(T, liza, of(first).id, { eventType: "correction", effectiveFrom: of(first).hired, reason: `Reports to the HR Manager ${HR_DESK_TAG}`, managerEmployeeId: of("Liza").id });
+  }
+  done.push("Liza Ramos (HR Manager) leads the HR team: Rina Bautista and Joy Mercado report to her");
+
+  // today: a full day of clock-ins (only times already passed), two late; Rina is on sick leave and Nico is not in yet
+  const elsewhere = new Set(["Ana", "Jun", "Ben", "Rina", "Nico"]);
+  const late: Record<string, string> = { Carlo: "08:21", Tessa: "08:34" };
+  if (weekdayOn(today)) {
+    const rows: Array<{ employeeNo: string; punchedAt: string; direction: "in" }> = [];
+    PEOPLE.forEach((p, i) => {
+      if (elsewhere.has(p.first) || today < p.hired) return;
+      const t = late[p.first] ?? (i % 2 ? "07:54" : "07:59");
+      if (Date.parse(stamp(today, t)) < now.getTime()) rows.push({ employeeNo: of(p.first).no, punchedAt: stamp(today, t), direction: "in" });
+    });
+    // a rerun after a failure part way does not punch twice
+    const have = new Set((await q(`SELECT e.employee_no || '@' || l.punched_at::text AS k FROM time_log l JOIN employee e ON e.id = l.employee_id WHERE l.punched_at >= $1::timestamptz`, [stamp(today, "00:00")])).map((r) => r["k"] as string));
+    const fresh: typeof rows = [];
+    for (const r of rows) {
+      const k = (await q(`SELECT $1::text || '@' || $2::timestamptz::text AS k`, [r.employeeNo, r.punchedAt]))[0]!["k"] as string;
+      if (!have.has(k)) fresh.push(r);
+    }
+    const imported = await A.importPunches(T, liza, { rows: fresh });
+    if (imported.errors.length > 0) throw new Error(`demo HR desk punches failed: ${JSON.stringify(imported.errors.slice(0, 3))}`);
+    const sick = await L.request(T, rina, { leaveTypeId: sl, startDate: today, endDate: today, reason: `Migraine ${HR_DESK_TAG}` });
+    await W.approve(T, liza.userId, sick.workflowInstanceId!, `Get well soon ${HR_DESK_TAG}`);
+    done.push("Today: everyone else clocked in (Carlo and Tessa late), Rina on sick leave approved by Liza, Nico not in yet");
+  }
+
+  // waiting for Liza: a long vacation at HR's step, and her own team's vacation and overtime
+  let far = addDays(today, 12); // clear of Jun's other waiting vacation (three weeks out)
+
+  while (weekday(far) !== 1) far = addDays(far, 1);
+  const longLeave = await L.request(T, jun, { leaveTypeId: vl, startDate: far, endDate: addDays(far, 7), reason: `Out of town for the holidays ${HR_DESK_TAG}` });
+  await W.approve(T, ben.userId, longLeave.workflowInstanceId!, `Fine with the team ${HR_DESK_TAG}`);
+  let soon = addDays(today, 18);
+  while (weekday(soon) !== 4) soon = addDays(soon, 1);
+  await L.request(T, rina, { leaveTypeId: vl, startDate: soon, endDate: addDays(soon, 1), reason: `Wedding of a cousin ${HR_DESK_TAG}` });
+  // overtime filed before the work, for her next working day (no punches to contradict it, and outside every pay period seeded)
+  let next = addDays(today, 1);
+  while (!weekdayOn(next)) next = addDays(next, 1);
+  await A.requestOvertime(T, rina, { workDate: next, minutes: 120, reason: `Finishing the data access request ${HR_DESK_TAG}` });
+  done.push("Waiting for Liza (HR): Jun's 6-day vacation after Ben approved it (leave over 5 days needs HR), Rina's 2-day vacation, and Rina's overtime filed ahead for her next working day");
+
+  // sample announcements posted by Liza, so Home shows who posted them (D197); made up, no statutory figures
+  const P = services.portal;
+  await P.createAnnouncement(T, liza, {
+    title: "Payroll cut-off this Friday (demo data)",
+    body: "Please file leave, overtime and punch fixes by Friday so they are included in this pay. Requests filed after the cut-off go to the next pay.",
+  });
+  await P.createAnnouncement(T, liza, {
+    title: "Welcome to the team, Joy Mercado (demo data)",
+    body: "Joy joins the HR team. She will help with onboarding and certificates of employment. Say hello when you see her!",
+  });
+  await P.createAnnouncement(T, liza, {
+    title: "Managers: please clear your approvals (demo data)",
+    body: "Payroll closes on Friday. Please approve or decline your team's leave, overtime and punch fixes in Approvals before then.",
+    audience: "managers",
+  });
+  done.push("Announcements by Liza (HR Manager): payroll cut-off and a welcome for everyone, an approvals reminder for managers only");
+
+  await applyOutcomes(services, T);
+  for (const e of emp.values()) if (e.hired <= today) await A.recompute(T, liza, e.id, { from: today, to: today });
+  return done;
 }
 
 /** Thrown when the cleanup will not run: nothing has been changed. Loud on purpose. */
@@ -436,7 +814,7 @@ export function parseCleanupArgs(args: string[]): { companyIds: string[] | undef
 
 async function main(): Promise<void> {
   const command = process.argv[2];
-  if (command !== "seed" && command !== "cleanup") throw new Error("Usage: demo seed | demo cleanup");
+  if (command !== "seed" && command !== "cleanup" && command !== "hr-desk") throw new Error("Usage: demo seed | demo cleanup | demo hr-desk");
   // the container image sets NODE_ENV=production for every role, so the opt-in is explicit: DEMO_ALLOWED=1, given on the command line by the walkthrough
   if (!process.env["DEMO_ALLOWED"]) {
     throw new Error("Refusing to run: the demo creates fake data and, on cleanup, removes rows the application roles cannot. Set DEMO_ALLOWED=1 only on a development or demo machine.");
@@ -459,17 +837,35 @@ async function main(): Promise<void> {
     storage,
     appUrl: config.databaseUrl,
     platformUrl: config.databasePlatformUrl,
+    // the month of scenarios applies approvals through the outbox, which needs the worker's connection (D175)
+    ...(config.databaseWorkerUrl ? { workerUrl: config.databaseWorkerUrl } : {}),
     jwtSecret: await secrets.get("JWT_SIGNING_SECRET"),
     kmsMasterKey: config.kmsProvider === "local" ? Buffer.from(await secrets.get("KMS_LOCAL_MASTER_KEY"), "base64") : Buffer.alloc(0),
     kmsProvider: config.kmsProvider,
     kmsOptions: kmsOptionsFromEnv(config.kmsProvider, process.env),
   });
   try {
+    if (command === "hr-desk") {
+      // adds the HR manager's desk to a demo company seeded before it existed; nothing else is touched
+      const tenant = await services.tenants.resolveBySlug(DEMO_SLUG);
+      if (!tenant) throw new Error("There is no demo company. Seed it first: ROLE=demo node dist/demo.js seed");
+      // a demo seeded before D194 gets the office roles' own self-service now rather than at the nightly role sync (additive, idempotent)
+      await services.roles.syncDefaults(tenant.id);
+      for (const x of await seedHrDesk(services, tenant.id, services.clock.now())) console.log(`  - ${x}`);
+      return;
+    }
     const s = await seedDemo(services, { manifest: loadPackManifest() });
     console.log(`\nDemo company created: ${s.company} (${s.employees} fake employees). Pay period to run: ${s.payPeriod.start} to ${s.payPeriod.end}, pay date ${s.payPeriod.pay}.`);
     console.log(`Every account below has the same password, shown only now:  ${s.password}\n`);
     console.log("Company code (the 'Company' box on the sign-in page): " + s.company + "   |   platform company code: " + s.platform);
     for (const a of s.accounts) console.log(`  ${a.role.padEnd(24)} ${a.name.padEnd(26)} ${a.email}`);
+    console.log("\nEmployees and their government numbers (all made up; they belong to nobody):");
+    console.log(`  ${"No.".padEnd(10)} ${"Name".padEnd(20)} ${"Department".padEnd(20)} ${"Type".padEnd(13)} ${"SSS".padEnd(14)} ${"PhilHealth".padEnd(16)} ${"Pag-IBIG".padEnd(15)} TIN`);
+    for (const e of s.people) console.log(`  ${e.employeeNo.padEnd(10)} ${e.name.padEnd(20)} ${e.department.padEnd(20)} ${e.type.padEnd(13)} ${e.sssNo.padEnd(14)} ${e.philhealthNo.padEnd(16)} ${e.pagibigNo.padEnd(15)} ${e.tin}`);
+    console.log(`\nThree months of time, leave and approval scenarios, ${s.month.from} to ${s.month.to} and today:`);
+    for (const x of s.month.scenarios) console.log(`  - ${x}`);
+    console.log(`\nSample pay runs, already paid (${s.samplePayRuns.payslips} payslips; each person sees theirs under My payslips):`);
+    for (const r of s.samplePayRuns.runs) console.log(`  ${r.start} to ${r.end}, pay date ${r.pay}`);
     console.log("\nEverything is made-up data, and the Country Pack's rules are UNVERIFIED: the payroll figures are for demonstration only.");
   } finally {
     await services.close();

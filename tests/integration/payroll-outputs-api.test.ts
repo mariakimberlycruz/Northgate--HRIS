@@ -36,7 +36,10 @@ describe("payroll outputs over HTTP", () => {
       expect((await api("POST", "/v1/payroll/remittance", who, {})).status).toBe(403);
     }
     expect((await api("GET", "/v1/me/payslips", null)).status).toBe(401);
-    expect((await api("GET", "/v1/me/payslips", "hr")).status).toBe(403); // HR Admin is not an employee role here
+    // HR Admin reads its own payslips like any worker (D194); with no employee record of its own that is an empty list, never anyone else's
+    const hrMine = await api("GET", "/v1/me/payslips", "hr");
+    expect(hrMine.status).toBe(200);
+    expect(hrMine.body.items).toEqual([]);
   });
 
   it("refuses outputs before the lock, and a made-up run is a 404 before any body is judged", async () => {

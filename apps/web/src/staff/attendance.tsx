@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { request, qs, type Me } from "../api";
-import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction } from "../kit";
-import { Card, DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
-import { EmployeePicker, usePeople } from "./shared";
+import { request, qs, saveText, type Me } from "../api";
+import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill } from "../kit";
+import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
+import { EmployeePicker, SpreadsheetField, usePeople } from "./shared";
+import { clock12, hhmm } from "../ops";
+import { MyScheduleCard, scheduleWhat, type ScheduleChange, type ShiftLite } from "../schedule";
 
 // 13b-2, time: shifts and schedules, the attendance day view with its flags, and overtime and correction requests.
 
@@ -90,10 +92,12 @@ export function ShiftsPage({ me }: { me: Me }) {
   const assignAct = useAction();
   const rosterAct = useAction();
   const ndAct = useAction();
+  // bumps after a change, so the person's schedule below shows it
+  const [tick, setTick] = useState(0);
   const shiftName = (id: string) => shifts.data?.items.find((s) => s.id === id)?.name ?? "";
   const ndStart = nd?.start ?? settings.data?.ndStart ?? "";
   const ndEnd = nd?.end ?? settings.data?.ndEnd ?? "";
-  const options = (shifts.data?.items ?? []).filter((s) => s.active).map((s) => ({ value: s.id, label: `${s.name} (${s.start} to ${s.end})` }));
+  const options = (shifts.data?.items ?? []).filter((s) => s.active).map((s) => ({ value: s.id, label: `${s.name} (${clock12(s.start)} to ${clock12(s.end)}${s.end <= s.start ? " next day" : ""})` }));
 
   return (
     <>
@@ -125,7 +129,8 @@ export function ShiftsPage({ me }: { me: Me }) {
                     <th scope="row">{s.name}</th>
                     <td>{statusLabel(s.kind)}</td>
                     <td>
-                      {s.start} to {s.end}
+                      {clock12(s.start)} to {clock12(s.end)}
+                      {s.end <= s.start ? " (next day)" : ""}
                     </td>
                     <td>{s.breakMinutes} min</td>
                     <td>{s.graceMinutes} min</td>
@@ -178,7 +183,10 @@ export function ShiftsPage({ me }: { me: Me }) {
               label="Assign a shift"
               onSubmit={async () => {
                 const ok = await assignAct.run(() => request("POST", `/v1/attendance/employees/${emp}/assignments`, { shiftId: a.shiftId, effectiveFrom: a.from }), "Shift assigned.");
-                if (ok) assigns.reload();
+                if (ok) {
+                  assigns.reload();
+                  setTick((n) => n + 1);
+                }
               }}
             >
               <h3>Assign a shift</h3>
@@ -190,7 +198,7 @@ export function ShiftsPage({ me }: { me: Me }) {
                 Assign shift
               </button>
             </Form>
-            <Form label="One-day roster change" onSubmit={() => rosterAct.run(() => request("PUT", `/v1/attendance/employees/${emp}/roster`, { workDate: r.date, shiftId: r.shiftId || null }), "Roster change saved.")}>
+            <Form label="One-day roster change" onSubmit={async () => { const ok = await rosterAct.run(() => request("PUT", `/v1/attendance/employees/${emp}/roster`, { workDate: r.date, shiftId: r.shiftId || null }), "Roster change saved."); if (ok) setTick((n) => n + 1); }}>
               <h3>One-day roster change</h3>
               <p className="muted">Use this to give one person a different shift, or a rest day, on a single date.</p>
               <TextField label="Date" type="date" value={r.date} onChange={(v) => setR({ ...r, date: v })} required />
@@ -204,6 +212,9 @@ export function ShiftsPage({ me }: { me: Me }) {
           </>
         ) : null}
       </Card>
+      {emp ? <MyScheduleCard employeeId={emp} days={14} title={`Schedule of ${people.nameOf(emp) || "this person"}`} reloadKey={tick} /> : null}
+      {canManage ? <BulkShiftsCard onDone={() => setTick((n) => n + 1)} /> : null}
+      {canManage ? <ScheduleRequestsSetupCard /> : null}
 
       <Card title="Night differential hours">
         {settings.loading ? <Loading what="the settings" /> : <ErrorNote error={settings.error} />}
@@ -228,7 +239,7 @@ export function ShiftsPage({ me }: { me: Me }) {
               </Form>
             ) : (
               <p>
-                From {settings.data.ndStart} to {settings.data.ndEnd}.
+                From {clock12(settings.data.ndStart)} to {clock12(settings.data.ndEnd)}.
               </p>
             )}
           </>
@@ -236,6 +247,127 @@ export function ShiftsPage({ me }: { me: Me }) {
       </Card>
       {adding ? <ShiftDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); shifts.reload(); }} /> : null}
     </>
+  );
+}
+
+interface BulkReport {
+  dryRun: boolean;
+  total: number;
+  imported: number;
+  rejected: number;
+  rows: Array<{ line: number; employeeNo?: string; errors: string[] }>;
+}
+const BULK_SHIFTS_TEMPLATE = "employee_no,shift_code,effective_from\nEMP-000001,DAY,2026-12-01\nEMP-000002,MID,2026-12-01\n";
+
+/** Shifts for people already on file, in bulk (D225): employee_no, shift_code, effective_from. Check first, then apply. */
+function BulkShiftsCard({ onDone }: { onDone: () => void }) {
+  const [csv, setCsv] = useState("");
+  const [report, setReport] = useState<BulkReport | null>(null);
+  const [checked, setChecked] = useState<string | null>(null);
+  const act = useAction();
+  const reset = (text: string) => {
+    setCsv(text);
+    setReport(null);
+    setChecked(null);
+  };
+  async function run(dryRun: boolean) {
+    const r = await act.run(() => request<BulkReport>("POST", "/v1/attendance/assignments/import", { csv, dryRun }));
+    if (r) {
+      setReport(r);
+      setChecked(dryRun && r.rejected === 0 ? csv : null);
+      if (!dryRun) onDone();
+    }
+  }
+  return (
+    <Card
+      title="Shifts in bulk"
+      info={
+        <>
+          <p>For people already on file.</p>
+          <ul>
+            <li>Columns: employee_no, shift_code (a code from the shifts above) and effective_from (like 2026-12-01); effective_to is optional.</li>
+            <li>Each person works that shift, with its time in, time out and rest days, from that date.</li>
+            <li>A newer shift ends the one before it.</li>
+            <li>To set shifts for new hires, add shift_code to the employee import.</li>
+          </ul>
+        </>
+      }
+    >
+      <div className="row">
+        <button type="button" onClick={() => saveText("shifts-template.csv", BULK_SHIFTS_TEMPLATE)}>
+          Download a template
+        </button>
+      </div>
+      <SpreadsheetField label="Shifts file" onText={(text) => reset(text)} />
+      <Field label="Or paste the shifts CSV text">{(p) => <textarea {...p} rows={4} value={csv} onChange={(e) => reset(e.target.value)} />}</Field>
+      <div className="row">
+        <button type="button" onClick={() => void run(true)} disabled={!csv.trim() || act.busy}>
+          Check the file (dry run)
+        </button>
+        <button type="button" className="primary" onClick={() => void run(false)} disabled={checked !== csv || !csv.trim() || act.busy}>
+          Apply
+        </button>
+      </div>
+      <ErrorNote error={act.error} />
+      {report ? (
+        <div role="status">
+          <p>
+            <strong>{report.dryRun ? "Check finished." : "Shifts set."}</strong> {report.total} rows read, {report.dryRun ? `${report.imported} would be set` : `${report.imported} set`}, {report.rejected} with problems.
+          </p>
+          {report.rows.length > 0 ? (
+            <DataTable caption="Shift rows with problems">
+              <thead>
+                <tr>
+                  <th scope="col">Line</th>
+                  <th scope="col">Employee number</th>
+                  <th scope="col">Problems</th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.rows.map((r) => (
+                  <tr key={r.line}>
+                    <td>{r.line}</td>
+                    <td>{r.employeeNo ?? ""}</td>
+                    <td>{r.errors.join("; ")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </DataTable>
+          ) : null}
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
+/** Turns on the approvals for overtime, punch fixes and schedule changes that this company does not have yet (D225). Safe to press again. */
+function ScheduleRequestsSetupCard() {
+  const act = useAction();
+  return (
+    <Card
+      title="Schedule change requests"
+      info={
+        <p>
+          Employees can ask to change their schedule: their regular shift from a date, or particular days on another shift or as a day off. By default their manager (or the approver you named for
+          them) decides first, then HR. Once approved, the schedule changes by itself. You can change the steps in <a href="#/workflows">Approval workflows</a>.
+        </p>
+      }
+    >
+      <ErrorNote error={act.error} />
+      <Status message={act.done} />
+      <button
+        type="button"
+        onClick={() =>
+          void act.run(async () => {
+            const r = await request<{ created: string[] }>("POST", "/v1/attendance/setup", {});
+            return r;
+          }, "Time requests are on: overtime, punch fixes and schedule changes all have their approval.")
+        }
+        disabled={act.busy}
+      >
+        Turn on schedule change requests
+      </button>
+    </Card>
   );
 }
 
@@ -258,12 +390,12 @@ function ShiftDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
         <TextField label="Name" value={f.name} onChange={set("name")} required autoComplete="off" />
         <SelectField label="Kind" value={f.kind} onChange={set("kind")} options={[{ value: "fixed", label: "Fixed hours" }, { value: "flexible", label: "Flexible hours" }]} />
         <TextField label="Starts" type="time" value={f.start} onChange={set("start")} required />
-        <TextField label="Ends" type="time" value={f.end} onChange={set("end")} required />
+        <TextField label="Ends" type="time" value={f.end} onChange={set("end")} required hint={f.end && f.start && f.end < f.start ? "Ends the next morning (a night shift). It belongs to the day it starts." : "An end time earlier than the start makes a night shift"} />
         <TextField label="Break (minutes)" value={f.brk} onChange={set("brk")} inputMode="numeric" />
         <TextField label="Grace before late (minutes)" value={f.grace} onChange={set("grace")} inputMode="numeric" />
         <TextField label="Required minutes (flexible shifts)" value={f.req} onChange={set("req")} inputMode="numeric" />
         <fieldset>
-          <legend>Rest days for this shift (optional)</legend>
+          <legend>Rest days for this shift (optional; leave empty to use the company's rest days)</legend>
           {WEEKDAYS.map((d, i) => (
             <label key={d} className="check">
               <input type="checkbox" checked={rest.includes(i)} onChange={(e) => setRest((s) => (e.target.checked ? [...s, i] : s.filter((x) => x !== i)))} />
@@ -361,7 +493,10 @@ export function AttendancePage({ me }: { me: Me }) {
         {everyone.loading ? <Loading what="attendance" /> : <ErrorNote error={everyone.error} />}
         {everyone.data ? <DaysTable days={everyone.data.days} name={people.nameOf} caption="Attendance on the chosen day" /> : null}
       </Card>
-      <Card title="One employee over a period">
+      <Card
+        title="One employee over a period"
+        info={<p>Days are worked out from the punches, the shift and the holiday calendar. Days that payroll has already used are locked and are not changed by a recompute.</p>}
+      >
         <EmployeePicker value={emp} onChange={setEmp} people={people.list} />
         <div className="row top">
           <TextField label="From" type="date" value={from} onChange={setFrom} />
@@ -380,7 +515,6 @@ export function AttendancePage({ me }: { me: Me }) {
         <ErrorNote error={act.error} />
         {one.loading && shown ? <Loading what="the days" /> : <ErrorNote error={one.error} />}
         {one.data ? <DaysTable days={one.data.days} name={people.nameOf} caption="Attendance for the chosen person and period" /> : null}
-        <p className="muted">Days are worked out from the punches, the shift and the holiday calendar. Days that payroll has already used are locked and are not changed by a recompute.</p>
       </Card>
       {confirm ? (
         <Confirm title="Recompute these days?" confirmLabel="Recompute days" busy={act.busy} error={act.error} onCancel={() => setConfirm(false)} onConfirm={recompute}>
@@ -401,15 +535,24 @@ export function RequestsPage({ me }: { me: Me }) {
   const people = usePeople();
   const ot = useLoad(() => request<{ items: Overtime[] }>("GET", "/v1/attendance/overtime"), []);
   const corr = useLoad(() => request<{ items: Correction[] }>("GET", "/v1/attendance/corrections"), []);
-  const [cancel, setCancel] = useState<{ kind: "overtime" | "corrections"; id: string; what: string } | null>(null);
+  const sched = useLoad(async () => {
+    const [c, s] = await Promise.all([request<{ items: ScheduleChange[] }>("GET", "/v1/attendance/schedule-changes"), request<{ items: ShiftLite[] }>("GET", "/v1/attendance/shifts")]);
+    return { items: c.items, shifts: new Map(s.items.map((x) => [x.id, x])) };
+  }, []);
+  const [cancel, setCancel] = useState<{ kind: "overtime" | "corrections" | "schedule-changes"; id: string; what: string } | null>(null);
   const act = useAction();
   void me;
   return (
     <>
-      <PageHeading>Overtime and corrections</PageHeading>
-      <p className="muted">
-        These wait for approval in the <a href="#/approvals">approvals inbox</a>. Requests you may see are listed, newest first.
-      </p>
+      <PageHeading
+        info={
+          <p>
+            These wait for approval in the <a href="#/approvals">approvals inbox</a>. Requests you may see are listed, newest first. An approved schedule change is written to the person's schedule by itself.
+          </p>
+        }
+      >
+        Time requests
+      </PageHeading>
       <Card title="Overtime requests">
         {ot.loading ? <Loading what="overtime requests" /> : <ErrorNote error={ot.error} />}
         {ot.data ? (
@@ -436,7 +579,7 @@ export function RequestsPage({ me }: { me: Me }) {
                     <td>{fmtDate(o.workDate)}</td>
                     <td>{mins(o.minutes)}</td>
                     <td>{o.reason ?? ""}</td>
-                    <td>{statusLabel(o.status)}</td>
+                    <td><StatusPill status={o.status} /></td>
                     <td>
                       {o.status === "pending" ? (
                         <button type="button" onClick={() => setCancel({ kind: "overtime", id: o.id, what: `the overtime request for ${fmtDate(o.workDate)}` })} aria-label={`Cancel the overtime request for ${people.nameOf(o.employeeId)} on ${fmtDate(o.workDate)}`}>
@@ -477,12 +620,54 @@ export function RequestsPage({ me }: { me: Me }) {
                     <th scope="row">{people.nameOf(c.employeeId) || "Employee"}</th>
                     <td>{fmtDate(c.workDate)}</td>
                     <td>{c.direction === "in" ? "Time in" : "Time out"}</td>
-                    <td>{new Date(c.correctedAt).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Manila" })}</td>
+                    <td>{hhmm(c.correctedAt)}</td>
                     <td>{c.reason}</td>
-                    <td>{statusLabel(c.status)}</td>
+                    <td><StatusPill status={c.status} /></td>
                     <td>
                       {c.status === "pending" ? (
                         <button type="button" onClick={() => setCancel({ kind: "corrections", id: c.id, what: `the correction for ${fmtDate(c.workDate)}` })} aria-label={`Cancel the correction for ${people.nameOf(c.employeeId)} on ${fmtDate(c.workDate)}`}>
+                          Cancel
+                        </button>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </DataTable>
+        ) : null}
+      </Card>
+      <Card title="Schedule changes">
+        {sched.loading ? <Loading what="schedule changes" /> : <ErrorNote error={sched.error} />}
+        {sched.data ? (
+          <DataTable caption="Schedule change requests list">
+            <thead>
+              <tr>
+                <th scope="col">Employee</th>
+                <th scope="col">Asked for</th>
+                <th scope="col">Reason</th>
+                <th scope="col">Status</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sched.data.items.length === 0 ? (
+                <tr>
+                  <td colSpan={5}>No schedule change requests.</td>
+                </tr>
+              ) : (
+                sched.data.items.map((c) => (
+                  <tr key={c.id}>
+                    <th scope="row">{people.nameOf(c.employeeId) || "Employee"}</th>
+                    <td>{scheduleWhat(c, sched.data!.shifts)}</td>
+                    <td>{c.reason}</td>
+                    <td>
+                      <StatusPill status={c.status} />
+                      {c.status === "approved" && c.appliedAt ? " Applied to the schedule." : ""}
+                    </td>
+                    <td>
+                      {c.status === "pending" ? (
+                        <button type="button" onClick={() => setCancel({ kind: "schedule-changes", id: c.id, what: "this schedule change" })} aria-label={`Cancel the schedule change of ${people.nameOf(c.employeeId)}`}>
                           Cancel
                         </button>
                       ) : null}
@@ -510,6 +695,7 @@ export function RequestsPage({ me }: { me: Me }) {
               setCancel(null);
               ot.reload();
               corr.reload();
+              sched.reload();
             }
           }}
         >

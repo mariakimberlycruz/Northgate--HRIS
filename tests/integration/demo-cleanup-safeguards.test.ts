@@ -198,8 +198,10 @@ describe("a check that fails after the guards are switched off rolls everything 
   it("stored files are only removed after the database change has been committed, never on a refusal", async () => {
     const [id] = await demoIds();
     await store.put(`tenants/${id}/documents/z/v1`, Buffer.from("fake"), "application/octet-stream");
+    const before = await store.list(`tenants/${id}/`); // this file and the seed's sample payslips (D175)
+    expect(before.length).toBeGreaterThanOrEqual(1);
     await expect(cleanupDemo({ adminUrl: ADMIN_URL, storage: store, afterBypass: async (c) => { await c.query(`UPDATE tenant SET is_demo = false WHERE slug = $1`, [DEMO_SLUG]); } })).rejects.toThrow(DemoCleanupRefused);
-    expect(await store.list(`tenants/${id}/`)).toHaveLength(1);
+    expect(await store.list(`tenants/${id}/`)).toEqual(before);
   });
 
   it("with every check passing, it still works (and removes the two demo companies only)", async () => {

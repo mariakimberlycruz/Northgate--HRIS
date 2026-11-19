@@ -11,6 +11,9 @@ import { invalidateQueue } from "../ui/shell";
 import { NUM, useTheme } from "../ui/theme";
 import { TeamTimeCard } from "./teamtime";
 import { LateCard } from "./lates";
+import { AnnouncementsCard, FileTiles, GlanceTiles, HomeHero, isOffsetType, useMyTime, WaitingRow, type Ann } from "./home-parts";
+import { MyScheduleCard, MyScheduleChangesCard, ScheduleChangeItem, ScheduleChangeSheet, useScheduleChanges, type ScheduleChange } from "./schedule";
+import { TimeChart, type FileKind } from "./timechart";
 
 // Employee self-service: home, leave, payslips, my team, directory, notifications, and (new on the phone) the time clock with overtime
 // and punch-correction requests, which the API already offered to every employee (attendance.punch / attendance.request, own scope).
@@ -20,64 +23,70 @@ import { LateCard } from "./lates";
 // ---------------------------------------------------------------------------------------------------------------------
 
 export function HomeScreen({ me }: { me: Me }) {
-  const balances = useLoad(() => (me.employee ? request<{ balances: BalanceLine[] }>("GET", `/v1/leave/employees/${me.employee.id}/balance`) : Promise.resolve({ balances: [] })), [me.employee?.id]);
-  const tasks = useLoad(() => (me.isManager || me.permissions.includes("leave.manage") ? request<{ tasks: Task[] }>("GET", "/v1/workflows/tasks") : Promise.resolve({ tasks: [] })), []);
+  // the website's Home (D205, D206, D212, D213): the greeting with its chips, the announcements, then my time (the clock, "File a
+  // request" and the tiles); a manager's team time and late arrivals live on the Time clock and My team screens
+  const approver = me.isManager || me.permissions.includes("leave.manage");
+  const tasks = useLoad(() => (approver ? request<{ tasks: Task[] }>("GET", "/v1/workflows/tasks") : Promise.resolve({ tasks: [] as Task[] })), []);
   const notices = useLoad(() => request<{ unread: number }>("GET", "/v1/notifications?unread=true&limit=1"), []);
-  const slips = useLoad(() => (can("payslip.read")(me) ? request<{ items: Payslip[] }>("GET", "/v1/me/payslips") : Promise.resolve({ items: [] })), []);
-  const news = useLoad(() => request<{ items: Announcement[] }>("GET", "/v1/announcements"), []);
-  const pending = tasks.data?.tasks.length ?? 0;
-  const latest = slips.data?.items[0];
+  const slips = useLoad(() => (can("payslip.read")(me) ? request<{ items: Payslip[] }>("GET", "/v1/me/payslips") : Promise.resolve({ items: [] as Payslip[] })), []);
+  const news = useLoad(() => request<{ items: Ann[] }>("GET", "/v1/announcements"), []);
+  const t = useMyTime(me);
+  const [sheet, setSheet] = useState<null | "ot" | "corr" | "sched">(null);
+  // a day pressed on the time chart, and what to file for it (prefilled)
+  const [filing, setFiling] = useState<null | { kind: FileKind; date: string; direction: "in" | "out"; minutes: number }>(null);
+  const [chartTick, setChartTick] = useState(0);
+  const [done, setDone] = useState<string | null>(null);
+  const tracks = can("attendance.punch")(me);
+  const offset = (t.balances.data?.balances ?? []).find((b) => isOffsetType(b)) ?? null;
+  const reloadAll = () => {
+    t.reload();
+    setChartTick((n) => n + 1);
+  };
+  const closeSheets = () => {
+    setSheet(null);
+    setFiling(null);
+  };
+  const latest = [...(slips.data?.items ?? [])].sort((a, b) => b.payDate.localeCompare(a.payDate))[0];
+  const toApprove = approver ? (tasks.data ? tasks.data.tasks.length : null) : null;
   return (
     <Body>
-      <View>
-        <T v="h1">Hello, {me.displayName ?? me.employee?.name ?? "there"}</T>
-        <T v="muted">{me.employee ? `${me.employee.position ? `${me.employee.position}, ` : ""}${me.employee.department ?? "no department yet"}` : "Your account has no employee record, so leave and payslips are not available."}</T>
-      </View>
-      <Grid min={400}>
-      {me.employee && can("attendance.punch")(me) ? <ClockCard employeeId={me.employee.id} compact /> : null}
-      {me.employee && can("attendance.read")(me) ? <LateCard employeeId={me.employee.id} /> : null}
-      {me.isManager ? <TeamTimeCard me={me} /> : null}
-      <Card title="Leave balances" right={<Button small kind="ghost" label="Request leave" onPress={() => go("/leave")} />}>
-        <LoadState l={balances} what="balances" empty="No leave balances yet." isEmpty={(d) => d.balances.length === 0} />
-        <List>
-          {balances.data?.balances.map((b) => (
-            <Item key={b.leaveTypeId} title={b.name} sub={b.pending !== "0.00" && b.pending !== "0" ? `${b.pending} waiting for approval` : null} right={<T v="big" style={{ fontSize: 22 }}>{b.available}</T>} />
-          ))}
-        </List>
-      </Card>
-      {me.isManager || pending > 0 ? (
+      {/* the greeting and the announcements share one row on a wide screen, as on the website (D213) */}
+      <Grid min={480}>
+        <HomeHero me={me} unread={notices.data ? notices.data.unread : null} lastPay={latest?.payDate ?? null} toApprove={approver ? toApprove ?? null : null} />
+        {news.data && news.data.items.length > 0 ? <AnnouncementsCard items={news.data.items} /> : null}
+      </Grid>
+      <Note message={done} />
+      {me.employee ? (
+        <>
+          <Grid min={400}>
+            {tracks ? <ClockCard employeeId={me.employee.id} compact onPunch={reloadAll} /> : null}
+            <FileTiles me={me} balances={t.balances.data?.balances ?? null} onOvertime={() => setSheet("ot")} onFix={() => setSheet("corr")} onSchedule={() => setSheet("sched")} />
+          </Grid>
+          <GlanceTiles t={t} toApprove={toApprove} tracksTime={tracks} />
+          {tracks ? (
+            <TimeChart
+              employeeId={me.employee.id}
+              reloadKey={chartTick}
+              ot={t.ot.data?.items ?? []}
+              corr={t.corr.data?.items ?? []}
+              leave={t.leave.data?.items ?? []}
+              offset={offset}
+              canRequest={t.canRequest}
+              canLeave={t.canLeave}
+              onFile={(kind, date, guess) => (kind === "offset" && offset ? go(`/leave?type=${encodeURIComponent(offset.leaveTypeId)}&date=${date}`) : setFiling({ kind, date, ...guess }))}
+            />
+          ) : null}
+          {me.isManager ? <TeamTimeCard me={me} /> : null}
+        </>
+      ) : toApprove !== null ? (
         <Card title="Waiting for your decision">
-          <LoadState l={tasks} what="approvals" />
-          <T v="big" tone={pending ? "warn" : undefined}>
-            {pending}
-          </T>
-          <T v="muted">{pending === 1 ? "request" : "requests"} in your queue</T>
+          <T v="big" tone={toApprove ? "warn" : undefined}>{toApprove}</T>
           <Button kind="primary" label="Open approvals" onPress={() => go("/approvals")} />
         </Card>
       ) : null}
-      <RowWrap gap={12} style={{ alignItems: "stretch" }}>
-        <Card title="Latest payslip" style={{ flex: 1, minWidth: 150 }}>
-          <LoadState l={slips} what="payslips" />
-          {latest ? <T>Pay date {fmtDate(latest.payDate)}</T> : slips.data ? <T v="muted">Payslips appear here on the pay date.</T> : null}
-          <Button small label="All payslips" onPress={() => go("/payslips")} />
-        </Card>
-        <Card title="Notifications" style={{ flex: 1, minWidth: 150 }}>
-          <T v="big">{notices.data?.unread ?? 0}</T>
-          <T v="muted">unread</T>
-          <Button small label="Open" onPress={() => go("/notifications")} />
-        </Card>
-      </RowWrap>
-      <Card title="Announcements">
-        <LoadState l={news} what="announcements" empty="Nothing new." isEmpty={(d) => d.items.length === 0} />
-        {news.data?.items.map((a) => (
-          <View key={a.id} style={{ gap: 3 }}>
-            <T v="h3">{a.title}</T>
-            <T v="small">{fmtDate(a.publishAt)}</T>
-            <T>{a.body}</T>
-          </View>
-        ))}
-      </Card>
-      </Grid>
+      {sheet === "ot" || filing?.kind === "ot" ? <OvertimeSheet {...(filing ? { initial: { date: filing.date, minutes: filing.minutes } } : {})} onClose={closeSheets} onDone={() => { closeSheets(); setDone("Your overtime request was sent to your manager."); reloadAll(); }} /> : null}
+      {sheet === "corr" || filing?.kind === "corr" ? <CorrectionSheet {...(filing ? { initial: { date: filing.date, direction: filing.direction } } : {})} onClose={closeSheets} onDone={() => { closeSheets(); setDone("Your punch fix was sent to your manager."); reloadAll(); }} /> : null}
+      {(sheet === "sched" || filing?.kind === "sched") && me.employee ? <ScheduleChangeSheet employeeId={me.employee.id} {...(filing ? { initialDate: filing.date } : {})} onClose={closeSheets} onDone={() => { closeSheets(); setDone("Schedule change sent for approval. You can follow it on the Time clock screen."); }} /> : null}
     </Body>
   );
 }
@@ -93,7 +102,7 @@ interface Punch {
   punchedAt: string;
 }
 
-export function ClockCard({ employeeId, compact }: { employeeId: string; compact?: boolean }) {
+export function ClockCard({ employeeId, compact, onPunch }: { employeeId: string; compact?: boolean; onPunch?: () => void }) {
   const { c } = useTheme();
   const today = todayIso();
   const punches = useLoad(() => request<{ punches: Punch[] }>("GET", `/v1/attendance/employees/${employeeId}/punches${qs({ from: today, to: today })}`), [employeeId, today]);
@@ -111,6 +120,7 @@ export function ClockCard({ employeeId, compact }: { employeeId: string; compact
     if (r) {
       buzz();
       punches.reload();
+      onPunch?.();
     }
   }
   return (
@@ -138,27 +148,35 @@ export function ClockCard({ employeeId, compact }: { employeeId: string; compact
 
 export function TimeScreen({ me }: { me: Me }) {
   const emp = me.employee;
-  const [view, setView] = useState<"days" | "overtime" | "corrections">("days");
+  const [view, setView] = useState<"days" | "overtime" | "corrections" | "schedule">("days");
   const [from, setFrom] = useState(addDays(todayIso(), -14));
   const to = todayIso();
   const days = useLoad(() => (emp ? request<{ days: Day[] }>("GET", `/v1/attendance/employees/${emp.id}/days${qs({ from, to })}`) : Promise.resolve({ days: [] })), [emp?.id, from]);
   const ot = useLoad(() => (emp ? request<{ items: Overtime[] }>("GET", `/v1/attendance/overtime${qs({ employeeId: emp.id })}`) : Promise.resolve({ items: [] })), [emp?.id]);
   const corr = useLoad(() => (emp ? request<{ items: Correction[] }>("GET", `/v1/attendance/corrections${qs({ employeeId: emp.id })}`) : Promise.resolve({ items: [] })), [emp?.id]);
-  const [sheet, setSheet] = useState<null | "ot" | "corr">(null);
+  const [sheet, setSheet] = useState<null | "ot" | "corr" | "sched">(null);
   const [cancel, setCancel] = useState<{ kind: "overtime" | "corrections"; id: string; what: string } | null>(null);
   const act = useAction();
+  const t = useMyTime(me);
+  const canAsk = can("attendance.request")(me);
+  const sched = useScheduleChanges(emp?.id, canAsk);
+  const [schedTick, setSchedTick] = useState(0);
   if (!emp) return <Body><Empty text="Your account has no employee record, so there is no time clock." /></Body>;
   return (
     <Body>
-      {can("attendance.punch")(me) ? <ClockCard employeeId={emp.id} /> : null}
-      <LateCard employeeId={emp.id} />
-      {can("attendance.request")(me) ? (
-        <RowWrap>
-          <Button icon="add" label="Request overtime" onPress={() => setSheet("ot")} />
-          <Button icon="create-outline" label="Fix a punch" onPress={() => setSheet("corr")} />
-        </RowWrap>
-      ) : null}
-      <Segments items={[{ key: "days", label: "My days" }, { key: "overtime", label: "Overtime" }, { key: "corrections", label: "Corrections" }]} value={view} onChange={setView} />
+      <Grid min={400}>
+        {can("attendance.punch")(me) ? <ClockCard employeeId={emp.id} onPunch={t.reload} /> : null}
+        <View style={{ gap: 10 }}>
+          <FileTiles me={me} title="Requests" balances={t.balances.data?.balances ?? null} onOvertime={() => setSheet("ot")} onFix={() => setSheet("corr")} onSchedule={() => setSheet("sched")} />
+          <WaitingRow t={t} />
+        </View>
+      </Grid>
+      <Grid min={400}>
+        <MyScheduleCard employeeId={emp.id} reloadKey={schedTick} />
+        <LateCard employeeId={emp.id} />
+      </Grid>
+      <Segments items={[{ key: "days", label: "My days" }, { key: "overtime", label: "Overtime" }, { key: "corrections", label: "Corrections" }, ...(canAsk ? [{ key: "schedule" as const, label: "Schedule changes" }] : [])]} value={view} onChange={setView} />
+      {view === "schedule" ? <MyScheduleChangesCard data={sched} onChanged={() => { sched.reload(); setSchedTick((n) => n + 1); }} /> : null}
       {view === "days" ? (
         <Card title="My attendance" right={<Button small kind="ghost" label={from === addDays(todayIso(), -14) ? "Show 60 days" : "Show 14 days"} onPress={() => setFrom(from === addDays(todayIso(), -14) ? addDays(todayIso(), -60) : addDays(todayIso(), -14))} />}>
           <LoadState l={days} what="your days" empty="No attendance days yet." isEmpty={(d) => d.days.length === 0} />
@@ -190,8 +208,9 @@ export function TimeScreen({ me }: { me: Me }) {
           </List>
         </Card>
       ) : null}
-      {sheet === "ot" ? <OvertimeSheet onClose={() => setSheet(null)} onDone={() => { setSheet(null); setView("overtime"); ot.reload(); }} /> : null}
-      {sheet === "corr" ? <CorrectionSheet onClose={() => setSheet(null)} onDone={() => { setSheet(null); setView("corrections"); corr.reload(); }} /> : null}
+      {sheet === "ot" ? <OvertimeSheet onClose={() => setSheet(null)} onDone={() => { setSheet(null); setView("overtime"); ot.reload(); t.reload(); }} /> : null}
+      {sheet === "corr" ? <CorrectionSheet onClose={() => setSheet(null)} onDone={() => { setSheet(null); setView("corrections"); corr.reload(); t.reload(); }} /> : null}
+      {sheet === "sched" ? <ScheduleChangeSheet employeeId={emp.id} onClose={() => setSheet(null)} onDone={() => { setSheet(null); setView("schedule"); sched.reload(); setSchedTick((n) => n + 1); }} /> : null}
       {cancel ? (
         <Confirm title="Cancel this request?" confirmLabel="Cancel the request" busy={act.busy} error={act.error} onCancel={() => setCancel(null)} onConfirm={async () => { if (await act.run(() => request("POST", `/v1/attendance/${cancel.kind}/${cancel.id}/cancel`, {}))) { setCancel(null); ot.reload(); corr.reload(); } }}>
           {`Cancel ${cancel.what}? It stops waiting for approval.`}
@@ -201,8 +220,9 @@ export function TimeScreen({ me }: { me: Me }) {
   );
 }
 
-function OvertimeSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ date: todayIso(), hours: "1", minutes: "0", reason: "" });
+function OvertimeSheet({ onClose, onDone, initial }: { onClose: () => void; onDone: () => void; initial?: { date: string; minutes?: number } }) {
+  const m0 = initial?.minutes && initial.minutes > 0 ? Math.min(720, initial.minutes) : 60;
+  const [f, setF] = useState({ date: initial?.date ?? todayIso(), hours: String(Math.floor(m0 / 60)), minutes: String(m0 % 60), reason: "" });
   const act = useAction();
   const total = Number(f.hours || 0) * 60 + Number(f.minutes || 0);
   return (
@@ -218,8 +238,8 @@ function OvertimeSheet({ onClose, onDone }: { onClose: () => void; onDone: () =>
   );
 }
 
-function CorrectionSheet({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ date: todayIso(), direction: "in", time: "08:00", reason: "" });
+function CorrectionSheet({ onClose, onDone, initial }: { onClose: () => void; onDone: () => void; initial?: { date: string; direction: "in" | "out" } }) {
+  const [f, setF] = useState<{ date: string; direction: string; time: string; reason: string }>({ date: initial?.date ?? todayIso(), direction: initial?.direction ?? "in", time: initial?.direction === "out" ? "17:00" : "08:00", reason: "" });
   const act = useAction();
   return (
     <FormSheet title="Fix a punch" submit="Send correction" busy={act.busy} error={act.error} disabled={!f.reason.trim() || !/^\d{2}:\d{2}$/.test(f.time)} onClose={onClose} onSubmit={async () => { if (await act.run(() => request("POST", "/v1/attendance/corrections", { workDate: f.date, direction: f.direction, correctedAt: `${f.date}T${f.time}:00+08:00`, reason: f.reason.trim() }))) onDone(); }}>
@@ -235,12 +255,24 @@ function CorrectionSheet({ onClose, onDone }: { onClose: () => void; onDone: () 
 // Leave
 // ---------------------------------------------------------------------------------------------------------------------
 
-export function LeaveScreen({ me }: { me: Me }) {
+/**
+ * "Requests" (the website's request center, D226; it was "Leave"): file leave, overtime, an offset or a punch fix in one place, and follow
+ * all of them in one list. /leave?type=… opens it with that leave type chosen (Home's "File offset").
+ */
+export function LeaveScreen({ me, initialType, initialDate }: { me: Me; initialType?: string; initialDate?: string }) {
   const balances = useLoad(() => (me.employee ? request<{ balances: BalanceLine[] }>("GET", `/v1/leave/employees/${me.employee.id}/balance`) : Promise.resolve({ balances: [] })), [me.employee?.id]);
   const mine = useLoad(() => request<{ items: LeaveRequest[] }>("GET", `/v1/leave/requests?employeeId=${me.employee?.id ?? ""}`), [me.employee?.id]);
-  const [typeId, setType] = useState("");
-  const [start, setStart] = useState(todayIso());
-  const [end, setEnd] = useState(todayIso());
+  const canAtt = can("attendance.request")(me);
+  const ot = useLoad(() => (me.employee && canAtt ? request<{ items: Overtime[] }>("GET", `/v1/attendance/overtime${qs({ employeeId: me.employee.id })}`).catch(() => ({ items: [] as Overtime[] })) : Promise.resolve({ items: [] as Overtime[] })), [me.employee?.id]);
+  const corr = useLoad(() => (me.employee && canAtt ? request<{ items: Correction[] }>("GET", `/v1/attendance/corrections${qs({ employeeId: me.employee.id })}`).catch(() => ({ items: [] as Correction[] })) : Promise.resolve({ items: [] as Correction[] })), [me.employee?.id]);
+  const sched = useScheduleChanges(me.employee?.id, canAtt);
+  const [kind, setKind] = useState<"all" | "leave" | "overtime" | "fix" | "schedule">("all");
+  const [sheet, setSheet] = useState<null | "ot" | "corr" | "sched">(null);
+  const [cancelSched, setCancelSched] = useState<ScheduleChange | null>(null);
+  const [cancelAtt, setCancelAtt] = useState<{ kind: "overtime" | "corrections"; id: string; what: string } | null>(null);
+  const [typeId, setType] = useState(initialType ?? "");
+  const [start, setStart] = useState(initialDate ?? todayIso());
+  const [end, setEnd] = useState(initialDate ?? todayIso());
   const [part, setPart] = useState("full");
   const [reason, setReason] = useState("");
   const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
@@ -263,6 +295,7 @@ export function LeaveScreen({ me }: { me: Me }) {
   const [done, setDone] = useState<string | null>(null);
   return (
     <Body>
+      <FileTiles me={me} balances={balances.data?.balances ?? null} onOvertime={() => setSheet("ot")} onFix={() => setSheet("corr")} onSchedule={() => setSheet("sched")} leaveHere={() => setDone(null)} />
       <Card title="Request leave">
         <SelectField label="Type of leave" value={typeId} onChange={setType} options={(balances.data?.balances ?? []).map((b) => ({ value: b.leaveTypeId, label: `${b.name} (${b.available} days available)` }))} />
         <DateField label="From" value={start} onChange={(v) => { setStart(v); if (v > end) setEnd(v); }} />
@@ -274,13 +307,31 @@ export function LeaveScreen({ me }: { me: Me }) {
         <Button kind="primary" label={act.busy ? "Sending…" : "Send request"} busy={act.busy} disabled={!typeId} onPress={() => void submit()} />
       </Card>
       <Card title="My requests">
-        <LoadState l={mine} what="requests" empty="You have not requested leave yet." isEmpty={(d) => d.items.length === 0} />
-        <List>
-          {mine.data?.items.map((r) => (
-            <Item key={r.id} title={fmtRange(r.startDate, r.endDate)} sub={`${r.leaveType} · ${r.days} ${Number(r.days) === 1 ? "day" : "days"}`} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={r.status} tone={statusTone(r.status)} />{r.status === "pending" || r.status === "approved" ? <Button small label="Cancel" a11y={`Cancel the request for ${fmtRange(r.startDate, r.endDate)}`} onPress={() => setCancelling(r)} /> : null}</View>} />
-          ))}
-        </List>
+        {canAtt ? <Segments items={[{ key: "all", label: "All" }, { key: "leave", label: "Leave" }, { key: "overtime", label: "Overtime" }, { key: "fix", label: "Punch fix" }, { key: "schedule", label: "Schedule" }]} value={kind} onChange={setKind} /> : null}
+        <LoadState l={mine} what="requests" />
+        {(() => {
+          const rows = [
+            ...(kind === "all" || kind === "leave" ? (mine.data?.items ?? []).map((r) => ({ key: `l${r.id}`, date: r.startDate, node: <Item key={`l${r.id}`} title={fmtRange(r.startDate, r.endDate)} sub={`Leave · ${r.leaveType} · ${r.days} ${Number(r.days) === 1 ? "day" : "days"}`} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={r.status} tone={statusTone(r.status)} />{r.status === "pending" || r.status === "approved" ? <Button small label="Cancel" a11y={`Cancel the request for ${fmtRange(r.startDate, r.endDate)}`} onPress={() => setCancelling(r)} /> : null}</View>} /> })) : []),
+            ...(kind === "all" || kind === "overtime" ? (ot.data?.items ?? []).map((o) => ({ key: `o${o.id}`, date: o.workDate, node: <Item key={`o${o.id}`} title={fmtDate(o.workDate)} sub={`Overtime · ${mins(o.minutes)}${o.reason ? ` · ${o.reason}` : ""}`} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={o.status} tone={statusTone(o.status)} />{o.status === "pending" ? <Button small label="Cancel" a11y={`Cancel the overtime request for ${fmtDate(o.workDate)}`} onPress={() => setCancelAtt({ kind: "overtime", id: o.id, what: `the overtime request for ${fmtDate(o.workDate)}` })} /> : null}</View>} /> })) : []),
+            ...(kind === "all" || kind === "fix" ? (corr.data?.items ?? []).map((x) => ({ key: `c${x.id}`, date: x.workDate, node: <Item key={`c${x.id}`} title={`${fmtDate(x.workDate)} · time ${x.direction}`} sub={`Punch fix · set to ${fmtTime(x.correctedAt)} · ${x.reason}`} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={x.status} tone={statusTone(x.status)} />{x.status === "pending" ? <Button small label="Cancel" a11y={`Cancel the correction for ${fmtDate(x.workDate)}`} onPress={() => setCancelAtt({ kind: "corrections", id: x.id, what: `the correction for ${fmtDate(x.workDate)}` })} /> : null}</View>} /> })) : []),
+            ...(kind === "all" || kind === "schedule" ? (sched.data?.items ?? []).map((x) => ({ key: `s${x.id}`, date: x.kind === "regular" ? x.effectiveFrom : x.days[0]?.date ?? x.effectiveFrom, node: <ScheduleChangeItem key={`s${x.id}`} c={x} shifts={sched.data!.shifts} onCancel={() => setCancelSched(x)} /> })) : []),
+          ].sort((p, q) => q.date.localeCompare(p.date));
+          return mine.data && rows.length === 0 ? <Empty text="You have no requests of this kind yet." /> : <List>{rows.map((r) => r.node)}</List>;
+        })()}
       </Card>
+      {sheet === "ot" ? <OvertimeSheet onClose={() => setSheet(null)} onDone={() => { setSheet(null); setDone("Your overtime request was sent to your manager."); ot.reload(); }} /> : null}
+      {sheet === "corr" ? <CorrectionSheet onClose={() => setSheet(null)} onDone={() => { setSheet(null); setDone("Your punch fix was sent to your manager."); corr.reload(); }} /> : null}
+      {sheet === "sched" ? <ScheduleChangeSheet employeeId={me.employee.id} onClose={() => setSheet(null)} onDone={() => { setSheet(null); setDone("Schedule change sent for approval."); sched.reload(); }} /> : null}
+      {cancelSched ? (
+        <Confirm title="Cancel this request?" confirmLabel="Cancel the request" busy={cancelAct.busy} error={cancelAct.error} onCancel={() => setCancelSched(null)} onConfirm={async () => { if (await cancelAct.run(() => request("POST", `/v1/attendance/schedule-changes/${cancelSched.id}/cancel`, {}))) { setCancelSched(null); setDone("The request was cancelled."); sched.reload(); } }}>
+          Cancel the schedule change you asked for? It stops waiting for approval.
+        </Confirm>
+      ) : null}
+      {cancelAtt ? (
+        <Confirm title="Cancel this request?" confirmLabel="Cancel the request" busy={cancelAct.busy} error={cancelAct.error} onCancel={() => setCancelAtt(null)} onConfirm={async () => { if (await cancelAct.run(() => request("POST", `/v1/attendance/${cancelAtt.kind}/${cancelAtt.id}/cancel`, {}))) { setCancelAtt(null); setDone("The request was cancelled."); ot.reload(); corr.reload(); } }}>
+          {`Cancel ${cancelAtt.what}? It stops waiting for approval.`}
+        </Confirm>
+      ) : null}
       {cancelling ? (
         <Confirm title="Cancel this leave?" confirmLabel="Cancel the request" busy={cancelAct.busy} error={cancelAct.error} onCancel={() => setCancelling(null)} onConfirm={async () => { if (await cancelAct.run(() => request("POST", `/v1/leave/requests/${cancelling.id}/cancel`, {}))) { setCancelling(null); setDone("The request was cancelled."); mine.reload(); balances.reload(); } }}>
           {`${cancelling.leaveType}, ${fmtRange(cancelling.startDate, cancelling.endDate)}. The days go back to your balance.`}
@@ -300,6 +351,7 @@ export function PayslipsScreen() {
   return (
     <Body>
       <T v="muted">A payslip is released on the pay date. Download opens the share sheet, so you can save it to Files or open it.</T>
+      <T v="muted">The PDF has a password: your employee number, a dash, and your birth month and day as four digits (for example EMP-000123-0714).</T>
       <ErrorNote error={act.error} />
       <Note message={act.done} />
       <Card title="My payslips">

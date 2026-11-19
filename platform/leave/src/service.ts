@@ -352,14 +352,36 @@ export class LeaveService {
   // Counting days
   // ---------------------------------------------------------------------------------------------------------------
 
-  private async countDays(tx: Tx, type: Row, start: string, end: string, dayPart: string): Promise<Decimal> {
+  /**
+   * Working days follow the person's own schedule, in the same order attendance uses: a roster day (a null shift is a day off), else the
+   * assigned shift's rest days (a night shift resting Mon/Tue works Sat/Sun), else the company's rest days. A shift that crosses midnight
+   * belongs to the date it starts on (BRS 9.3), so a night is one leave day. Holidays other than special working days never count.
+   */
+  private async countDays(tx: Tx, employeeId: string, type: Row, start: string, end: string, dayPart: string): Promise<Decimal> {
     if (type["day_count"] === "calendar") return dayPart === "full" ? new Decimal(daysBetween(start, end) + 1) : new Decimal("0.5");
-    const [setting] = await tx.query(`SELECT rest_days FROM leave_setting`);
-    const rest = new Set<number>((setting?.["rest_days"] as number[] | undefined) ?? [0, 6]);
+    const [setting] = await tx.query(`SELECT rest_days FROM leave_setting WHERE deleted_at IS NULL`);
+    const tenantRest = (setting?.["rest_days"] as number[] | undefined) ?? [0, 6];
     const hol = await tx.query(`SELECT to_char(holiday_date,'YYYY-MM-DD') AS d, day_type FROM holiday WHERE deleted_at IS NULL AND holiday_date BETWEEN $1::date AND $2::date`, [start, end]);
     const off = new Set(hol.filter((h) => h["day_type"] !== "special_working").map((h) => h["d"] as string));
+    const roster = new Map(
+      (await tx.query(`SELECT to_char(work_date,'YYYY-MM-DD') AS d, shift_id FROM roster_entry WHERE employee_id = $1 AND deleted_at IS NULL AND work_date BETWEEN $2::date AND $3::date`, [employeeId, start, end])).map(
+        (r) => [r["d"] as string, r["shift_id"] as string | null],
+      ),
+    );
+    const assignments = await tx.query(
+      `SELECT to_char(a.effective_from,'YYYY-MM-DD') AS from_s, to_char(a.effective_to,'YYYY-MM-DD') AS to_s, s.rest_days
+         FROM shift_assignment a JOIN shift s ON s.id = a.shift_id AND s.deleted_at IS NULL
+        WHERE a.employee_id = $1 AND a.deleted_at IS NULL AND daterange(a.effective_from, a.effective_to, '[]') && daterange($2::date, $3::date, '[]')`,
+      [employeeId, start, end],
+    );
+    const works = (d: string): boolean => {
+      if (roster.has(d)) return roster.get(d) !== null;
+      const a = assignments.find((x) => x["from_s"] <= d && (x["to_s"] === null || x["to_s"] >= d));
+      const rest = (a?.["rest_days"] as number[] | null | undefined) ?? tenantRest;
+      return !rest.includes(weekday(d));
+    };
     let n = 0;
-    for (let d = start; d <= end; d = addDays(d, 1)) if (!rest.has(weekday(d)) && !off.has(d)) n++;
+    for (let d = start; d <= end; d = addDays(d, 1)) if (works(d) && !off.has(d)) n++;
     return dayPart === "full" ? new Decimal(n) : n > 0 ? new Decimal("0.5") : new Decimal(0);
   }
 
@@ -425,7 +447,7 @@ export class LeaveService {
       }
       if (v.startDate < emp["hired_s"]) throw fail(400, "validation_error", "Invalid request: the leave starts before the hire date.");
 
-      const days = await this.countDays(tx, type, v.startDate, v.endDate, dayPart);
+      const days = await this.countDays(tx, emp["id"], type, v.startDate, v.endDate, dayPart);
       if (days.lte(0)) throw fail(400, "no_working_days", "That period has no working days to take leave on.");
 
       const policies = (await this.policyRows(tx)).filter((p) => p["leave_type_id"] === type["id"]);
@@ -541,6 +563,68 @@ export class LeaveService {
       }
       await tx.query(`UPDATE leave_request SET status = 'cancelled', cancelled_by = $2, cancelled_at = $3, cancel_reason = $4, updated_by = $2 WHERE id = $1`, [id, principal.userId, this.d.clock.now(), reason?.trim() || null]);
       await recordAudit(tx, { tenantId, action: "leave_request.cancel", entity: "leave_request", entityId: id, actorUserId: principal.userId, reason: reason?.trim() || null, occurredAt: this.d.clock.now() });
+      return requestView(await this.loadRequest(tx, id));
+    });
+  }
+
+  /**
+   * The approver changes their own decision while the leave is still ahead (D223). Approved to declined gives the days back (a reversal);
+   * declined to approved checks the balance and overlapping leave as a new request would, and takes the days. The ledger holds one use and
+   * one reversal per request, so each direction happens once at most. The decision change and its effect commit together.
+   */
+  async changeDecision(tenantId: string, principal: Principal, id: string, input: unknown): Promise<RequestView> {
+    const b = (input ?? {}) as { to?: unknown; reason?: unknown };
+    if (b.to !== "approved" && b.to !== "rejected") throw fail(400, "validation_error", "Invalid request: to must be approved or rejected.");
+    if (typeof b.reason !== "string" || b.reason.trim().length === 0 || b.reason.length > 500) throw fail(400, "reason_required", "Give a reason for changing the decision (up to 500 characters).");
+    const to = b.to;
+    const reason = b.reason.trim();
+    const today = this.today();
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const r = await this.loadRequest(tx, id, true);
+      if (!["approved", "rejected"].includes(r["status"])) throw fail(409, "not_decided", `A ${r["status"]} request cannot be changed.`);
+      if (!(r["start_s"] > today)) throw fail(409, "day_passed", "This leave has started or passed, so the decision can no longer be changed here. HR can still cancel approved leave.");
+      if (!r["workflow_instance_id"]) throw fail(409, "not_decided", "This request has no approval to change.");
+      const entries = new Set((await tx.query(`SELECT entry_type FROM leave_ledger WHERE ref_type = 'leave_request' AND ref_id = $1`, [id])).map((x) => x["entry_type"] as string));
+      if (to === "rejected" && entries.has("reversal")) throw fail(409, "already_changed", "The days of this leave were already given back once. Ask the employee to file it again if needed.");
+      if (to === "approved" && entries.has("use")) throw fail(409, "already_changed", "This leave was already approved once and then declined. Ask the employee to file it again.");
+      if (to === "approved") {
+        const clash = await tx.query(
+          `SELECT day_part FROM leave_request WHERE employee_id = $1 AND id <> $2 AND status IN ('pending','approved') AND deleted_at IS NULL AND start_date <= $4::date AND end_date >= $3::date`,
+          [r["employee_id"], id, r["start_s"], r["end_s"]]);
+        if (clash.some((c) => !(r["day_part"] !== "full" && c["day_part"] !== "full" && c["day_part"] !== r["day_part"]))) {
+          throw fail(409, "overlapping_leave", "The employee now has other leave waiting or approved on some of those days.");
+        }
+        const [emp] = await tx.query(`SELECT *, to_char(date_hired,'YYYY-MM-DD') AS hired_s FROM employee WHERE id = $1`, [r["employee_id"]]);
+        const policies = (await this.policyRows(tx)).filter((p) => p["leave_type_id"] === r["leave_type_id"]);
+        const policy = this.winner(policies, { ...emp, __typeId: r["leave_type_id"] }, await this.employmentTypeOn(tx, r["employee_id"], r["start_s"]), r["start_s"]);
+        const [ledger] = await tx.query(`SELECT COALESCE(SUM(days), 0) AS s FROM leave_ledger WHERE employee_id = $1 AND leave_type_id = $2`, [r["employee_id"], r["leave_type_id"]]);
+        const [pend] = await tx.query(`SELECT COALESCE(SUM(days), 0) AS s FROM leave_request WHERE employee_id = $1 AND leave_type_id = $2 AND status = 'pending' AND deleted_at IS NULL`, [r["employee_id"], r["leave_type_id"]]);
+        const after = new Decimal(ledger!["s"]).minus(pend!["s"]).minus(r["days"]);
+        if (after.lt(new Decimal(policy?.["max_negative_days"] ?? 0).neg())) {
+          throw fail(422, "insufficient_balance", `Not enough leave: ${dec2(new Decimal(ledger!["s"]).minus(pend!["s"]))} days available, ${dec2(r["days"])} needed.`);
+        }
+      }
+
+      await this.d.workflow.changeDecisionIn(tx, tenantId, principal.userId, r["workflow_instance_id"], to, reason);
+      const now = this.d.clock.now();
+      if (to === "rejected") {
+        if (entries.has("use")) {
+          await tx.query(
+            `INSERT INTO leave_ledger (id, tenant_id, employee_id, leave_type_id, entry_type, days, ref_type, ref_id, effective_date, reason, created_by)
+             VALUES ($1,$2,$3,$4,'reversal',$5,'leave_request',$6,$7::date,$8,$9)`,
+            [newId(), tenantId, r["employee_id"], r["leave_type_id"], new Decimal(r["days"]).toFixed(2), id, maxDate(today, r["start_s"]), reason, principal.userId]);
+        }
+      } else {
+        await tx.query(
+          `INSERT INTO leave_ledger (id, tenant_id, employee_id, leave_type_id, entry_type, days, ref_type, ref_id, effective_date, created_by)
+           VALUES ($1,$2,$3,$4,'use',$5,'leave_request',$6,$7::date,$8) ON CONFLICT DO NOTHING`,
+          [newId(), tenantId, r["employee_id"], r["leave_type_id"], new Decimal(r["days"]).neg().toFixed(2), id, r["start_s"], principal.userId]);
+      }
+      await tx.query(`UPDATE leave_request SET status = $2, decided_at = $3, updated_by = $4 WHERE id = $1`, [id, to, now, principal.userId]);
+      await recordAudit(tx, {
+        tenantId, action: "leave_request.change_decision", entity: "leave_request", entityId: id, actorUserId: principal.userId, reason,
+        before: { status: r["status"] }, after: { status: to }, occurredAt: now,
+      });
       return requestView(await this.loadRequest(tx, id));
     });
   }

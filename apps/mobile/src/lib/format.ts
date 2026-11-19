@@ -15,7 +15,19 @@ export const fmtShort = (iso: string): string => {
 export const fmtRange = (a: string, b: string): string => (a === b ? fmtDate(a) : `${fmtDate(a)} to ${fmtDate(b)}`);
 export const fmtInstant = (iso: string | null | undefined): string =>
   iso ? new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeStyle: "short", timeZone: MANILA }).format(new Date(iso)) : "";
-export const fmtTime = (iso: string): string => new Intl.DateTimeFormat("en-PH", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: MANILA }).format(new Date(iso));
+const hm24 = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: MANILA });
+/** A clock time kept as 24-hour "HH:MM" (a shift's start or end), shown 12-hour: "08:00" → "8:00 AM". */
+export const clock12 = (hm: string | null | undefined): string => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(hm ?? "");
+  if (!m) return hm ?? "";
+  const h = Number(m[1]) % 24;
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
+};
+/** Manila clock time, 12-hour: "8:30 AM", "5:05 PM". */
+export const fmtTime = (iso: string): string => {
+  const [h = 0, m = 0] = hm24.format(new Date(iso)).split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
 export const todayIso = (now: Date = new Date()): string => new Intl.DateTimeFormat("en-CA", { timeZone: MANILA }).format(now);
 export const addDays = (iso: string, n: number): string => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 export const isIsoDate = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
@@ -26,7 +38,7 @@ export const monthRange = (month: string): { from: string; to: string } | null =
   return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, "0")}` };
 };
 
-/** "Event stream" style relative stamp: today -> 09:42, yesterday -> Yesterday, older -> Nov 15. */
+/** "Event stream" style relative stamp: today -> 9:42 AM, yesterday -> Yesterday, older -> Nov 15. */
 export const streamStamp = (iso: string, now: Date = new Date()): string => {
   const day = todayIso(new Date(iso));
   const today = todayIso(now);

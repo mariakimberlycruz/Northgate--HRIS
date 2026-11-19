@@ -120,30 +120,53 @@ describe("Everyone's requests reach the approvals inbox", () => {
 
     const p = await open(mgrCreds(), "#/approvals");
     await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Approvals", "the page");
-    await p.waitFor(() => p.host.querySelectorAll("li.card").length === 3 && p.text().includes("Dental appointment") && p.text().includes("Forgot to punch out"), "three requests with their details", 10000);
+    await p.waitFor(() => p.host.querySelectorAll(".ap-list li").length === 3 && p.text().includes("Dental appointment") && p.text().includes("Forgot to punch out"), "three requests with their details", 10000);
     const text = p.text();
     expect(text).toContain("Dental appointment");
     expect(text).toContain("Month-end close");
     expect(text).toContain("120 minutes");
     expect(text).toContain("Forgot to punch out");
     await expectAccessible(p, "Approvals");
+
+    // filter the list: words in the reason, then a kind chip; the chip counts follow the words; clear brings all three back
+    await p.type(p.host.querySelector<HTMLInputElement>(".ap-search input")!, "dental");
+    await p.waitFor(() => p.host.querySelectorAll(".ap-list li").length === 1, "only the dental request");
+    expect(p.host.querySelector(".ap-list")?.textContent).toContain("Dental appointment");
+    expect(p.text()).toContain("Showing 1 of 3");
+    expect(p.host.querySelector(".chips")?.textContent).toMatch(/All\s*1/);
+    await p.click(p.button("Clear filters"));
+    await p.waitFor(() => p.host.querySelectorAll(".ap-list li").length === 3, "all three again");
+    const chip = [...p.host.querySelectorAll<HTMLButtonElement>(".chips button")].find((b) => b.textContent!.startsWith("Overtime"))!;
+    await p.click(chip);
+    await p.waitFor(() => p.host.querySelectorAll(".ap-list li").length === 1 && p.text().includes("Month-end close"), "only the overtime");
+    await p.type(p.host.querySelector<HTMLInputElement>(".ap-search input")!, "nobody matches this");
+    await p.waitFor(() => p.text().includes("No requests match these filters."), "the empty message");
+    await expectAccessible(p, "Approvals");
   });
 
   it("declining needs a reason; approving works; the request status follows", async () => {
     const p = await open(mgrCreds(), "#/approvals");
-    await p.waitFor(() => p.host.querySelectorAll("li.card").length === 3 && p.text().includes("Dental appointment") && p.text().includes("Month-end close"), "three requests with their details", 10000);
-    const card = (needle: string) => [...p.host.querySelectorAll("li.card")].find((c) => c.textContent!.includes(needle))! as HTMLElement;
-    const within = (c: HTMLElement, label: string) => [...c.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent!.trim() === label)!;
+    await p.waitFor(() => p.host.querySelectorAll(".ap-list li").length === 3 && p.text().includes("Dental appointment") && p.text().includes("Month-end close"), "three requests with their details", 10000);
+    // pick a request in the list; the decision is made in the detail pane beside it
+    const pick = async (needle: string) => {
+      const item = [...p.host.querySelectorAll<HTMLElement>(".ap-list li button")].find((b) => b.textContent!.includes(needle))!;
+      await p.click(item);
+      await p.waitFor(() => item.getAttribute("aria-pressed") === "true", `the request "${needle}" to be chosen`);
+    };
+    const pane = () => p.host.querySelector<HTMLElement>(".detail")!;
+    const within = (label: string) => [...pane().querySelectorAll<HTMLElement>("button")].find((b) => b.textContent!.trim() === label)!;
 
     // decline the overtime without a reason: refused on the screen, nothing sent
-    await p.click(within(card("Month-end close"), "Decline"));
+    await pick("Month-end close");
+    await p.click(within("Decline"));
     expect(p.text()).toContain("Give a reason to decline");
     expect((await ctx.admin.query(`SELECT status FROM overtime_request WHERE tenant_id = $1`, [W.T.tenantId])).rows[0].status).toBe("pending");
-    await p.type(card("Month-end close").querySelector("input")!, "Not needed, the work was done in hours");
-    await p.click(within(card("Month-end close"), "Decline"));
+    await p.type(pane().querySelector("textarea")!, "Not needed, the work was done in hours");
+    await p.click(within("Decline"));
     await p.waitFor(() => !p.text().includes("Month-end close"), "the declined request to leave the inbox");
 
-    await p.click(within(card("Dental appointment"), "Approve"));
+    await pick("Dental appointment");
+    await p.click(within("Approve"));
     await p.waitFor(() => !p.text().includes("Dental appointment"), "the approved request to leave the inbox");
     await W.dispatch();
     const leaveStatus = (await ctx.admin.query(`SELECT status FROM leave_request WHERE id = $1`, [reqId])).rows[0].status;
@@ -154,11 +177,35 @@ describe("Everyone's requests reach the approvals inbox", () => {
 
   it("a request can be opened to see its steps and history", async () => {
     const p = await open(mgrCreds(), "#/approvals");
-    await p.waitFor(() => p.host.querySelectorAll("li.card").length === 1, "the correction", 10000);
+    await p.waitFor(() => p.host.querySelectorAll(".ap-list li").length === 1, "the correction", 10000);
     await p.click(p.button(/^Details/));
     expect(p.host.querySelector("[role='dialog']")?.textContent).toMatch(/Submitted|submit/i);
     expect(await p.axe()).toEqual([]);
     await p.click(p.button("Close"));
+  });
+
+  it("Decided by me (D223): the manager sees what they decided and changes their mind on leave that is still ahead", async () => {
+    // a leave of its own, approved by the manager (the calendar test below keeps the dental appointment)
+    const own = (await api(empCreds())("POST", "/v1/leave/requests", { leaveTypeId: vlId, startDate: "2030-03-25", endDate: "2030-03-25", reason: "Team offsite" })).body as { id: string; workflowInstanceId: string };
+    expect((await api(mgrCreds())("POST", `/v1/workflows/instances/${own.workflowInstanceId}/approve`, {})).status).toBe(200);
+    await W.dispatch();
+    const p = await open(mgrCreds(), "#/approvals");
+    await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Approvals", "the page");
+    await p.click(p.button("Decided by me"));
+    await p.waitFor(() => p.text().includes("Team offsite") && p.text().includes("You approved") && p.text().includes("You declined"), "the decisions with their details", 10000);
+    // the overtime of a past day is final; leave in 2030 can still be changed
+    expect(p.text()).toContain("The day has come: final");
+    const row = [...p.host.querySelectorAll<HTMLElement>(".dec-it")].find((li) => li.textContent!.includes("Team offsite"))!;
+    await p.click(row.querySelector("button")!);
+    expect(await p.axe()).toEqual([]);
+    const confirm = () => [...p.host.querySelectorAll<HTMLButtonElement>("[role='dialog'] button")].find((b) => b.textContent!.trim() === "Change to declined")!;
+    expect(confirm().disabled).toBe(true); // a reason first
+    await p.type(p.field("Reason for the change"), "The audit was moved to that day");
+    await p.click(confirm());
+    await p.waitFor(() => p.text().includes("is now declined"), "the change confirmed");
+    expect((await ctx.admin.query(`SELECT status FROM leave_request WHERE id = $1`, [own.id])).rows[0].status).toBe("rejected");
+    await p.waitFor(() => p.text().includes("Changed"), "the row marked as changed");
+    await expectAccessible(p, "Approvals");
   });
 });
 
@@ -246,10 +293,10 @@ describe("HR: attendance days and requests", () => {
 
   it("the requests screen shows overtime and corrections with their status", async () => {
     const p = await open(hrCreds(), "#/attendance/requests");
-    await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Overtime and corrections", "the page");
+    await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Time requests", "the page");
     await p.waitFor(() => p.text().includes("Rejected"), "the overtime status");
     expect(p.text()).toContain("Month-end close");
     expect(p.text()).toContain("Forgot to punch out");
-    await expectAccessible(p, "Overtime and corrections");
+    await expectAccessible(p, "Time requests");
   });
 });

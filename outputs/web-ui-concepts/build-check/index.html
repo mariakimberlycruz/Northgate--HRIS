@@ -1,0 +1,53 @@
+<title>Concept 03 Build Check</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: a review page. For each screen, the approved prototype and the built app side by side, then the extra views. */
+:root { --bg: #f6f8fb; --surface: #ffffff; --ink: #0f172a; --muted: #55657c; --hair: #e2e8f0; --brand: #2563eb; --ok: #15803d; --ok-bg: #dcfce7;
+  --sans: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, sans-serif; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #0b1220; --surface: #111a2e; --ink: #e5ebf5; --muted: #9aa8be; --hair: #25334d; --brand: #60a5fa; --ok: #4ade80; --ok-bg: #12301f; color-scheme: dark; } }
+:root[data-theme="dark"] { --bg: #0b1220; --surface: #111a2e; --ink: #e5ebf5; --muted: #9aa8be; --hair: #25334d; --brand: #60a5fa; --ok: #4ade80; --ok-bg: #12301f; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); }
+.wrap { max-width: 1400px; margin: 0 auto; padding-block: 32px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 28px; }
+h1 { font-size: clamp(26px, 3.5vw, 34px); margin: 4px 0 8px; letter-spacing: -.02em; text-wrap: balance; }
+h2 { font-size: 19px; margin: 0 0 10px; }
+p { margin: 0; max-width: 75ch; color: var(--muted); }
+.eyebrow { font-size: 12px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.checks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.checks span { background: var(--ok-bg); color: var(--ok); border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 600; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+figure { margin: 0; background: var(--surface); border: 1px solid var(--hair); border-radius: 14px; overflow: hidden; min-width: 0; }
+figure img { display: block; width: 100%; height: auto; max-width: 100%; border-bottom: 1px solid var(--hair); }
+figcaption { padding: 10px 14px; font-size: 13px; color: var(--muted); }
+figcaption strong { color: var(--ink); }
+.extra { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 760px) { .pair, .extra { grid-template-columns: 1fr; } }
+</style>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Northgate HRIS · web redesign</div>
+    <h1>Concept 03 Adaptive Split, prototype against the built app</h1>
+    <p>Left: the approved prototype. Right: the real web app (apps/web), now built with Tailwind CSS v4, captured at 1440 px wide with invented demo data. Same shell, colours, type, cards, pills, tables and layouts.</p>
+    <div class="checks"><span>85 unit tests pass</span><span>72 browser tests pass</span><span>Colour contrast checked, light and dark</span><span>Security policy unchanged</span><span>Lint and build clean</span></div>
+  </header>
+  <section><h2>Overview</h2><div class="pair">
+    <figure><img src="proto-overview.png" alt="Prototype, Overview screen" loading="lazy"><figcaption><strong>Prototype</strong> · concept 03</figcaption></figure>
+    <figure><img src="app-0.png" alt="Built app, Overview screen" loading="lazy"><figcaption><strong>Built app</strong> · apps/web</figcaption></figure>
+  </div></section>
+  <section><h2>People</h2><div class="pair">
+    <figure><img src="proto-people.png" alt="Prototype, People screen" loading="lazy"><figcaption><strong>Prototype</strong> · concept 03</figcaption></figure>
+    <figure><img src="app-1.png" alt="Built app, People screen" loading="lazy"><figcaption><strong>Built app</strong> · apps/web</figcaption></figure>
+  </div></section>
+  <section><h2>Approvals</h2><div class="pair">
+    <figure><img src="proto-approvals.png" alt="Prototype, Approvals screen" loading="lazy"><figcaption><strong>Prototype</strong> · concept 03</figcaption></figure>
+    <figure><img src="app-2.png" alt="Built app, Approvals screen" loading="lazy"><figcaption><strong>Built app</strong> · apps/web</figcaption></figure>
+  </div></section>
+  <section><h2>Payroll run</h2><div class="pair">
+    <figure><img src="proto-payroll.png" alt="Prototype, Payroll run screen" loading="lazy"><figcaption><strong>Prototype</strong> · concept 03</figcaption></figure>
+    <figure><img src="app-3.png" alt="Built app, Payroll run screen" loading="lazy"><figcaption><strong>Built app</strong> · apps/web</figcaption></figure>
+  </div></section>
+  <section><h2>Dark theme and phone</h2><div class="extra">
+    <figure><img src="appdark-0.png" alt="Built app, Overview in the dark theme" loading="lazy"><figcaption><strong>Dark theme</strong> · switch in the top bar, remembered per browser</figcaption></figure>
+    <figure><img src="appphone-0.png" alt="Built app, Overview on a phone with bottom tabs" loading="lazy"><figcaption><strong>Phone</strong> · bottom tabs: Overview, Approvals, People, Payroll, More</figcaption></figure>
+  </div></section>
+</div>

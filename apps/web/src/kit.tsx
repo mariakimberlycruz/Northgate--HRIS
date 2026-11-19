@@ -196,6 +196,18 @@ export const peso = (v: string | null | undefined): string => {
 
 export const statusLabel = (s: string): string => s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
+const TONES: Record<string, "ok" | "warn" | "err" | "info" | "muted"> = {
+  approved: "ok", active: "ok", paid: "ok", posted: "ok", locked: "ok", present: "ok", published: "ok", verified: "ok", completed: "ok", sent: "ok", delivered: "ok", done: "ok", succeeded: "ok", applied: "ok", deducted: "ok",
+  pending: "warn", draft: "warn", computed: "warn", reviewed: "warn", incomplete: "warn", in_progress: "warn", invited: "warn", scheduled: "warn", retrying: "warn", queued: "warn", running: "warn", unverified: "warn", open: "warn",
+  rejected: "err", failed: "err", absent: "err", voided: "err", suspended: "err", error: "err", expired: "err", dead: "err", disabled: "err", separated: "err", breached: "err", overdue: "err",
+  leave: "info", on_leave: "info", holiday: "info", restday: "info", computing: "info",
+  cancelled: "muted", inactive: "muted", archived: "muted", superseded: "muted", skipped: "muted", excluded: "muted", withdrawn: "muted",
+};
+/** A status as a coloured pill (green done, amber waiting, red refused or failed, blue leave, grey cancelled). The words are statusLabel's. */
+export function StatusPill({ status }: { status: string }) {
+  return <span className={`pill pill-${TONES[status] ?? "muted"}`}>{statusLabel(status)}</span>;
+}
+
 /** Splits a hash route like /people/abc/employment into its parts and reads ?key=value pairs. */
 export function parseHash(): { path: string; query: URLSearchParams } {
   const raw = window.location.hash.replace(/^#/, "") || "/";

@@ -33,6 +33,22 @@ describe("announcements", () => {
     await expect(P().createAnnouncement(T(), W.hr, { title: "x", body: "y", surprise: 1 })).rejects.toMatchObject({ status: 400 });
   });
 
+  it("say who posted them: the poster's name and position from their employee record, else their account name (D197)", async () => {
+    const pos = (await ctx.services.org.create(T(), W.owner, "position", { code: "HRM", title: "HR Manager" })).id as string;
+    const liza = await W.person("hr_admin", { firstName: "Liza", lastName: "Ramos (test)", positionId: pos });
+    const a = await P().createAnnouncement(T(), liza.principal, { title: "Posted by HR", body: "Payroll cut-off is on the 10th (sample)." });
+    const b = await P().createAnnouncement(T(), W.hr, { title: "Posted by an HR account with no employee record", body: "Sample." });
+    const seen = (await P().announcements(T(), W.emp.principal)).items;
+    expect(seen.find((x) => x["id"] === a.id)).toMatchObject({ postedBy: { name: "Liza Ramos (test)", position: "HR Manager" } });
+    expect(seen.find((x) => x["id"] === b.id)).toMatchObject({ postedBy: { name: expect.any(String), position: null } });
+    const managed = (await P().manageAnnouncements(T(), liza.principal)).items;
+    expect(managed.find((x) => x["id"] === a.id)).toMatchObject({ postedBy: { name: "Liza Ramos (test)" } });
+    // every HR admin may post (the right comes with the role); a payroll officer may not
+    await expect(P().createAnnouncement(T(), W.officer, { title: "x", body: "y" })).rejects.toMatchObject({ status: 403 });
+    await P().deleteAnnouncement(T(), W.hr, a.id);
+    await P().deleteAnnouncement(T(), W.hr, b.id);
+  });
+
   it("reach only the right people at the right time: scheduled ones wait, expired ones go, managers' notices stay with managers", async () => {
     await P().createAnnouncement(T(), W.hr, { title: "For everyone", body: "Hello." });
     await P().createAnnouncement(T(), W.hr, { title: "Managers only", body: "Review your team's leave.", audience: "managers" });

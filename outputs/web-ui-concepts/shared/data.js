@@ -1,0 +1,107 @@
+// Shared FAKE sample data for every concept (Acme Demo Corporation, demo seed D165). No real people, no statutory figures.
+window.D = {
+  company: "Acme Demo Corporation",
+  me: { name: "Maria Santos", first: "Maria", initials: "MS", title: "Senior Payroll Officer", dept: "Finance", roles: ["Employee", "Manager", "Payroll Admin"] },
+  today: "Wed, 18 Nov 2026",
+  clock: { state: "in", since: "07:56", shift: "08:00 – 17:00", worked: "4h 12m", location: "Web punch · server time" },
+  week: [
+    { d: "Mon", h: 8.0, s: "ok" }, { d: "Tue", h: 9.5, s: "ot" }, { d: "Wed", h: 4.2, s: "live" },
+    { d: "Thu", h: 0, s: "future" }, { d: "Fri", h: 0, s: "future" },
+  ],
+  leave: [
+    { type: "Vacation", bal: 8.5, of: 15, unit: "days" },
+    { type: "Sick", bal: 6.0, of: 15, unit: "days" },
+    { type: "Service incentive", bal: 5.0, of: 5, unit: "days" },
+  ],
+  payslip: { period: "1 – 15 Nov 2026", net: "28,412.50", gross: "34,000.00", ded: "5,587.50", paid: "15 Nov" },
+  approvals: [
+    { id: 1, kind: "leave", who: "Juan dela Cruz", ini: "JD", what: "Vacation leave · 3 days", when: "24 – 26 Nov", sla: "18h left", slaPct: 38, note: "Family trip to Bohol" },
+    { id: 2, kind: "overtime", who: "Ana Reyes", ini: "AR", what: "Overtime · 2.5 h", when: "17 Nov, 17:00 – 19:30", sla: "6h left", slaPct: 75, note: "Month-end close" },
+    { id: 3, kind: "correction", who: "Mark Villanueva", ini: "MV", what: "Punch correction · time-in", when: "16 Nov, 08:04", sla: "Escalated", slaPct: 100, note: "Forgot to punch in" },
+    { id: 4, kind: "leave", who: "Liza Tan", ini: "LT", what: "Sick leave · 1 day", when: "19 Nov", sla: "30h left", slaPct: 20, note: "Clinic visit" },
+    { id: 5, kind: "payroll", who: "Ramon Cruz", ini: "RC", what: "Approve pay run SM-11B", when: "16 – 30 Nov", sla: "40h left", slaPct: 10, note: "Computed by Ramon Cruz" },
+    { id: 6, kind: "overtime", who: "Paolo Garcia", ini: "PG", what: "Overtime · 1 h", when: "18 Nov, 17:00 – 18:00", sla: "22h left", slaPct: 30, note: "Inventory count" },
+  ],
+  kpi: { headcount: 14, present: 11, onLeave: 2, absent: 1, pending: 6, exceptions: 3, nextPay: "30 Nov", runState: "computed", seats: "14 / 25" },
+  netTrend: [{ p: "Sep A", v: 362 }, { p: "Sep B", v: 371 }, { p: "Oct A", v: 368 }, { p: "Oct B", v: 380 }, { p: "Nov A", v: 377 }, { p: "Nov B", v: 384 }],
+  headcount12: [10, 10, 11, 11, 11, 12, 12, 12, 13, 13, 14, 14],
+  exceptions: [
+    { who: "Mark Villanueva", what: "Missing time-in", day: "16 Nov" },
+    { who: "Paolo Garcia", what: "Late 22 min", day: "18 Nov" },
+    { who: "Ella Ramos", what: "Late 9 min", day: "18 Nov" },
+  ],
+  events: [
+    { t: "10:42", e: "leave.request.submitted", by: "Juan dela Cruz" },
+    { t: "10:15", e: "payroll.run.computed", by: "Ramon Cruz" },
+    { t: "09:58", e: "attendance.punch.recorded", by: "Liza Tan" },
+    { t: "09:30", e: "rules.version.draft", by: "System" },
+    { t: "02:00", e: "audit.chain.verified", by: "Scheduler" },
+  ],
+  run: {
+    code: "SM-2026-11B", group: "Semi-monthly · Head office", period: "16 – 30 Nov 2026", pay: "30 Nov 2026",
+    state: "computed", stages: ["draft", "computed", "reviewed", "approved", "locked", "paid", "posted"],
+    people: 14, gross: "476,250.00", ded: "92,118.40", net: "384,131.60", prev: "377,020.10", delta: "+1.9%",
+    preparedBy: "Maria Santos", computedBy: "Ramon Cruz",
+    lines: [
+      { n: "Ana Reyes", g: "38,500.00", d: "7,402.15", net: "31,097.85", flag: "OT 2.5h" },
+      { n: "Ella Ramos", g: "26,000.00", d: "4,310.60", net: "21,689.40", flag: "" },
+      { n: "Juan dela Cruz", g: "31,250.00", d: "5,960.25", net: "25,289.75", flag: "Leave 3d" },
+      { n: "Liza Tan", g: "29,000.00", d: "5,412.80", net: "23,587.20", flag: "" },
+      { n: "Mark Villanueva", g: "27,500.00", d: "5,055.10", net: "22,444.90", flag: "Correction" },
+    ],
+  },
+};
+
+// ---- Web additions (same fake company; every name and figure is invented) --------------------------------------------------------------
+Object.assign(window.D, {
+  user: "Maria Santos", tenant: "acme-demo", rulesBadge: "Rules unverified",
+  people: [
+    { id: "E-0001", n: "Ana Reyes",        ini: "AR", pos: "Accounts Supervisor",   dept: "Finance",    type: "Regular",       status: "Active",    hired: "2019-03-11", loc: "Head office", mgr: "Maria Santos" },
+    { id: "E-0002", n: "Juan dela Cruz",   ini: "JD", pos: "Sales Executive",        dept: "Sales",      type: "Regular",       status: "On leave",  hired: "2020-07-01", loc: "Cebu branch", mgr: "Rosa Lim" },
+    { id: "E-0003", n: "Mark Villanueva",  ini: "MV", pos: "Warehouse Lead",         dept: "Operations", type: "Regular",       status: "Active",    hired: "2018-01-15", loc: "Warehouse",   mgr: "Carlo Mendoza" },
+    { id: "E-0004", n: "Liza Tan",         ini: "LT", pos: "HR Generalist",          dept: "People",     type: "Regular",       status: "Active",    hired: "2021-05-03", loc: "Head office", mgr: "Maria Santos" },
+    { id: "E-0005", n: "Ramon Cruz",       ini: "RC", pos: "Payroll Specialist",     dept: "Finance",    type: "Regular",       status: "Active",    hired: "2017-10-02", loc: "Head office", mgr: "Maria Santos" },
+    { id: "E-0006", n: "Paolo Garcia",     ini: "PG", pos: "Inventory Clerk",        dept: "Operations", type: "Probationary",  status: "Active",    hired: "2026-06-16", loc: "Warehouse",   mgr: "Mark Villanueva" },
+    { id: "E-0007", n: "Ella Ramos",       ini: "ER", pos: "Customer Care Rep",      dept: "Sales",      type: "Regular",       status: "Active",    hired: "2022-02-14", loc: "Cebu branch", mgr: "Rosa Lim" },
+    { id: "E-0008", n: "Rosa Lim",         ini: "RL", pos: "Sales Manager",          dept: "Sales",      type: "Regular",       status: "Active",    hired: "2016-08-22", loc: "Cebu branch", mgr: "Maria Santos" },
+    { id: "E-0009", n: "Carlo Mendoza",    ini: "CM", pos: "Operations Manager",     dept: "Operations", type: "Regular",       status: "Active",    hired: "2015-04-06", loc: "Warehouse",   mgr: "Maria Santos" },
+    { id: "E-0010", n: "Bea Navarro",      ini: "BN", pos: "Graphic Designer",       dept: "Marketing",  type: "Project-based", status: "Active",    hired: "2026-09-01", loc: "Remote",      mgr: "Rosa Lim" },
+    { id: "E-0011", n: "Nico Pascual",     ini: "NP", pos: "IT Support",             dept: "Operations", type: "Regular",       status: "Absent",    hired: "2023-11-20", loc: "Head office", mgr: "Carlo Mendoza" },
+    { id: "E-0012", n: "Grace Villanueva", ini: "GV", pos: "Bookkeeper",             dept: "Finance",    type: "Regular",       status: "On leave",  hired: "2020-01-08", loc: "Head office", mgr: "Ana Reyes" },
+    { id: "E-0013", n: "Sam Ferrer",       ini: "SF", pos: "Driver",                 dept: "Operations", type: "Regular",       status: "Active",    hired: "2019-09-30", loc: "Warehouse",   mgr: "Mark Villanueva" },
+    { id: "E-0014", n: "Kat Soriano",      ini: "KS", pos: "Marketing Associate",    dept: "Marketing",  type: "Probationary",  status: "Onboarding", hired: "2026-11-16", loc: "Head office", mgr: "Rosa Lim" },
+  ],
+  depts: [{ n: "Operations", c: 5 }, { n: "Finance", c: 4 }, { n: "Sales", c: 3 }, { n: "Marketing", c: 2 }],
+  attendanceWeek: [ // present / late / leave / absent per day, this week
+    { d: "Mon", p: 12, l: 1, v: 1, a: 0 }, { d: "Tue", p: 11, l: 2, v: 1, a: 0 }, { d: "Wed", p: 9, l: 2, v: 2, a: 1 },
+  ],
+  leaveCal: [ // who is away in the next two weeks
+    { who: "Juan dela Cruz", ini: "JD", type: "Vacation", from: 24, to: 26 },
+    { who: "Liza Tan", ini: "LT", type: "Sick", from: 19, to: 19 },
+    { who: "Grace Villanueva", ini: "GV", type: "Vacation", from: 17, to: 21 },
+    { who: "Ella Ramos", ini: "ER", type: "Vacation", from: 27, to: 28 },
+  ],
+  audit: [
+    { t: "10:42", who: "Juan dela Cruz", act: "Submitted a leave request", obj: "LV-2026-0412", kind: "leave" },
+    { t: "10:15", who: "Ramon Cruz", act: "Computed pay run", obj: "SM-2026-11B", kind: "payroll" },
+    { t: "09:58", who: "Liza Tan", act: "Clocked in", obj: "Web punch", kind: "time" },
+    { t: "09:41", who: "Maria Santos", act: "Revealed a TIN (reason: BIR 2316 check)", obj: "E-0005", kind: "privacy" },
+    { t: "09:30", who: "System", act: "Drafted rules version", obj: "PH 2026.2 (unverified)", kind: "rules" },
+    { t: "02:00", who: "Scheduler", act: "Verified the audit chain", obj: "41,288 entries · unbroken", kind: "audit" },
+  ],
+  runHistory: [
+    { code: "SM-2026-11A", period: "1 – 15 Nov", net: "377,020.10", state: "posted", people: 14 },
+    { code: "SM-2026-10B", period: "16 – 31 Oct", net: "380,114.75", state: "posted", people: 13 },
+    { code: "SM-2026-10A", period: "1 – 15 Oct", net: "368,402.00", state: "posted", people: 13 },
+  ],
+  nav: [ // the real app's sections (role-gated in the app); concepts may group or rename the presentation, not the content
+    { id: "overview", label: "Overview", icon: "grid", group: "Workspace" },
+    { id: "people", label: "People", icon: "users", group: "Workspace" },
+    { id: "approvals", label: "Approvals", icon: "inbox", group: "Workspace", count: 6 },
+    { id: "time", label: "Time & leave", icon: "clock", group: "Workspace" },
+    { id: "payroll", label: "Payroll", icon: "wallet", group: "Payroll" },
+    { id: "reports", label: "Reports", icon: "chart", group: "Payroll" },
+    { id: "privacy", label: "Privacy", icon: "shield", group: "Admin" },
+    { id: "settings", label: "Settings", icon: "settings", group: "Admin" },
+  ],
+});

@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { download, request, type Me } from "../api";
-import { Banner, Confirm, Dialog, Form, SelectField, SubNav, TextField, peso, statusLabel, useAction } from "../kit";
+import { Banner, Confirm, Dialog, Form, SelectField, SubNav, TextField, peso, statusLabel, useAction, StatusPill } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { usePeople } from "./shared";
+import { PIPELINE, pipelineIndex, sumMoney } from "../ops";
 
 // 13b-3: payroll runs. Start a run, compute it, deal with the exceptions, see every line with the rule version and formula that produced
 // it, review, approve, lock, pay and post, with separation of duties shown plainly and a locked run read only. The API decides who may do
@@ -179,7 +180,7 @@ export function RunsPage({ me }: { me: Me }) {
                       </th>
                       <td>{fmtDate(r.payDate)}</td>
                       <td>{groups.data?.items.find((g) => g.id === r.payGroupId)?.code ?? ""}</td>
-                      <td>{statusLabel(r.status)}</td>
+                      <td><StatusPill status={r.status} /></td>
                       <td>{r.counts.employees}</td>
                     </tr>
                   ))
@@ -248,6 +249,8 @@ export function RunPage({ me, id }: { me: Me; id: string }) {
       {r ? (
         <>
           <RunNav id={id} current="summary" />
+          <RunStages status={status} />
+          {emps.data ? <RunTotals items={emps.data.items} /> : null}
           <Card title="Where this run stands">
             <p>
               <strong>Status: {statusLabel(status)}.</strong> {STATUS_NOTE[status] ?? ""}
@@ -406,7 +409,7 @@ export function RunPage({ me, id }: { me: Me; id: string }) {
                   {emps.data.items.map((e) => (
                     <tr key={e.id}>
                       <th scope="row">{name(e.employeeId)}</th>
-                      <td>{statusLabel(e.status)}</td>
+                      <td><StatusPill status={e.status} /></td>
                       <td>{peso(e.gross)}</td>
                       <td>{peso(e.totalDeductions)}</td>
                       <td>{peso(e.net)}</td>
@@ -644,7 +647,7 @@ export function VariancePage({ me, id }: { me: Me; id: string }) {
               {v.data.people.map((p) => (
                 <tr key={p.employeeNo}>
                   <th scope="row">{p.employeeNo}</th>
-                  <td>{statusLabel(p.status)}</td>
+                  <td><StatusPill status={p.status} /></td>
                   <td>{peso(p.net)}</td>
                   <td>{peso(p.previousNet)}</td>
                   <td>{p.changePercent ? `${p.changePercent}%` : ""}</td>
@@ -695,7 +698,7 @@ export function OutputsPage({ me, id }: { me: Me; id: string }) {
 
   return (
     <PayrollFrame me={me}>
-      <PageHeading>Run outputs</PageHeading>
+      <PageHeading info={<p>Each payslip PDF is downloaded with a password: the employee's number, a dash, and their birth month and day (for example EMP-000123-0714).</p>}>Run outputs</PageHeading>
       <RunNav id={id} current="outputs" />
       {run.data && !locked ? <p role="note">Payslips, the register, the journal and the bank file are made from a locked run. This run is {statusLabel(run.data.status).toLowerCase()}.</p> : null}
       <ErrorNote error={act.error} />
@@ -775,5 +778,52 @@ export function OutputsPage({ me, id }: { me: Me; id: string }) {
       ) : null}
       <p className="muted">Today is {fmtDate(todayIso())}.</p>
     </PayrollFrame>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Concept 03: the run's stages as a stepper, and its totals as three tiles (exact sums of the people's figures, never floats)
+// ---------------------------------------------------------------------------------------------------------------------
+
+function RunStages({ status }: { status: string }) {
+  const at = pipelineIndex(status);
+  if (at < 0) return null;
+  return (
+    <section className="card" aria-label={`Run stages, now ${statusLabel(status)}`}>
+      <ol className="steps">
+        {PIPELINE.map((p, i) => (
+          <li key={p} className={i < at ? "done" : i === at ? "cur" : undefined} aria-current={i === at ? "step" : undefined}>
+            <span className="st-dot" aria-hidden="true">
+              {i < at ? "✓" : i + 1}
+            </span>
+            <span className="st-l">{statusLabel(p)}</span>
+            <span className="sr-only">{i < at ? " (done)" : i === at ? " (now)" : " (to do)"}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function RunTotals({ items }: { items: RunEmployee[] }) {
+  const counted = items.filter((e) => e.status !== "excluded" && e.status !== "error");
+  return (
+    <div className="tot">
+      <section className="kpi">
+        <h2>Gross</h2>
+        <p className="value">₱{peso(sumMoney(counted.map((e) => e.gross)))}</p>
+        <p className="sub">{counted.length} {counted.length === 1 ? "person" : "people"}</p>
+      </section>
+      <section className="kpi">
+        <h2>Deductions</h2>
+        <p className="value">₱{peso(sumMoney(counted.map((e) => e.totalDeductions)))}</p>
+        <p className="sub">Contributions, tax and loans</p>
+      </section>
+      <section className="kpi net">
+        <h2>Net pay</h2>
+        <p className="value">₱{peso(sumMoney(counted.map((e) => e.net)))}</p>
+        <p className="sub">Paid to employees</p>
+      </section>
+    </div>
   );
 }

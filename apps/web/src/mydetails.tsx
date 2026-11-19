@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { request, type DirectoryItem, type Me } from "./api";
 import { useAction } from "./kit";
-import { Card, ErrorNote, fmtDate, Loading, useLoad } from "./ui";
+import { Card, ErrorNote, fmtDate, Loading, Status, useLoad } from "./ui";
 import { useTimeout } from "./staff/shared";
 
 // "My details" on the My data page (D184): the person's own record, shown straight away, with no privacy request. The ordinary
@@ -51,6 +51,9 @@ export function MyDetailsCard() {
   const [values, setValues] = useState<Record<string, string> | null>(null);
   const act = useAction();
   const timer = useTimeout();
+  // birthday greetings (D209): the person's own choice, off until they switch it on
+  const [celebrate, setCelebrate] = useState<boolean | null>(null);
+  const bday = useAction();
 
   if (!data.data) return data.loading ? <Loading what="your details" /> : <ErrorNote error={data.error} />;
   const { me, employee, manager } = data.data;
@@ -63,6 +66,11 @@ export function MyDetailsCard() {
       setValues(r.values);
       timer.set(() => setValues(null), SHOW_FOR_MS);
     }
+  }
+  const on = celebrate ?? me.employee?.celebrateBirthday === true;
+  async function toggleBirthday(next: boolean) {
+    const r = await bday.run(() => request<{ celebrateBirthday: boolean }>("PUT", "/v1/me/birthday-celebration", { on: next }), next ? "Your birthday will be celebrated." : "Your birthday will not be announced.");
+    if (r) setCelebrate(r.celebrateBirthday);
   }
   const hide = () => {
     timer.clear();
@@ -102,6 +110,18 @@ export function MyDetailsCard() {
           </div>
         ))}
       </dl>
+      <h3>My birthday</h3>
+      <label className="check bday-opt">
+        <input type="checkbox" checked={on} disabled={bday.busy || !employee.birthDate} onChange={(e) => void toggleBirthday(e.target.checked)} />
+        <span>Celebrate my birthday with the company</span>
+      </label>
+      <p className="hint">
+        {employee.birthDate
+          ? "Off unless you switch it on. On your birthday everyone sees a greeting with your name on Home, and it is e-mailed to everyone, and your birthday shows ahead in everyone's calendar. Only the day is shown, never the year or your age. Switch it off at any time; a greeting already up comes down at once."
+          : "Your birth date is not on file, so there is nothing to celebrate yet. Ask HR to add it."}
+      </p>
+      <ErrorNote error={bday.error} />
+      <Status message={bday.done} />
       <h3>Government numbers and pay</h3>
       <dl className="details" aria-live="polite">
         {HIDDEN.map((h) => (

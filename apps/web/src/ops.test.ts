@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exceptionsOf, flagsOf, headcountSeries, linePoints, pctChange, pesoCompact, pipelineIndex, runCode, streamStamp, summarise, sumMoney, type Day } from "./ops";
+import { clock12, exceptionsOf, flagsOf, headcountSeries, linePoints, pctChange, pesoCompact, pipelineIndex, runCode, streamStamp, summarise, sumMoney, type Day } from "./ops";
 
 // The Operations overview's figures. All data is made up.
 const day = (o: Partial<Day>): Day => ({ employeeId: "e", workDate: "2026-11-17", status: "present", dayType: "regular", restDay: false, scheduledMinutes: 480, workedMinutes: 480, lateMinutes: 0, undertimeMinutes: 0, otMinutesAvailable: 0, otMinutesApproved: 0, ndMinutes: 0, locked: false, ...o });
@@ -31,12 +31,18 @@ describe("overview figures", () => {
   });
   it("stamps events and draws a line inside its box", () => {
     const now = new Date("2026-11-17T02:00:00Z"); // 10:00 in Manila
-    expect(streamStamp("2026-11-17T01:42:00Z", now)).toBe("09:42");
+    expect(streamStamp("2026-11-17T01:42:00Z", now)).toBe("9:42 AM");
     expect(streamStamp("2026-11-16T05:00:00Z", now)).toBe("Yesterday");
     expect(streamStamp("2026-11-15T05:00:00Z", now)).toBe("Nov 15");
     const p = linePoints([1, 2, 3], 100, 50);
     expect(p[0]!.x).toBe(6);
     expect(p[2]!.x).toBe(94);
     expect(Math.min(...p.map((q) => q.y))).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe("clock12: a shift's 24-hour time shown 12-hour", () => {
+  it("reads morning, noon, evening and midnight", () => {
+    expect(["08:00", "12:00", "17:30", "00:15", "23:59", ""].map(clock12)).toEqual(["8:00 AM", "12:00 PM", "5:30 PM", "12:15 AM", "11:59 PM", ""]);
   });
 });

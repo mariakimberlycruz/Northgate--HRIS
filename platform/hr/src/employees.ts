@@ -1,6 +1,6 @@
 import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
 import { SensitiveReader } from "@northgate/platform-audit";
-import { fieldVisible, type Principal, type Resource } from "@northgate/platform-identity";
+import { ensureManagerRoleIn, fieldVisible, type EmployeeAccountService, type Principal, type Resource } from "@northgate/platform-identity";
 import type { FieldCipher, SeatService } from "@northgate/platform-tenant";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
 import { accessLevel, businessDate, CURRENT_EMPLOYMENT, loadScope, type HrScope } from "./access.js";
@@ -33,6 +33,8 @@ export interface EmployeeDeps {
   outbox: OutboxService;
   seats: SeatService;
   sensitive: SensitiveReader;
+  /** Sign-in accounts for new hires, when the company has turned them on (D239). Absent: no account is made. */
+  accounts?: Pick<EmployeeAccountService, "provisionIn">;
 }
 
 export interface RevealResult {
@@ -105,7 +107,7 @@ export class EmployeeService {
   private async profile(tx: Tx, r: Row, level: Level): Promise<Record<string, any>> {
     const base = {
       id: r["id"], employeeNo: r["employee_no"], companyId: r["company_id"], userId: r["user_id"], firstName: r["first_name"], middleName: r["middle_name"],
-      lastName: r["last_name"], emailWork: r["email_work"], mobile: r["mobile"], status: r["status"], dateHired: r["hired_s"],
+      lastName: r["last_name"], emailWork: r["email_work"], mobile: r["mobile"], status: r["status"], dateHired: r["hired_s"], clocksInOut: r["clocks_in_out"] !== false,
       employment: await this.currentEmployment(tx, r["id"], this.today()),
     };
     if (level === "limited") return base;
@@ -123,12 +125,12 @@ export class EmployeeService {
   // Create
   // ---------------------------------------------------------------------------------------------------------------
 
-  async create(tenantId: string, principal: Principal, input: unknown): Promise<Record<string, any>> {
-    return this.d.db.withTenant(tenantId, (tx) => this.createIn(tx, tenantId, principal, input));
+  async create(tenantId: string, principal: Principal, input: unknown, opts: { createLogin?: boolean } = {}): Promise<Record<string, any>> {
+    return this.d.db.withTenant(tenantId, (tx) => this.createIn(tx, tenantId, principal, input, { createLogin: opts.createLogin !== false }));
   }
 
   /** Runs in the caller's transaction, so an import can wrap many hires in savepoints. */
-  async createIn(tx: Tx, tenantId: string, principal: Principal, input: unknown, shared: { scope?: HrScope } = {}): Promise<Record<string, any>> {
+  async createIn(tx: Tx, tenantId: string, principal: Principal, input: unknown, shared: { scope?: HrScope; createLogin?: boolean } = {}): Promise<Record<string, any>> {
     // someone with no grant to manage employees at all is refused before their input is looked at, so a refusal never doubles as a validator
     if (!principal.grants.some((g) => g.permission === "employee.manage")) throw forbidden();
     const today = this.today();
@@ -181,13 +183,13 @@ export class EmployeeService {
     }
     await tx.query(
       `INSERT INTO employee (id, tenant_id, employee_no, company_id, user_id, first_name, middle_name, last_name, birth_date, sex, civil_status, email_work, mobile,
-         sss_no_enc, philhealth_no_enc, pagibig_no_enc, tin_enc, sss_fp, philhealth_fp, pagibig_fp, tin_fp, status, date_hired, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+         sss_no_enc, philhealth_no_enc, pagibig_no_enc, tin_enc, sss_fp, philhealth_fp, pagibig_fp, tin_fp, status, date_hired, created_by, clocks_in_out)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
       [
         id, tenantId, employeeNo, companyId, v.userId ?? null, v.firstName, v.middleName ?? null, v.lastName, v.birthDate, v.sex, v.civilStatus ?? null, v.emailWork, v.mobile ?? null,
         enc["sssNo"] ? Buffer.from(enc["sssNo"]) : null, enc["philhealthNo"] ? Buffer.from(enc["philhealthNo"]) : null,
         enc["pagibigNo"] ? Buffer.from(enc["pagibigNo"]) : null, enc["tin"] ? Buffer.from(enc["tin"]) : null,
-        fps.sssNo ?? null, fps.philhealthNo ?? null, fps.pagibigNo ?? null, fps.tin ?? null, v.status, v.dateHired, principal.userId,
+        fps.sssNo ?? null, fps.philhealthNo ?? null, fps.pagibigNo ?? null, fps.tin ?? null, v.status, v.dateHired, principal.userId, v.clocksInOut,
       ],
     );
     await tx.query(
@@ -196,10 +198,16 @@ export class EmployeeService {
       [newId(), tenantId, id, v.positionId ?? null, v.departmentId ?? null, v.branchId ?? null, v.costCenterId ?? null, v.jobGradeId ?? null, v.managerEmployeeId ?? null, v.employmentType, v.dateHired, principal.userId],
     );
     if (comp) await this.insertCompensation(tx, tenantId, principal, id, comp, comp.effectiveFrom, null);
+    // the person this hire reports to gets the Manager role on their account (D240)
+    if (v.managerEmployeeId && v.dateHired <= today) await ensureManagerRoleIn(tx, tenantId, v.managerEmployeeId, principal.userId, today, this.now());
+    // a sign-in account with the company's starting password, when automatic accounts are on (D239); in this transaction, so both or neither
+    const account = !v.userId && shared.createLogin !== false && this.d.accounts
+      ? await this.d.accounts.provisionIn(tx, tenantId, principal.userId, { employeeId: id, email: v.emailWork, displayName: `${v.firstName} ${v.lastName}` }, true)
+      : null;
 
     await recordAudit(tx, {
       tenantId, action: "employee.create", entity: "employee", entityId: id, actorUserId: principal.userId,
-      after: { employeeNo, status: v.status, companyId, userLinked: Boolean(v.userId), allowDuplicate: v.allowDuplicate, sensitiveFields: Object.keys(v.govIds), withCompensation: Boolean(comp) },
+      after: { employeeNo, status: v.status, companyId, userLinked: Boolean(v.userId) || account?.outcome === "created" || account?.outcome === "linked", allowDuplicate: v.allowDuplicate, sensitiveFields: Object.keys(v.govIds), withCompensation: Boolean(comp), clocksInOut: v.clocksInOut },
       occurredAt: this.now(),
     });
     const [row] = await tx.query(`SELECT ${EMP_SQL} FROM employee e WHERE e.id = $1`, [id]);
@@ -260,7 +268,8 @@ export class EmployeeService {
   private async detectDuplicate(tx: Tx, first: string, last: string, birth: string, fps: Partial<Record<GovKey, string>>): Promise<void> {
     const rows = await tx.query(
       `SELECT id, employee_no, first_name, last_name FROM employee
-        WHERE deleted_at IS NULL AND ((lower(first_name) = lower($1) AND lower(last_name) = lower($2) AND birth_date = $3::date)
+        WHERE deleted_at IS NULL AND ((regexp_replace(lower(btrim(first_name)), '\\s+', ' ', 'g') = regexp_replace(lower(btrim($1)), '\\s+', ' ', 'g')
+            AND regexp_replace(lower(btrim(last_name)), '\\s+', ' ', 'g') = regexp_replace(lower(btrim($2)), '\\s+', ' ', 'g') AND birth_date = $3::date)
           OR ($4::text IS NOT NULL AND sss_fp = $4) OR ($5::text IS NOT NULL AND philhealth_fp = $5)
           OR ($6::text IS NOT NULL AND pagibig_fp = $6) OR ($7::text IS NOT NULL AND tin_fp = $7))
         ORDER BY employee_no LIMIT 5`,
@@ -284,8 +293,9 @@ export class EmployeeService {
   async list(
     tenantId: string,
     principal: Principal,
-    o: { q?: string | undefined; status?: string | undefined; limit?: number | undefined; offset?: number | undefined } = {},
+    o: { q?: string | undefined; status?: string | undefined; limit?: number | undefined; offset?: number | undefined; team?: string | undefined } = {},
   ): Promise<{ items: Array<Record<string, any>>; total: number }> {
+    if (o.team !== undefined && o.team !== "mine") throw fail(400, "validation_error", "team can only be mine.");
     const limit = o.limit ?? 50;
     const offset = o.offset ?? 0;
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw fail(400, "validation_error", "limit must be between 1 and 200.");
@@ -301,7 +311,10 @@ export class EmployeeService {
          ORDER BY lower(e.last_name), lower(e.first_name), e.id LIMIT 5000`,
         [o.status ?? null, q],
       );
+      // team=mine: only the people in the viewer's reporting line, whatever else they may see (D248)
+      const line = o.team === "mine" ? await this.reportingLine(tx, principal) : null;
       const visible = rows.flatMap((r) => {
+        if (line && !line.has(r["id"])) return [];
         const level = accessLevel(principal, "employee.read", this.resource(r), scope);
         return level ? [{ r, level }] : [];
       });
@@ -310,6 +323,26 @@ export class EmployeeService {
       for (const { r, level } of page) items.push(await this.profile(tx, r, level));
       return { items, total: visible.length };
     });
+  }
+
+  /**
+   * The viewer's reporting line today (D248): everyone who reports to them, directly or through others below them, following each person's
+   * current manager. With `self`, the viewer too. Empty for someone with no employee record or no reports.
+   */
+  private async reportingLine(tx: Tx, principal: Principal, self = false): Promise<Set<string>> {
+    const [me] = await tx.query(`SELECT id FROM employee WHERE user_id = $1 AND deleted_at IS NULL`, [principal.userId]);
+    if (!me) return new Set();
+    const rows = await tx.query(
+      `WITH RECURSIVE line AS (
+         SELECT m.employee_id FROM employment m WHERE m.manager_employee_id = $1 AND ${CURRENT_EMPLOYMENT("m", "$2")}
+         UNION
+         SELECT m.employee_id FROM employment m JOIN line l ON m.manager_employee_id = l.employee_id WHERE ${CURRENT_EMPLOYMENT("m", "$2")}
+       ) SELECT employee_id FROM line`,
+      [me["id"], this.today()],
+    );
+    const ids = new Set(rows.map((r) => r["employee_id"] as string));
+    if (self) ids.add(me["id"] as string);
+    return ids;
   }
 
   async employmentHistory(tenantId: string, principal: Principal, id: string): Promise<Array<Record<string, unknown>>> {
@@ -324,23 +357,31 @@ export class EmployeeService {
   }
 
   /** Who the principal may see, as a flat list with reporting lines (the org chart), limited to non-sensitive fields. */
-  async orgChart(tenantId: string, principal: Principal): Promise<{ people: Array<Record<string, unknown>> }> {
+  async orgChart(tenantId: string, principal: Principal, o: { team?: string | undefined } = {}): Promise<{ people: Array<Record<string, unknown>> }> {
+    if (o.team !== undefined && o.team !== "mine") throw fail(400, "validation_error", "team can only be mine.");
     return this.d.db.withTenant(tenantId, async (tx) => {
       const today = this.today();
       const scope = await loadScope(tx, principal, today);
+      // team=mine: the viewer and their reporting line only (D248), for "My team" even when HR may see everyone
+      const line = o.team === "mine" ? await this.reportingLine(tx, principal, true) : null;
       const rows = await tx.query(
-        `SELECT ${EMP_SQL}, m.manager_employee_id, m.department_id, p.title AS position_title FROM employee e
+        `SELECT ${EMP_SQL}, m.manager_employee_id, m.department_id, p.title AS position_title,
+                g.name AS grade_name, g.rank AS grade_rank, g.category AS grade_category FROM employee e
            LEFT JOIN employment m ON m.employee_id = e.id AND ${CURRENT_EMPLOYMENT("m", "$1")}
            LEFT JOIN position p ON p.id = m.position_id
+           -- the position's grade; the person's own grade when the position has none (D253)
+           LEFT JOIN job_grade g ON g.id = COALESCE(p.job_grade_id, m.job_grade_id) AND g.deleted_at IS NULL
           WHERE e.deleted_at IS NULL AND e.status <> 'separated' ORDER BY lower(e.last_name), lower(e.first_name), e.id LIMIT 5000`,
         [today],
       );
       return {
         people: rows
-          .filter((r) => accessLevel(principal, "employee.read", this.resource(r), scope) !== null)
+          .filter((r) => (!line || line.has(r["id"])) && accessLevel(principal, "employee.read", this.resource(r), scope) !== null)
           .map((r) => ({
             employeeId: r["id"], employeeNo: r["employee_no"], name: `${r["first_name"]} ${r["last_name"]}`, managerEmployeeId: r["manager_employee_id"] ?? null,
             departmentId: r["department_id"] ?? null, positionTitle: r["position_title"] ?? null,
+            // the position's level (D249): its job grade's level group and rank
+            level: r["grade_name"] ? { grade: r["grade_name"], rank: r["grade_rank"], category: r["grade_category"] ?? null } : null,
           })),
       };
     });
@@ -376,11 +417,12 @@ export class EmployeeService {
         add(`${g.column}_enc`, v === null ? null : Buffer.from(await this.d.cipher.encrypt(tenantId, v, `employee.${g.column}_enc.${id}`, tx)));
         add(`${g.column}_fp`, v === null ? null : await this.d.cipher.blindIndex(tenantId, g.field, v, tx));
       }
+      if (u.clocksInOut !== undefined) add("clocks_in_out", u.clocksInOut);
       add("updated_by", principal.userId);
       await tx.query(`UPDATE employee SET ${sets.join(", ")} WHERE id = $1`, vals);
       await recordAudit(tx, {
         tenantId, action: "employee.update", entity: "employee", entityId: id, actorUserId: principal.userId,
-        after: { changed: [...Object.keys(u.fields), ...Object.keys(u.govIds)] }, occurredAt: this.now(),
+        after: { changed: [...Object.keys(u.fields), ...Object.keys(u.govIds), ...(u.clocksInOut !== undefined ? ["clocksInOut"] : [])], ...(u.clocksInOut !== undefined ? { clocksInOut: u.clocksInOut } : {}) }, occurredAt: this.now(),
       });
       const [after] = await tx.query(`SELECT ${EMP_SQL} FROM employee e WHERE e.id = $1`, [row["id"]]);
       return this.profile(tx, after!, "full");
@@ -392,7 +434,12 @@ export class EmployeeService {
   // ---------------------------------------------------------------------------------------------------------------
 
   async recordEvent(tenantId: string, principal: Principal, id: string, input: unknown): Promise<{ id: string; effectiveFrom: string; effectiveTo: string | null; backdated: boolean }> {
-    return this.d.db.withTenant(tenantId, async (tx) => {
+    return this.d.db.withTenant(tenantId, (tx) => this.recordEventIn(tx, tenantId, principal, id, input));
+  }
+
+  /** recordEvent inside a transaction the caller holds (the organization upload, D208, runs many in one, each in a savepoint). */
+  async recordEventIn(tx: Tx, tenantId: string, principal: Principal, id: string, input: unknown, opts: { swap?: boolean } = {}): Promise<{ id: string; effectiveFrom: string; effectiveTo: string | null; backdated: boolean }> {
+    {
       const { row, level } = await this.load(tx, principal, id, "employee.manage", true); // the row lock serialises events per employee
       this.mustManage(level);
       const ev = validateEvent(input);
@@ -418,7 +465,8 @@ export class EmployeeService {
       await this.checkRefs(tx, ev.changes);
       const refs = Object.fromEntries(REF_KEYS.map((k) => [k, k in ev.changes ? ev.changes[k] ?? null : base[REF_COLUMNS[k]] ?? null])) as Record<(typeof REF_KEYS)[number], string | null>;
       if (refs.managerEmployeeId) await this.checkManager(tx, id, refs.managerEmployeeId, today);
-      if (refs.positionId && refs.positionId !== (base["position_id"] ?? null) && ev.eventType !== "separation") await this.checkHeadcount(tx, refs.positionId, today);
+      // a swap (D247) leaves every position with the same number of people, so the headcount is not checked mid-way
+      if (refs.positionId && refs.positionId !== (base["position_id"] ?? null) && ev.eventType !== "separation" && !opts.swap) await this.checkHeadcount(tx, refs.positionId, today);
 
       const newId_ = newId();
       const newTo = ev.eventType === "separation" ? plan.newFrom : plan.newTo;
@@ -443,6 +491,8 @@ export class EmployeeService {
         );
       }
       if (ev.eventType === "separation" && ev.effectiveFrom <= today) await applySeparation(tx, tenantId, row, ev.effectiveFrom, principal.userId, this.now());
+      // a new reporting line that starts today or earlier: their manager gets the Manager role now; a later one, on its day (D240)
+      if (refs.managerEmployeeId && plan.newFrom <= today) await ensureManagerRoleIn(tx, tenantId, refs.managerEmployeeId, principal.userId, today, this.now());
 
       await recordAudit(tx, {
         tenantId, action: `employment.${ev.eventType}`, entity: "employee", entityId: id, actorUserId: principal.userId, reason: ev.reason,
@@ -451,6 +501,49 @@ export class EmployeeService {
         occurredAt: this.now(),
       });
       return { id: newId_, effectiveFrom: plan.newFrom, effectiveTo: newTo, backdated };
+    }
+  }
+
+  /**
+   * A person and their manager change places (D247), in one transaction: the person reports to the manager's manager and takes on the
+   * manager's other people; the manager reports to the person and takes on the person's people; with `swapPositions`, their positions
+   * (job titles) are exchanged too. Every change is an ordinary employment event (history, audit, a backdated date queues a recompute).
+   * Today or earlier only: reporting lines are checked as they stand today. Anything refused leaves nothing changed.
+   */
+  async swapWithManager(tenantId: string, principal: Principal, id: string, input: unknown): Promise<{ person: string; manager: string; moved: number }> {
+    const v = (input ?? {}) as Record<string, unknown>;
+    const extra = Object.keys(v).filter((k) => !["effectiveFrom", "reason", "eventType", "swapPositions"].includes(k));
+    if (extra.length > 0) throw fail(400, "validation_error", `Invalid request: unknown field ${extra.join(", ")}.`);
+    const eventType = v["eventType"] === undefined ? "promotion" : v["eventType"];
+    if (typeof eventType !== "string" || !["promotion", "transfer", "correction"].includes(eventType)) throw fail(400, "validation_error", "Invalid request: eventType must be promotion, transfer or correction.");
+    const reason = typeof v["reason"] === "string" ? v["reason"].trim() : "";
+    if (reason.length < 3) throw fail(400, "validation_error", "Invalid request: give a reason.");
+    const today = this.today();
+    const effectiveFrom = typeof v["effectiveFrom"] === "string" && v["effectiveFrom"] ? v["effectiveFrom"] : today;
+    if (effectiveFrom > today) throw fail(400, "future_swap", "A swap can be dated today or earlier. For a later date, move each person on that day.");
+    const swapPositions = v["swapPositions"] !== false;
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const lineOf = async (empId: string) => {
+        const [m] = await tx.query(`SELECT manager_employee_id, position_id FROM employment m WHERE m.employee_id = $1 AND ${CURRENT_EMPLOYMENT("m", "$2")} LIMIT 1`, [empId, today]);
+        return { manager: (m?.["manager_employee_id"] as string | null) ?? null, position: (m?.["position_id"] as string | null) ?? null };
+      };
+      const reportsOf = async (empId: string) =>
+        (await tx.query(`SELECT m.employee_id FROM employment m JOIN employee e ON e.id = m.employee_id AND e.deleted_at IS NULL AND e.status <> 'separated' WHERE m.manager_employee_id = $1 AND ${CURRENT_EMPLOYMENT("m", "$2")}`, [empId, today])).map((r) => r["employee_id"] as string);
+      const me = await lineOf(id);
+      if (!me.manager) throw fail(409, "no_manager", "This person has no manager to swap with.");
+      const boss = await lineOf(me.manager);
+      const theirs = (await reportsOf(me.manager)).filter((x) => x !== id);
+      const mine = await reportsOf(id);
+      const ev = (changes: Record<string, unknown>, type = eventType) => ({ eventType: type, effectiveFrom, reason, ...changes });
+      const moveType = eventType === "correction" ? "correction" : "transfer";
+      // 1. the person takes the manager's place (so nobody is ever their own manager on the way)
+      await this.recordEventIn(tx, tenantId, principal, id, ev({ managerEmployeeId: boss.manager, ...(swapPositions && boss.position !== me.position ? { positionId: boss.position } : {}) }), { swap: true });
+      // 2. the manager goes under the person
+      await this.recordEventIn(tx, tenantId, principal, me.manager, ev({ managerEmployeeId: id, ...(swapPositions && boss.position !== me.position ? { positionId: me.position } : {}) }, moveType), { swap: true });
+      // 3. the manager's other people now report to the person; the person's own people now report to the manager
+      for (const r of theirs) await this.recordEventIn(tx, tenantId, principal, r, ev({ managerEmployeeId: id }, moveType));
+      for (const r of mine) await this.recordEventIn(tx, tenantId, principal, r, ev({ managerEmployeeId: me.manager }, moveType));
+      return { person: id, manager: me.manager, moved: theirs.length + mine.length };
     });
   }
 
@@ -480,7 +573,16 @@ export class EmployeeService {
   // ---------------------------------------------------------------------------------------------------------------
 
   async setCompensation(tenantId: string, principal: Principal, id: string, input: unknown): Promise<{ id: string; effectiveFrom: string; effectiveTo: string | null }> {
-    return this.d.db.withTenant(tenantId, async (tx) => {
+    return this.d.db.withTenant(tenantId, (tx) => this.setCompensationIn(tx, tenantId, principal, id, input));
+  }
+
+  /**
+   * The same as setCompensation, inside the caller's transaction (the bulk salary upload runs each row in a savepoint).
+   * keepAllowances: a row that names no allowances keeps the ones already on file, as the bank account is kept; the bulk upload
+   * uses it so a file with only new rates does not quietly drop everyone's allowances.
+   */
+  async setCompensationIn(tx: Tx, tenantId: string, principal: Principal, id: string, input: unknown, opts: { keepAllowances?: boolean } = {}): Promise<{ id: string; effectiveFrom: string; effectiveTo: string | null }> {
+    {
       const { row, level } = await this.load(tx, principal, id, "compensation.manage", true);
       this.mustManage(level);
       const c = validateCompensation(input);
@@ -518,19 +620,21 @@ export class EmployeeService {
       if (!c.bankAccount && base?.["bank_account_enc"]) {
         carriedBank = await this.d.cipher.decryptString(tenantId, base["bank_account_enc"], `employee_compensation.bank_account_enc.${base["id"]}`, tx);
       }
-      const newId_ = await this.insertCompensation(tx, tenantId, principal, id, { ...c, ...(carriedBank ? { bankAccount: carriedBank } : {}) }, newFrom, newTo);
+      const carriedAllowances = opts.keepAllowances && !c.allowances && Array.isArray(base?.["allowances"]) && base["allowances"].length > 0 ? (base["allowances"] as Array<{ component: string; amount: string }>) : undefined;
+      const newId_ = await this.insertCompensation(tx, tenantId, principal, id, { ...c, ...(carriedBank ? { bankAccount: carriedBank } : {}), ...(carriedAllowances ? { allowances: carriedAllowances } : {}) }, newFrom, newTo);
       if (supersedeId) await tx.query(`UPDATE employee_compensation SET superseded_by = $2 WHERE id = $1`, [supersedeId, newId_]);
 
       await recordAudit(tx, {
         tenantId, action: "employee_compensation.set", entity: "employee", entityId: id, actorUserId: principal.userId, reason: c.reason,
         after: {
           effectiveFrom: newFrom, payBasis: c.payBasis, dailyRateFactor: c.dailyRateFactor, isMinimumWageEarner: c.isMinimumWageEarner,
-          hasBankAccount: Boolean(c.bankAccount ?? carriedBank), allowanceComponents: (c.allowances ?? []).map((a) => a.component), superseded: Boolean(supersedeId),
+          hasBankAccount: Boolean(c.bankAccount ?? carriedBank), allowanceComponents: (c.allowances ?? carriedAllowances ?? []).map((a) => a.component), superseded: Boolean(supersedeId),
+          ...(opts.keepAllowances ? { via: "bulk" } : {}),
         },
         occurredAt: this.now(),
       });
       return { id: newId_, effectiveFrom: newFrom, effectiveTo: newTo };
-    });
+    }
   }
 
   private async insertCompensation(tx: Tx, tenantId: string, principal: Principal, employeeId: string, c: CompensationInput, from: string, to: string | null): Promise<string> {

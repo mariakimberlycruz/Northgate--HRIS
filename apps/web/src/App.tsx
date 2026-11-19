@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { AnnouncementBar } from "./announcebar";
+import { BirthdayToasts } from "./birthday";
 import { logout, onSession, request, resume, type Me, type Task } from "./api";
 import { BrandMark, Icon } from "./icons";
 import { CertificatesPage } from "./certificates";
@@ -10,22 +12,27 @@ import { ApprovalsInboxPage } from "./staff/approvals";
 import { OverviewPage } from "./staff/overview";
 import { MyDataPage } from "./staff/privacy";
 import { STAFF_ROUTES } from "./staff/routes";
+import { NotificationBell } from "./notifybell";
+import { CalendarButton } from "./mycalendar";
 import { CommandPalette } from "./palette";
 import { applyTheme, type Theme } from "./theme";
 import { TimeClockPage } from "./time";
 import { ErrorNote, Loading, messageOf } from "./ui";
 
-// The shell, in the UI concept's layout: a skip link, a header (company and screen, the "rules unverified" badge, search, status, theme,
-// who is signed in), the main navigation as a rail of icons down the left (a strip under the header on a phone), and one main region.
-// Routes are hash routes, so every screen has an address a person can bookmark or reload. The menu shows only what the person's
-// permissions suggest they can use; the API is what actually decides.
+// The shell, in concept 03 "Adaptive Split" (chosen 2026-11-18, the phone app's design): a skip link; a dark side menu grouped by section
+// (My work, then the staff sections) that folds to an icon rail; a top bar (section and screen, the "rules unverified" badge, search,
+// notifications, theme, who is signed in); the section's screens as tabs; one main region; on a phone, bottom tabs. Routes are hash routes,
+// so every screen has an address a person can bookmark or reload. The menu shows only what the person's permissions suggest they can use;
+// the API is what actually decides.
 
 const approverGate = (m: Me) => m.isManager || staffCan("leave.manage", "attendance.manage", "workflow.manage")(m);
 const ESS_ROUTES: RouteDef[] = [
   { pattern: "/", label: "Home", section: "ess", menu: true, gate: anyone, render: ({ me }) => (isStaff(me) ? <OverviewPage me={me} /> : <HomePage me={me} />) },
   { pattern: "/home", label: "My home", section: "ess", menu: true, gate: (m) => isStaff(m) && m.employee !== null, render: ({ me }) => <HomePage me={me} /> },
   { pattern: "/time", label: "Time clock", section: "ess", menu: true, gate: (m) => m.employee !== null && can("attendance.punch", "attendance.request")(m), render: ({ me }) => <TimeClockPage me={me} /> },
-  { pattern: "/leave", label: "Leave", section: "ess", menu: true, gate: can("leave.request"), render: ({ me, query }) => <LeavePage me={me} initialType={query.get("type") ?? undefined} /> },
+  // "Requests" (D226, was "Leave"): file and follow every kind of request; #/leave stays its address so older links keep working
+  { pattern: "/leave", label: "Requests", section: "ess", menu: true, gate: (m) => m.employee !== null && can("leave.request", "attendance.request")(m), render: ({ me, query }) => <LeavePage me={me} initialType={query.get("type") ?? undefined} /> },
+  { pattern: "/requests", label: "Requests", section: "ess", menu: false, gate: (m) => m.employee !== null && can("leave.request", "attendance.request")(m), render: ({ me, query }) => <LeavePage me={me} initialType={query.get("type") ?? undefined} /> },
   { pattern: "/approvals", label: "Approvals", section: "ess", menu: true, gate: approverGate, render: ({ query }) => <ApprovalsInboxPage instance={query.get("instance")} /> },
   { pattern: "/payslips", label: "Payslips", section: "ess", menu: true, gate: can("payslip.read"), render: () => <PayslipsPage /> },
   { pattern: "/certificates", label: "Certificates", section: "ess", menu: true, gate: (m) => m.employee !== null && can("coe.request")(m), render: ({ me }) => <CertificatesPage me={me} /> },
@@ -36,7 +43,14 @@ const ESS_ROUTES: RouteDef[] = [
 ];
 export const ALL_ROUTES: RouteDef[] = [...ESS_ROUTES, ...STAFF_ROUTES];
 const STAFF_SECTIONS: Section[] = ["people", "time", "payroll", "admin"];
-const ICON: Record<string, string> = { "/": "grid", "/home": "home", "/time": "clock", "/leave": "leave", "/approvals": "approvals", "/payslips": "payslips", "/certificates": "directory", "/team": "team", "/directory": "directory", "/notifications": "bell", "/my-data": "shield", people: "people", time: "time", payroll: "payroll", admin: "admin" };
+const ICON: Record<string, string> = { "/": "grid", "/home": "home", "/time": "clock", "/leave": "edit", "/approvals": "inbox", "/payslips": "payslips", "/certificates": "award", "/team": "team", "/directory": "directory", "/notifications": "bell", "/my-data": "shield", people: "people", time: "time", payroll: "wallet", admin: "admin" };
+// the side menu's groups, as in the concept (Workspace / Payroll / Admin), after the person's own screens
+const GROUPS: Array<{ label: string; sections: Section[] }> = [
+  { label: "Workspace", sections: ["people", "time"] },
+  { label: "Payroll", sections: ["payroll"] },
+  { label: "Admin", sections: ["admin"] },
+];
+const ROLE_LABEL: Record<string, string> = { owner: "Owner", hr_admin: "HR admin", payroll_officer: "Payroll officer", payroll_approver: "Payroll approver", auditor: "Auditor", data_protection_officer: "Privacy officer", payroll_specialist: "Payroll specialist", platform_super_admin: "Platform admin", manager: "Manager", employee: "Employee" };
 const initialsOf = (s: string) => s.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 
 export function App() {
@@ -47,8 +61,24 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset["theme"] === "dark" ? "dark" : "light"));
   const [searching, setSearching] = useState(false);
   const [queue, setQueue] = useState<number | null>(null);
-  const [queueOk, setQueueOk] = useState<boolean | null>(null);
   const [unverified, setUnverified] = useState<string[] | null | undefined>(undefined);
+  // the side menu on a wide screen: icons with their names (the default, as in the concept) or icons only; remembered in this browser only
+  const [navWide, setNavWide] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("ng.nav") !== "narrow";
+    } catch {
+      return true;
+    }
+  });
+  const toggleNav = () => {
+    const next = !navWide;
+    setNavWide(next);
+    try {
+      localStorage.setItem("ng.nav", next ? "wide" : "narrow");
+    } catch {
+      /* optional */
+    }
+  };
 
   useEffect(() => onSession(setSignedIn), []);
   useEffect(() => {
@@ -80,12 +110,12 @@ export function App() {
     }
     request<Me>("GET", "/v1/me").then(setMe, (e: unknown) => setError(messageOf(e)));
   }, [signedIn]);
-  // the header's status: how many approvals wait, and whether a statutory rule in use is unverified (each only for those who may see it)
+  // the menu's count of approvals waiting, and the top bar's badge: whether a statutory rule in use is unverified (each only for those who may see it)
   useEffect(() => {
     if (!me || !approverGate(me)) return;
     request<{ tasks: Task[] }>("GET", "/v1/workflows/tasks").then(
-      (r) => { setQueue(r.tasks.length); setQueueOk(true); },
-      () => setQueueOk(false),
+      (r) => setQueue(r.tasks.length),
+      () => setQueue(null),
     );
   }, [me, hash]);
   useEffect(() => {
@@ -122,99 +152,177 @@ export function App() {
     setTheme(t);
   };
 
+  type Item = { key: string; href: string; label: string; icon: string; active: boolean; count: number | null };
+  const essItems: Item[] = me ? menu("ess").map((r) => ({ key: r.pattern, href: r.pattern, label: labelOf(r), icon: ICON[r.pattern] ?? "grid", active: current.section === "ess" && r.pattern === current.pattern, count: r.pattern === "/approvals" ? queue : null })) : [];
+  const staffItem = (x: { section: Section; first: RouteDef | undefined }): Item => ({ key: x.section, href: x.first!.pattern, label: SECTION_LABEL[x.section], icon: ICON[x.section] ?? "grid", active: current.section === x.section, count: null });
+  const groups = [
+    { label: "My work", items: essItems },
+    ...GROUPS.map((g) => ({ label: g.label, items: staffLinks.filter((x) => g.sections.includes(x.section)).map(staffItem) })),
+  ].filter((g) => g.items.length > 0);
+  // the phone's four tabs, as in the concept: Overview, Approvals, People, Payroll first, then the person's own screens
+  const TAB_ORDER = ["/", "/approvals", "people", "payroll", "/time", "/leave", "/payslips", "/directory"];
+  const flat = groups.flatMap((g) => g.items);
+  const rank = (i: Item) => (TAB_ORDER.indexOf(i.key) < 0 ? TAB_ORDER.length : TAB_ORDER.indexOf(i.key));
+  const tabs = [...flat].sort((x, y) => rank(x) - rank(y)).slice(0, 4);
+  const rulesBadge = unverified === null || (unverified !== undefined && unverified.length > 0);
+  const roleLabel = me ? (ROLE_LABEL[me.roles.find((r) => ROLE_LABEL[r]) ?? ""] ?? "") : "";
+  const subtitle = me?.employee?.position ?? roleLabel;
+  // Every staff section's screens sit under its menu item when the side menu is wide, instead of the bar across the top; a narrow menu
+  // (collapsed, or a smaller screen) keeps the bar instead (D224)
+  const inSide = STAFF_SECTIONS.includes(current.section) && sub.length > 1;
+  const navLink = (i: Item) => {
+    const open = inSide && i.key === current.section;
+    return (
+      <div key={i.key} className="nv-w">
+        <a className="nv" href={`#${i.href}`} aria-current={i.active ? (open ? "true" : "page") : undefined} title={i.label}>
+          <Icon name={i.icon} />
+          <span className="nv-l">{i.label}</span>
+          {i.count ? (
+            <span className="nv-c">
+              {i.count}
+              <span className="sr-only"> waiting</span>
+            </span>
+          ) : null}
+        </a>
+        {open ? (
+          <ul className="nv-sub" aria-label={`${SECTION_LABEL[current.section]} screens`}>
+            {sub.map((r) => (
+              <li key={r.pattern}>
+                <a className="nv-s" href={`#${r.pattern}`} aria-current={r === subCurrent ? "page" : undefined}>
+                  {r.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+    );
+  };
+
   return (
     <>
       <a className="skip" href="#main">
         Skip to main content
       </a>
-      <div className="shell">
-        <header className="bar">
-          <a className="brand" href="#/" aria-label="Northgate HRIS home">
-            <BrandMark />
-          </a>
-          <span className="crumbs">
-            {company || "northgate"} / <strong>{labelOf(current).toLowerCase()}</strong>
-          </span>
-          {unverified === null || (unverified && unverified.length > 0) ? <span className="env">{unverified === null ? "dev · rules not checked" : "dev · rules unverified"}</span> : null}
-          <div className="tools">
-            <button type="button" className="searchbox small" onClick={() => setSearching(true)}>
-              <Icon name="search" />
-              <span className="search-text">Search or run a command</span>
-              <kbd aria-hidden="true">Ctrl K</kbd>
+      <div className={`shell${navWide ? " nav-wide" : ""}`}>
+        <aside className="side">
+          <div className="side-top">
+            <a className="logo" href="#/" aria-label="Northgate HRIS home">
+              <BrandMark />
+            </a>
+            <div className="tenant">
+              <span className="tenant-n">{company || "Northgate HRIS"}</span>
+              <span className="tenant-s">{company ? "Northgate HRIS" : "People and payroll"}</span>
+            </div>
+          </div>
+          <nav aria-label="Main" className="side-nav" id="main-nav-list">
+            {groups.map((g) => (
+              <div className="nv-g" key={g.label}>
+                <p className="nv-h">{g.label}</p>
+                {g.items.map(navLink)}
+              </div>
+            ))}
+          </nav>
+          <div className="side-foot">
+            <div className="me">
+              <span className="av av-side" aria-hidden="true">
+                {initialsOf(name) || "?"}
+              </span>
+              <span className="me-t">
+                <strong>{me?.displayName ?? name}</strong>
+                <span>{subtitle}</span>
+              </span>
+            </div>
+            <button type="button" className="side-btn" onClick={() => void logout()}>
+              <Icon name="logout" />
+              <span className="nv-l">Sign out</span>
             </button>
-            <ul className="dots" aria-label="System status">
-              <li>
-                <span className={`dot ${me ? "on" : ""}`} aria-hidden="true" />
-                api<span className="sr-only">{me ? " working" : " not checked"}</span>
-              </li>
-              {me && approverGate(me) ? (
-                <li>
-                  <span className={`dot ${queueOk ? "on" : queueOk === false ? "off" : ""}`} aria-hidden="true" />
-                  queue<span className="sr-only">{queueOk ? " working" : queueOk === false ? " not reachable" : " not checked"}</span>
-                </li>
-              ) : null}
-            </ul>
-            <button type="button" className="small" onClick={switchTheme} aria-label={theme === "dark" ? "Light theme" : "Dark theme"}>
-              <Icon name={theme === "dark" ? "sun" : "moon"} />
-              <span className="theme-text">{theme === "dark" ? "Light" : "Dark"}</span>
-            </button>
-            <span className="avatar" aria-hidden="true">
-              {initialsOf(name) || "?"}
-            </span>
-            <span className="who">{me?.displayName ?? ""}</span>
-            <button type="button" className="small" onClick={() => void logout()}>
-              Sign out
+            <button type="button" className="side-btn nav-toggle" aria-expanded={navWide} aria-controls="main-nav-list" onClick={toggleNav}>
+              <Icon name="sidebar" />
+              <span className="nv-l nav-toggle-text">{navWide ? "Collapse menu" : "Expand menu"}</span>
             </button>
           </div>
-        </header>
-        <nav aria-label="Main" className="nav">
-          <ul>
-            {me
-              ? [
-                  ...menu("ess").map((r) => ({ key: r.pattern, href: r.pattern, label: labelOf(r), icon: ICON[r.pattern] ?? "grid", active: current.section === "ess" && r.pattern === current.pattern, count: r.pattern === "/approvals" ? queue : null })),
-                  ...staffLinks.map((x) => ({ key: x.section, href: x.first!.pattern, label: SECTION_LABEL[x.section], icon: ICON[x.section] ?? "grid", active: current.section === x.section, count: null })),
-                ].map((i) => (
-                  <li key={i.key}>
-                    <a href={`#${i.href}`} aria-current={i.active ? "page" : undefined}>
-                      <Icon name={i.icon} />
-                      {i.label}
-                      {i.count ? (
-                        <span className="count">
-                          {i.count}
-                          <span className="sr-only"> waiting</span>
-                        </span>
-                      ) : null}
+        </aside>
+        <div className="main">
+          <header className="topbar">
+            <div className="crumbs">
+              <span className="crumb-t">{current.section === "ess" ? "My work" : SECTION_LABEL[current.section]}</span>
+              <span className="crumb-s" aria-hidden="true">
+                /
+              </span>
+              <strong>{labelOf(current)}</strong>
+            </div>
+            {rulesBadge ? (
+              <span className="badge-rules" title="Statutory rules are not yet verified by a payroll specialist">
+                <Icon name="alert" />
+                <span className="badge-text">{unverified === null ? "Rules not checked" : "Rules unverified"}</span>
+              </span>
+            ) : null}
+            <button type="button" className="search" onClick={() => setSearching(true)} aria-label="Search or run a command">
+              <Icon name="search" />
+              <span className="search-text">Search people, screens…</span>
+              <kbd aria-hidden="true">Ctrl K</kbd>
+            </button>
+            {me ? <CalendarButton me={me} routeKey={hash} /> : null}
+            <NotificationBell routeKey={hash} />
+            <button type="button" className="ib" onClick={switchTheme} aria-label={theme === "dark" ? "Light theme" : "Dark theme"}>
+              <Icon name={theme === "dark" ? "sun" : "moon"} />
+            </button>
+            <span className="top-av av" aria-hidden="true">
+              {initialsOf(name) || "?"}
+            </span>
+            <button type="button" className="ib top-out" onClick={() => void logout()} aria-label="Sign out">
+              <Icon name="logout" />
+            </button>
+          </header>
+          {sub.length > 1 ? (
+            <nav aria-label={`${SECTION_LABEL[current.section]} screens`} className={`subnav-bar${inSide ? " subnav-side" : ""}`}>
+              <ul>
+                {sub.map((r) => (
+                  <li key={r.pattern}>
+                    <a href={`#${r.pattern}`} aria-current={r === subCurrent ? "page" : undefined}>
+                      {r.label}
                     </a>
                   </li>
-                ))
-              : null}
-          </ul>
-        </nav>
-        {sub.length > 1 ? (
-          <nav aria-label={`${SECTION_LABEL[current.section]} screens`} className="nav subnav-bar">
-            <ul>
-              {sub.map((r) => (
-                <li key={r.pattern}>
-                  <a href={`#${r.pattern}`} aria-current={r === subCurrent ? "page" : undefined}>
-                    {r.label}
-                  </a>
-                </li>
+                ))}
+              </ul>
+            </nav>
+          ) : null}
+          {/* data-section lets a section carry its own look, for example the Administration pages (D230) */}
+          <main id="main" tabIndex={-1} data-section={current?.section ?? "none"}>
+            <ErrorNote error={error} />
+            {!me ? (
+              <Loading what="your details" />
+            ) : !allowed ? (
+              <p role="alert" className="note note-error">
+                You do not have access to this screen.
+              </p>
+            ) : (
+              <>
+                {/* the newest announcement, first on every screen until dismissed (D199); Home shows them all first in its own card */}
+                {current.pattern === "/home" || (current.pattern === "/" && !isStaff(me)) ? null : <AnnouncementBar route={hash} />}
+                {current.render({ me, params: hit.params, query })}
+                {/* birthday greetings pop up at the bottom of every screen, Home too, with fireworks for the birthday person (D217) */}
+                <BirthdayToasts route={hash} />
+              </>
+            )}
+          </main>
+          {tabs.length > 0 ? (
+            <nav className="tabs" aria-label="Shortcuts">
+              {tabs.map((i) => (
+                <a key={i.key} href={`#${i.href}`} aria-current={i.active ? "page" : undefined}>
+                  <Icon name={i.icon} />
+                  <span>{i.label}</span>
+                  {i.count ? <span className="tab-c">{i.count}</span> : null}
+                </a>
               ))}
-            </ul>
-          </nav>
-        ) : null}
-        <main id="main" tabIndex={-1}>
-          <ErrorNote error={error} />
-          {!me ? (
-            <Loading what="your details" />
-          ) : !allowed ? (
-            <p role="alert" className="note note-error">
-              You do not have access to this screen.
-            </p>
-          ) : (
-            current.render({ me, params: hit.params, query })
-          )}
-        </main>
+              <button type="button" onClick={() => setSearching(true)}>
+                <Icon name="menu" />
+                <span>More</span>
+              </button>
+            </nav>
+          ) : null}
+        </div>
       </div>
       {searching && me ? <CommandPalette me={me} routes={ALL_ROUTES.filter((r) => r.menu && r.gate(me))} labelOf={labelOf} onClose={() => setSearching(false)} /> : null}
     </>

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import type { Services } from "../compose.js";
 import { authOf, SERVICES, type HttpRequest } from "../http.js";
 
@@ -11,6 +11,20 @@ export class PortalController {
   async me(@Req() req: HttpRequest) {
     const { principal } = authOf(req);
     return this.s.portal.me(principal.tenantId, principal);
+  }
+
+  /** My own choice to have my birthday announced to the company (D209, opt-in). */
+  @Put("me/birthday-celebration")
+  async birthday(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.portal.setBirthdayCelebration(principal.tenantId, principal, body);
+  }
+
+  /** Birthdays in a date span for the calendar (D228): only people who switched greetings on, and my own; day and month only. */
+  @Get("birthdays")
+  async birthdays(@Query("from") from: string | undefined, @Query("to") to: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.portal.birthdays(principal.tenantId, principal, { from, to });
   }
 
   @Get("announcements")

@@ -56,9 +56,11 @@ const humanize = (v: unknown): string => String(v ?? "request").replace(/_/g, " 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
 interface EventSpec {
-  recipients(p: Row, tx: Tx): string[] | Promise<string[]>;
+  recipients(p: Row, tx: Tx, now: Date): string[] | Promise<string[]>;
   /** Extra template variables derived from the event (and the database). */
   vars?(p: Row, tx: Tx): Promise<Record<string, string>>;
+  /** What the e-mail shows under the message, and its button. */
+  details?(p: Row, tx: Tx): Promise<NoticeDetails | null>;
 }
 const toRequester = (p: Row): string[] => strings([p["requesterUserId"]]);
 
@@ -93,6 +95,61 @@ const EVENTS: Record<string, EventSpec> = {
         whenLine: days > 0 ? `expires on ${p["expiresOn"]} (in ${days} day${days === 1 ? "" : "s"})` : days === 0 ? `expires today (${p["expiresOn"]})` : `expired on ${p["expiresOn"]}`,
       };
     },
+  },
+};
+/** The calendar date in Manila, for "current" employment rows. */
+const manilaDate = (d: Date): string => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(d);
+/** An announcement as it is now, with who posted it; null when it was deleted, has not gone live yet, or has expired. */
+async function liveAnnouncement(tx: Tx, id: unknown, now: Date): Promise<Row | null> {
+  if (!isUuid(id)) return null;
+  const [a] = await tx.query(
+    `SELECT a.*, e.first_name, e.last_name, pos.title AS position, u.display_name
+       FROM announcement a
+       LEFT JOIN app_user u ON u.id = a.created_by
+       LEFT JOIN employee e ON e.user_id = a.created_by AND e.deleted_at IS NULL
+       LEFT JOIN employment m ON m.employee_id = e.id AND m.deleted_at IS NULL AND m.effective_from <= $3::date AND (m.effective_to IS NULL OR m.effective_to >= $3::date)
+       LEFT JOIN position pos ON pos.id = m.position_id
+      WHERE a.id = $1 AND a.deleted_at IS NULL AND a.publish_at <= $2::timestamptz AND (a.expires_at IS NULL OR a.expires_at > $2::timestamptz)`,
+    [id, now, manilaDate(now)],
+  );
+  return a ?? null;
+}
+const posterOf = (a: Row): string => {
+  const name = a["first_name"] ? `${a["first_name"]} ${a["last_name"]}` : (a["display_name"] ?? "HR");
+  return stripLineBreaks(a["position"] ? `${name}, ${a["position"]}` : String(name));
+};
+
+// D198: announcements reach people by e-mail too. Everyone with an active account (or, for managers' notices, people who manage
+// someone and those who write announcements), except the poster and anyone already told about this one. A scheduled announcement
+// is routed when it goes live; one deleted or expired by then reaches nobody.
+EVENTS["announcement.published"] = {
+  recipients: async (p, tx, now) => {
+    const a = await liveAnnouncement(tx, p["announcementId"], now);
+    if (!a) return [];
+    const rows = await tx.query(
+      `SELECT u.id FROM app_user u
+        WHERE u.status = 'active' AND u.deleted_at IS NULL AND u.id IS DISTINCT FROM $1
+          AND EXISTS (SELECT 1 FROM user_role ur JOIN role r ON r.id = ur.role_id AND r.tenant_id = ur.tenant_id
+                       WHERE ur.user_id = u.id AND ur.deleted_at IS NULL AND r.deleted_at IS NULL AND r.key <> 'integration_client')
+          AND (NOT $2::boolean
+               OR EXISTS (SELECT 1 FROM employee e JOIN employment m ON m.manager_employee_id = e.id AND m.deleted_at IS NULL
+                                 AND m.effective_from <= $4::date AND (m.effective_to IS NULL OR m.effective_to >= $4::date)
+                           WHERE e.user_id = u.id AND e.deleted_at IS NULL)
+               OR EXISTS (SELECT 1 FROM user_role ur JOIN role_permission rp ON rp.role_id = ur.role_id AND rp.deleted_at IS NULL
+                           WHERE ur.user_id = u.id AND ur.deleted_at IS NULL AND rp.permission = 'announcement.manage'))
+          AND NOT EXISTS (SELECT 1 FROM notification n WHERE n.user_id = u.id AND n.template_key = 'announcement.published' AND n.data->>'announcementId' = $3)`,
+      [a["created_by"], a["audience"] === "managers", String(a["id"]), manilaDate(now)],
+    );
+    return rows.map((r) => r["id"] as string);
+  },
+  vars: async (p, tx) => {
+    const [a] = isUuid(p["announcementId"]) ? await tx.query(`SELECT id, title, body, publish_at FROM announcement WHERE id = $1`, [p["announcementId"]]) : [];
+    const full = a ? await liveAnnouncement(tx, a["id"], a["publish_at"] as Date) : null;
+    return { title: stripLineBreaks(String(a?.["title"] ?? "Announcement")), body: String(a?.["body"] ?? ""), posterName: full ? posterOf(full) : "HR" };
+  },
+  details: async (p, tx) => {
+    const [a] = isUuid(p["announcementId"]) ? await tx.query(`SELECT audience FROM announcement WHERE id = $1`, [p["announcementId"]]) : [];
+    return { facts: [["For", a?.["audience"] === "managers" ? "Managers" : "Everyone"]], decision: [], action: { label: "Open Northgate", path: "/" } };
   },
 };
 export const NOTIFICATION_TOPICS = Object.keys(EVENTS);
@@ -148,7 +205,7 @@ export class NotificationService {
     const now = this.clock.now();
 
     await this.db.withTenant(m.tenantId, async (tx) => {
-      const recipients = [...new Set(await spec.recipients(p, tx))].filter(isUuid);
+      const recipients = [...new Set(await spec.recipients(p, tx, now))].filter(isUuid);
       if (recipients.length === 0) return;
       const users = await tx.query(`SELECT id FROM app_user WHERE id = ANY($1::uuid[]) AND status = 'active' AND deleted_at IS NULL`, [recipients]);
       if (users.length === 0) return;
@@ -167,11 +224,11 @@ export class NotificationService {
       const title = stripLineBreaks(renderTemplate(text.subject, vars));
       const body = renderTemplate(text.body, vars).trim();
       // the request and decision as they are now, kept with the notice so the e-mail sent later shows them (D194)
-      const details = m.topic.startsWith("workflow.") ? await noticeDetails(tx, m.topic, p) : null;
+      const details = m.topic.startsWith("workflow.") ? await noticeDetails(tx, m.topic, p) : spec.details ? await spec.details(p, tx) : null;
       if (details && typeof p["reason"] === "string") details.decision = details.decision.filter(([k, v]) => !(k === "Comment" && v === p["reason"])); // already in the message
       const data = {
         instanceId: p["instanceId"] ?? null, entityType: p["entityType"] ?? null, entityId: p["entityId"] ?? null, stepKey: p["stepKey"] ?? null,
-        documentId: p["documentId"] ?? null, employeeId: p["employeeId"] ?? null,
+        documentId: p["documentId"] ?? null, employeeId: p["employeeId"] ?? null, announcementId: p["announcementId"] ?? null,
         ...(details ? { details } : {}),
       };
 

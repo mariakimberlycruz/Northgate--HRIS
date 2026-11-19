@@ -1,0 +1,163 @@
+<title>Northgate Web Concepts</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: a decision page. Recommendation first, then the score table, then one card per concept (thumbnail, scores, strengths, weaknesses, Open). */
+:root {
+  --bg: #f3f5f8; --surface: #ffffff; --ink: #0f1b33; --muted: #4a5670; --hair: #d9dee7;
+  --accent: #0f766e; --accent-ink: #ffffff; --accent-soft: #e3f3f0; --violet: #4f53c9; --warn-bg: #fff4d6; --warn-ink: #7a4b00;
+  --band: #0f1b33; --band-ink: #e8eef8; --band-muted: #b4c0d4; --band-card: #1b2a47;
+  --bar: #c9d6e6; --bar-hi: #0f766e;
+  --display: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif; --sans: Inter, "Segoe UI", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0b1220; --surface: #121c2f; --ink: #e8eef8; --muted: #a3b0c6; --hair: #26344d;
+  --accent: #2bc4a9; --accent-ink: #062a22; --accent-soft: #11332f; --violet: #a5a7ff; --warn-bg: #3a2c10; --warn-ink: #ffd27a;
+  --band: #16233d; --band-ink: #e8eef8; --band-muted: #b4c0d4; --band-card: #22335a; --bar: #2b3b58; --bar-hi: #2bc4a9; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0b1220; --surface: #121c2f; --ink: #e8eef8; --muted: #a3b0c6; --hair: #26344d;
+  --accent: #2bc4a9; --accent-ink: #062a22; --accent-soft: #11332f; --violet: #a5a7ff; --warn-bg: #3a2c10; --warn-ink: #ffd27a;
+  --band: #16233d; --band-ink: #e8eef8; --band-muted: #b4c0d4; --band-card: #22335a; --bar: #2b3b58; --bar-hi: #2bc4a9; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 36px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 32px; }
+.eyebrow { font: 600 12px/1 var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+h1 { font: 800 clamp(28px, 4vw, 40px)/1.1 var(--display); letter-spacing: -.02em; margin: 8px 0 10px; text-wrap: balance; }
+h2 { font: 700 22px/1.25 var(--display); margin: 0; text-wrap: balance; }
+h3 { font: 700 18px/1.25 var(--display); margin: 0; }
+p { margin: 0; max-width: 72ch; }
+.lede { color: var(--muted); }
+.facts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.facts span { border: 1px solid var(--hair); background: var(--surface); border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--muted); }
+
+.rec { background: var(--band); color: var(--band-ink); border-radius: 20px; padding: 26px; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 24px; }
+.rec .eyebrow { color: var(--band-muted); }
+.rec h2 { font-size: 26px; margin: 8px 0 10px; }
+.rec p, .rec li { color: var(--band-muted); }
+.rec strong { color: var(--band-ink); }
+.rec ul { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+.rec .pick { background: var(--band-card); border-radius: 14px; padding: 18px; display: grid; gap: 10px; align-content: start; }
+.rec .pick a { color: var(--band-ink); font-weight: 600; }
+.rec a:focus-visible, .open:focus-visible { outline: 3px solid var(--violet); outline-offset: 2px; }
+@media (max-width: 760px) { .rec { grid-template-columns: 1fr; } }
+
+.tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--hair); border-radius: 16px; }
+table { border-collapse: collapse; width: 100%; min-width: 820px; font-size: 14px; }
+th, td { padding: 10px 12px; text-align: center; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+th { font-size: 12px; font-weight: 600; color: var(--muted); vertical-align: bottom; }
+th:first-child, td:first-child { text-align: left; }
+tbody tr:last-child td { border-bottom: 0; }
+td.total { font-weight: 800; font-family: var(--display); }
+tr.top td { background: var(--accent-soft); }
+.rank { font: 500 12px var(--mono); color: var(--muted); margin-right: 8px; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 370px), 1fr)); gap: 20px; }
+.card { background: var(--surface); border: 1px solid var(--hair); border-radius: 18px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.shot { aspect-ratio: 16 / 10; max-width: 100%; background: var(--accent-soft); border-bottom: 1px solid var(--hair); }
+.shot img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
+.cb { padding: 16px 18px 18px; display: grid; gap: 10px; flex: 1; align-content: start; }
+.ct { display: flex; align-items: center; gap: 10px; }
+.num { font: 500 12px var(--mono); background: var(--ink); color: var(--surface); border-radius: 6px; padding: 3px 7px; }
+.score { margin-left: auto; font: 800 20px var(--display); }
+.score small { font: 500 12px var(--sans); color: var(--muted); }
+.tag { color: var(--violet); font-weight: 600; font-size: 13px; }
+.desc { color: var(--muted); font-size: 14px; }
+.bars { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; font-size: 12px; color: var(--muted); }
+.bars i { display: block; height: 6px; border-radius: 3px; background: var(--bar); position: relative; overflow: hidden; }
+.bars i b { position: absolute; inset: 0 auto 0 0; background: var(--bar-hi); border-radius: 3px; }
+.bars span:nth-child(3n) { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pc { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 13px; }
+.pc h4 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.pc ul { margin: 0; padding-left: 16px; display: grid; gap: 3px; }
+@media (max-width: 480px) { .pc { grid-template-columns: 1fr; } }
+.open { justify-self: start; margin-top: 4px; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-weight: 600; text-decoration: none; }
+.how { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Northgate HRIS · web redesign exploration</div>
+    <h1>Seven directions for the web app</h1>
+    <p class="lede">Each concept is a working prototype of the same five screens (Overview, People, Approvals, Payroll run, States) using the same fake company, so what differs is the design. The chosen direction will be built in <code>apps/web</code> with Tailwind CSS v4.</p>
+    <div class="facts"><span>Fake demo data only</span><span>Desktop · tablet · phone widths</span><span>Light and dark theme each</span><span>No inline styles (fits the app's security policy)</span></div>
+  </header>
+
+  <section class="rec" aria-labelledby="rec-h">
+    <div>
+      <div class="eyebrow">Recommendation</div>
+      <h2 id="rec-h">03 Adaptive Split, with 05's inspector panel and 04's status bar</h2>
+      <p>03 and 05 tie on score. 03 wins the tie because it is the design the phone app already uses (D173): one look across web, iOS and Android, one set of tokens to keep in Tailwind, and staff who use both see the same screens. It is also the plainest of the seven, so two proven ideas from other concepts are added:</p>
+      <ul>
+        <li><strong>From 05:</strong> the right-hand inspector, which shows the selected person, request or pay line without leaving the list. Payroll and HR staff work through lists all day, and this saves a page change per item.</li>
+        <li><strong>From 04:</strong> the slim status bar (API, queue, audit chain, rules version, server time) and keyboard hints. These suit power users and cost little space.</li>
+      </ul>
+    </div>
+    <div class="pick">
+      <div class="eyebrow">Your call</div>
+      <p><strong>Pick one concept, or name features to combine</strong> (for example "05, but with 07's gradient band"). Nothing in <code>apps/web</code> changes until you choose.</p>
+      <p>Runner-up: <a href="c5.html">05 Quiet Inspector</a> on its own, if you want a calmer, more minimal look than the phone app.</p>
+      <p>Most distinctive: <a href="c7.html">07 Aurora Analytics</a>, if the logo colours and charts should lead.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="score-h" class="how">
+    <h2 id="score-h">Scores</h2>
+    <p>Each criterion is scored 1–10. "Build" means how easily the concept can be built and maintained with Tailwind inside the app's strict security policy.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th scope="col">Concept</th><th scope="col">Originality</th><th scope="col">Professional</th><th scope="col">Usability</th><th scope="col">Hierarchy</th><th scope="col">Complexity without clutter</th><th scope="col">Responsive and accessible</th><th scope="col">Fit for HR and payroll</th><th scope="col">Build</th><th scope="col">Total / 80</th></tr></thead>
+        <tbody id="scores"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="all-h" class="how">
+    <h2 id="all-h">The concepts, ranked</h2>
+    <p>Inside a prototype, the dark bar at the top switches screen, width (Desktop, Tablet, Phone) and theme. Try Ctrl+K for the command palette, sort the People table, approve or decline a request, and open the Lock run dialog on Payroll run.</p>
+  </section>
+  <div class="grid" id="grid"></div>
+</div>
+
+<script>
+const CRIT = ["Originality", "Professional", "Usability", "Hierarchy", "Complexity", "Responsive", "Fit", "Build"];
+const CONCEPTS = [
+  { n: "03", name: "Adaptive Split", tag: "Matches the phone app", s: [5, 9, 9, 9, 8, 9, 9, 9],
+    desc: "Slate neutrals and one blue action colour. A dark sidebar grouped Workspace / Payroll / Admin collapses to an icon rail, then bottom tabs on a phone. Approvals as list and detail; People opens a slide-over profile.",
+    pros: ["Same design as the phone app", "Clearest hierarchy of the seven", "Straightforward to build with Tailwind"], cons: ["Least original; looks like many SaaS tools", "States screen leaves empty space"] },
+  { n: "05", name: "Quiet Inspector", tag: "Minimal, with a detail panel", s: [7, 9, 9, 8, 9, 8, 8, 9],
+    desc: "Almost grayscale with one indigo accent. The right-hand inspector shows today's summary, a person, a request with its history, or a pay line, whatever is selected.",
+    pros: ["Handles the most detail with the least clutter", "Inspector removes page changes", "Calm for all-day use"], cons: ["Small 13px text in places", "Inspector takes 320px from tables on 1280px screens", "Can feel bland to SME owners"] },
+  { n: "07", name: "Aurora Analytics", tag: "Analytics with a logo-colour band", s: [7, 9, 8, 9, 7, 7, 8, 8],
+    desc: "A navy, teal and violet band (the logo colours) carries each page's title, headline figures and period switch. A filter panel on the left; labelled charts, a two-week leave calendar and an activity timeline.",
+    pros: ["Strongest brand presence", "Best charts: labelled axes and averages", "Figures up front for owners"], cons: ["Chart labels too small on a phone", "Band uses space on list screens", "Filter panel not wired in the prototype"] },
+  { n: "01", name: "Ledger", tag: "Editorial, annual-report feel", s: [8, 8, 7, 8, 7, 7, 6, 8],
+    desc: "Warm paper, serif figures and a newspaper-style top navigation with no sidebar. A headline sentence sums up the day; hairline rules and footnotes instead of boxes.",
+    pros: ["Distinctive and premium", "The headline sentence is an excellent summary", "Easy to build"], cons: ["Serif is slower to scan in dense admin work", "Urgent items stand out less", "Payroll table scrolls sideways on a phone"] },
+  { n: "04", name: "Command Center", tag: "Dense console for power users", s: [9, 8, 7, 8, 7, 6, 7, 7],
+    desc: "IDE-like tabs of open work, split panes, an attendance heat grid, a status bar with API, queue and audit-chain state, and keyboard shortcuts everywhere.",
+    pros: ["Fastest for payroll specialists", "Status bar makes system health visible", "Audit and event stream feel native"], cons: ["Overwhelming for occasional HR users and managers", "Some labels truncate", "Tablet and phone checked only on Overview"] },
+  { n: "02", name: "Bento Glass", tag: "Dark aurora, floating dock", s: [8, 7, 6, 7, 7, 6, 6, 6],
+    desc: "Frosted tiles in a bento grid of mixed sizes over a soft aurora background. A floating dock for navigation; the pay run is the hero tile.",
+    pros: ["Most striking first impression", "Pay run as the hero is a good priority", "Nice time-clock ring"], cons: ["Dock covers content", "Blur effects cost performance", "Tiles fit less than tables for heavy processing"] },
+  { n: "06", name: "Bold Block", tag: "Friendly neo-brutalism", s: [9, 6, 7, 7, 6, 6, 5, 7],
+    desc: "Cream background, thick ink borders, hard shadows and flat yellow, teal and coral tiles. Folder-style tabs join a big coloured title band; a sticky main action on a phone.",
+    pros: ["Most personality; approachable for SME owners", "Big, obvious actions", "Memorable"], cons: ["Too loud for all-day payroll work", "Net-pay bars do not start at zero (must fix)", "Dark-theme contrast not fully audited"] },
+];
+const total = (c) => c.s.reduce((a, b) => a + b, 0);
+document.getElementById("scores").innerHTML = CONCEPTS.map((c, i) =>
+  `<tr class="${i === 0 ? "top" : ""}"><td><span class="rank">#${i + 1}</span><strong>${c.n} ${c.name}</strong></td>${c.s.map((v) => `<td>${v}</td>`).join("")}<td class="total">${total(c)}</td></tr>`).join("");
+document.getElementById("grid").innerHTML = CONCEPTS.map((c, i) => `
+  <article class="card" aria-labelledby="t${c.n}">
+    <div class="shot"><img src="thumbs/c${+c.n}.png" alt="${c.name}, Overview screen at desktop width" loading="lazy"></div>
+    <div class="cb">
+      <div class="ct"><span class="num">${c.n}</span><h3 id="t${c.n}">${c.name}</h3><span class="score">${total(c)}<small> / 80 · #${i + 1}</small></span></div>
+      <div class="tag">${c.tag}</div>
+      <p class="desc">${c.desc}</p>
+      <div class="bars" aria-label="Scores">${c.s.map((v, k) => `<span>${CRIT[k]}</span><i><b class="w${v}"></b></i><span>${v}</span>`).join("")}</div>
+      <div class="pc"><div><h4>Strengths</h4><ul>${c.pros.map((p) => `<li>${p}</li>`).join("")}</ul></div><div><h4>Weaknesses</h4><ul>${c.cons.map((p) => `<li>${p}</li>`).join("")}</ul></div></div>
+      <a class="open" href="c${+c.n}.html">Open prototype →</a>
+    </div>
+  </article>`).join("");
+// bar widths through CSSOM (no style attributes)
+document.querySelectorAll(".bars b").forEach((b) => { b.style.width = `${Number(b.className.slice(1)) * 10}%`; });
+</script>

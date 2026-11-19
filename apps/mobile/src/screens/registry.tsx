@@ -22,7 +22,7 @@ import { AttendanceScreen, BalancesScreen, CalendarScreen, LeaveSetupScreen, Req
 const ess: RouteDef[] = [
   { pattern: "/", label: "Overview", section: "ess", icon: "grid-outline", gate: anyone, render: ({ me }) => <OverviewScreen me={me} /> },
   { pattern: "/time", label: "Time clock", section: "ess", menu: true, icon: "time-outline", gate: (m) => m.employee !== null && can("attendance.punch", "attendance.request")(m), render: ({ me }) => <TimeScreen me={me} /> },
-  { pattern: "/leave", label: "Leave", section: "ess", menu: true, icon: "airplane-outline", gate: can("leave.request"), render: ({ me }) => <LeaveScreen me={me} /> },
+  { pattern: "/leave", label: "Requests", section: "ess", menu: true, icon: "create-outline", gate: can("leave.request"), render: ({ me, query }) => <LeaveScreen me={me} {...(query["type"] ? { initialType: query["type"] } : {})} {...(query["date"] ? { initialDate: query["date"] } : {})} /> },
   { pattern: "/approvals", label: "Approvals", section: "ess", menu: true, icon: "checkbox-outline", gate: approver, render: () => <ApprovalsScreen /> },
   { pattern: "/payslips", label: "Payslips", section: "ess", menu: true, icon: "receipt-outline", gate: can("payslip.read"), render: () => <PayslipsScreen /> },
   { pattern: "/certificates", label: "Certificates", section: "ess", menu: true, icon: "ribbon-outline", gate: (m) => m.employee !== null && can("coe.request")(m), render: () => <CertificatesScreen /> },

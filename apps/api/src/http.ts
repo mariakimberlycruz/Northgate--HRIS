@@ -17,11 +17,14 @@ import type { Services } from "./compose.js";
 export const SERVICES = Symbol("SERVICES");
 const PUBLIC = "northgate:public";
 const ALLOW_ENROLLMENT = "northgate:allow-enrollment";
+const ALLOW_PASSWORD_CHANGE = "northgate:allow-password-change";
 
 /** Route needs no token (login, refresh, activation, health). */
 export const Public = () => SetMetadata(PUBLIC, true);
 /** Route may be used by a session that still has to enroll in MFA. */
 export const AllowEnrollment = () => SetMetadata(ALLOW_ENROLLMENT, true);
+/** Route may be used by a session that signed in with a starting password and must replace it first (D239). */
+export const AllowPasswordChange = () => SetMetadata(ALLOW_PASSWORD_CHANGE, true);
 
 export interface AuthContext {
   claims: AccessClaims;
@@ -85,7 +88,10 @@ export class AuthGuard implements CanActivate {
       }
       throw err;
     }
-    if (access.scope !== "full" && !this.reflector.getAllAndOverride<boolean>(ALLOW_ENROLLMENT, targets)) {
+    if (access.scope === "password_change") {
+      // a starting-password session may only choose a new password, or sign out (D239); not even enrol two-step, which would end the limit
+      if (!this.reflector.getAllAndOverride<boolean>(ALLOW_PASSWORD_CHANGE, targets)) throw new DomainError(403, "password_change_required", "Choose your own password before using the system.");
+    } else if (access.scope !== "full" && !this.reflector.getAllAndOverride<boolean>(ALLOW_ENROLLMENT, targets)) {
       throw new DomainError(403, "mfa_enrollment_required", "Enroll in multi-factor authentication before using the system.");
     }
     req.auth = { claims, principal: access.principal, sessionId: access.sessionId, scope: access.scope };

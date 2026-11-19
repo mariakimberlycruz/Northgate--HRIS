@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { unlockPdf } from "@northgate/platform-pdf";
 import { parseCsv } from "@northgate/platform-payroll";
 import { createTestContext, type TestContext } from "./harness";
 import { pdfText, printed } from "./pdf-text";
@@ -53,8 +54,13 @@ describe("payslips", () => {
     const net = (await nets(first))["E-100"] ?? Object.values(await nets(first))[0]!;
     const emp = (await q(`SELECT employee_no FROM employee WHERE id = $1`, [W.emp.empId]))[0].employee_no as string;
     const mine = outs.find((o) => o.employeeId === W.emp.empId)!;
-    const { bytes } = await O().download(T(), W.officer, mine.id);
-    expect(bytes.toString("latin1").startsWith("%PDF-")).toBe(true);
+    const { bytes: lockedBytes } = await O().download(T(), W.officer, mine.id);
+    expect(lockedBytes.toString("latin1").startsWith("%PDF-")).toBe(true);
+    // the downloaded copy has a password (D201): employee number, a dash, birth month and day
+    expect(lockedBytes.toString("latin1")).toMatch(/\/Encrypt/);
+    const [who] = await q(`SELECT employee_no, to_char(birth_date,'MMDD') AS md FROM employee WHERE id = $1`, [W.emp.empId]);
+    await expect(unlockPdf(lockedBytes, "wrong")).rejects.toThrow();
+    const bytes = Buffer.from(await unlockPdf(lockedBytes, `${who.employee_no}-${who.md}`));
     const text = pdfText(bytes);
     expect(text).toContain(emp);
     expect(text).toContain(printed((await nets(first))[emp]!.net));
@@ -72,7 +78,8 @@ describe("payslips", () => {
   });
 
   it("an employee sees their own payslip only after the run is paid and the pay date has come, and every read is logged", async () => {
-    await expect(O().myPayslips(T(), W.hr)).rejects.toMatchObject({ status: 403 });
+    // HR reads only its own payslips (D194): HR here has no employee record, so none, and never another person's
+    expect((await O().myPayslips(T(), W.hr)).items).toEqual([]);
     expect((await O().myPayslips(T(), W.emp.principal)).items).toEqual([]); // locked, not paid
     const mine = (await O().listOutputs(T(), W.officer, first, { kind: "payslip" })).items.find((o) => o.employeeId === W.emp.empId)!;
     const theirs = (await O().listOutputs(T(), W.officer, first, { kind: "payslip" })).items.find((o) => o.employeeId === W.emp2.empId)!;
@@ -83,6 +90,8 @@ describe("payslips", () => {
     const before = (await q(`SELECT count(*)::int AS n FROM access_log WHERE entity = 'payroll_output' AND entity_id = $1`, [mine.id]))[0].n as number;
     const got = await O().downloadMyPayslip(T(), W.emp.principal, mine.id);
     expect(got.bytes.toString("latin1").startsWith("%PDF-")).toBe(true);
+    const [me] = await q(`SELECT employee_no, to_char(birth_date,'MMDD') AS md FROM employee WHERE id = $1`, [W.emp.empId]);
+    expect(pdfText(await unlockPdf(got.bytes, `${me.employee_no}-${me.md}`))).toContain(me.employee_no);
     expect((await q(`SELECT count(*)::int AS n FROM access_log WHERE entity = 'payroll_output' AND entity_id = $1`, [mine.id]))[0].n).toBe(before + 1);
     // someone else's payslip looks like none at all
     await expect(O().downloadMyPayslip(T(), W.emp.principal, theirs.id)).rejects.toMatchObject({ status: 404 });

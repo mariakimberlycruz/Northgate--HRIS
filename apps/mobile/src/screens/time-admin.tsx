@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import type { Me } from "../lib/access";
 import { request, type Correction, type Overtime } from "../lib/api";
-import { fmtDate, fmtRange, fmtTime, mins, monthRange, qs, statusLabel, todayIso } from "../lib/format";
+import { clock12, fmtDate, fmtRange, fmtTime, mins, monthRange, qs, statusLabel, todayIso } from "../lib/format";
 import { go } from "../lib/nav";
 import { flagsOf, type Day } from "../lib/ops";
 import { Badge, Body, Button, Card, Check, Confirm, DateField, ErrorNote, FormSheet, Item, List, LoadState, MultiCheck, Note, RowWrap, Segments, SelectField, statusTone, T, TextField, useAction, useLoad } from "../ui/kit";
@@ -292,7 +292,7 @@ export function ShiftsScreen({ me }: { me: Me }) {
   const rosterAct = useAction();
   const ndAct = useAction();
   const shiftName = (id: string) => shifts.data?.items.find((s) => s.id === id)?.name ?? "";
-  const options = (shifts.data?.items ?? []).filter((s) => s.active).map((s) => ({ value: s.id, label: `${s.name} (${s.start} to ${s.end})` }));
+  const options = (shifts.data?.items ?? []).filter((s) => s.active).map((s) => ({ value: s.id, label: `${s.name} (${clock12(s.start)} to ${clock12(s.end)})` }));
   const ndStart = nd?.start ?? settings.data?.ndStart ?? "";
   const ndEnd = nd?.end ?? settings.data?.ndEnd ?? "";
   return (
@@ -301,7 +301,7 @@ export function ShiftsScreen({ me }: { me: Me }) {
         <LoadState l={shifts} what="shifts" empty="No shifts yet." isEmpty={(d) => d.items.length === 0} />
         <List>
           {shifts.data?.items.map((s) => (
-            <Item key={s.id} title={`${s.name} (${s.code})`} sub={`${statusLabel(s.kind)} · ${s.start}–${s.end}`} lines={[`Break ${s.breakMinutes} min · grace ${s.graceMinutes} min · rest days ${s.restDays?.map((d) => WEEKDAYS[d]?.slice(0, 3)).join(", ") ?? "company default"}`]} />
+            <Item key={s.id} title={`${s.name} (${s.code})`} sub={`${statusLabel(s.kind)} · ${clock12(s.start)}–${clock12(s.end)}`} lines={[`Break ${s.breakMinutes} min · grace ${s.graceMinutes} min · rest days ${s.restDays?.map((d) => WEEKDAYS[d]?.slice(0, 3)).join(", ") ?? "company default"}`]} />
           ))}
         </List>
       </Card>

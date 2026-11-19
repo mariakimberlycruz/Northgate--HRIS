@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { request } from "../api";
 import { SelectField } from "../kit";
-import { useLoad } from "../ui";
+import { Field, useLoad } from "../ui";
+import { readSpreadsheet, SPREADSHEET_ACCEPT } from "../sheet";
 
 // Things several staff screens need: the organisation lists as id-to-name lookups, a debounced value, and reading a file in the browser.
 
@@ -18,7 +19,21 @@ export interface OrgItem {
   headcount?: number | null;
   status?: string;
   rank?: number;
+  /** A job grade's level group (D249). */
+  category?: JobLevel | null;
 }
+
+/** A job grade's level group (D249); the grade's rank is the level number. */
+export type JobLevel = "rank_and_file" | "supervisory" | "managerial" | "executive";
+export const JOB_LEVELS: Array<{ value: JobLevel; label: string }> = [
+  { value: "rank_and_file", label: "Rank and file" },
+  { value: "supervisory", label: "Supervisory" },
+  { value: "managerial", label: "Managerial" },
+  { value: "executive", label: "Executive" },
+];
+/** "Supervisory · Level 3"; "Level 3" when the group is not set. */
+export const levelLabel = (category: JobLevel | null | undefined, rank: number | null | undefined): string =>
+  [JOB_LEVELS.find((l) => l.value === category)?.label, rank !== null && rank !== undefined ? `Level ${rank}` : null].filter(Boolean).join(" · ");
 export type OrgKindPath = "companies" | "branches" | "departments" | "cost-centers" | "job-grades" | "positions";
 export const ORG_KIND_PATHS: OrgKindPath[] = ["companies", "branches", "departments", "cost-centers", "job-grades", "positions"];
 
@@ -69,6 +84,37 @@ export function readText(file: File): Promise<string> {
   });
 }
 
+/**
+ * A file picker for the bulk uploads (D229): Excel (.xlsx, .xlsm), OpenDocument (.ods), CSV or tab-separated text. The file is turned into CSV
+ * text in the browser and handed to `onText`; a file that cannot be read is said under the field.
+ */
+export function SpreadsheetField({ label, hint, onText }: { label: string; hint?: string; onText: (csv: string, fileName: string) => void }) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Field label={label} hint={hint ?? "Excel (.xlsx), OpenDocument (.ods) or CSV. Nothing changes until you have checked it."} error={error}>
+      {(p) => (
+        <input
+          {...p}
+          type="file"
+          accept={SPREADSHEET_ACCEPT}
+          onChange={async (e) => {
+            const input = e.currentTarget;
+            const f = input.files?.[0];
+            if (!f) return;
+            setError(null);
+            try {
+              onText(await readSpreadsheet(f), f.name);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "The file could not be read.");
+              input.value = "";
+            }
+          }}
+        />
+      )}
+    </Field>
+  );
+}
+
 /** The bytes of a chosen file as base64 text, for the upload calls. */
 export function readBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -101,6 +147,8 @@ export interface PersonLite {
   employeeNo: string;
   firstName: string;
   lastName: string;
+  /** Their sign-in account, when they have one. */
+  userId?: string | null;
 }
 
 /** The people the signed-in person may see (the API decides), as options for a picker and a name lookup. Capped at 200, as the list API is. */
