@@ -15,8 +15,11 @@ interface DefinitionRow {
   status: string;
 }
 interface Approver {
-  type: "direct_manager" | "n_level_manager" | "department_head" | "role" | "user";
+  type: "direct_manager" | "n_level_manager" | "department_head" | "role" | "user" | "manager_at_level";
   level?: number;
+  /** "manager_at_level" (D260): the lowest level group that may approve, and optionally the lowest level number in that group */
+  min_category?: "rank_and_file" | "supervisory" | "managerial" | "executive";
+  min_rank?: number;
   role?: string;
   user_id?: string;
 }
@@ -55,10 +58,18 @@ const FLOW: Record<string, { label: string; field?: { name: string; unit: string
   schedule_change: { label: "Schedule change", field: { name: "days", unit: "days" } },
 };
 const flowLabel = (k: string) => FLOW[k]?.label ?? statusLabel(k);
+/** Level groups for a "manager at level" step (D260), junior to senior. */
+const LEVEL_MIN: Array<{ value: NonNullable<Approver["min_category"]>; label: string }> = [
+  { value: "rank_and_file", label: "Rank and file or above" },
+  { value: "supervisory", label: "Supervisory or above" },
+  { value: "managerial", label: "Managerial or above" },
+  { value: "executive", label: "Executive" },
+];
 const WHO: Array<{ value: Approver["type"]; label: string }> = [
   { value: "direct_manager", label: "Their direct manager (or their named approver)" },
   { value: "n_level_manager", label: "A manager higher up" },
   { value: "department_head", label: "The head of their department" },
+  { value: "manager_at_level", label: "The first manager up the line at a level" },
   { value: "role", label: "Everyone with a role" },
   { value: "user", label: "A specific person" },
 ];
@@ -180,9 +191,29 @@ export function WorkflowEditPage({ id }: { id: string }) {
         return (
           <Card key={`${s.id}-${i}`} title={`Step ${i + 1}`}>
             <div className="wf-step">
-              <SelectField label="Who approves" value={s.approver.type} onChange={(v) => set(i, { approver: { type: v as Approver["type"], ...(v === "n_level_manager" ? { level: 2 } : {}), ...(v === "role" ? { role: "hr_admin" } : {}), ...(v === "user" && people[0] ? { user_id: people[0].id } : {}) } })} options={WHO} />
+              <SelectField label="Who approves" value={s.approver.type} onChange={(v) => set(i, { approver: { type: v as Approver["type"], ...(v === "n_level_manager" ? { level: 2 } : {}), ...(v === "manager_at_level" ? { min_category: "supervisory" as const } : {}), ...(v === "role" ? { role: "hr_admin" } : {}), ...(v === "user" && people[0] ? { user_id: people[0].id } : {}) } })} options={WHO} />
               {s.approver.type === "n_level_manager" ? (
                 <SelectField label="How far up" value={String(s.approver.level ?? 2)} onChange={(v) => set(i, { approver: { type: "n_level_manager", level: Number(v) } })} options={[2, 3, 4, 5].map((n) => ({ value: String(n), label: n === 2 ? "Their manager's manager" : `${n} levels up` }))} />
+              ) : null}
+              {s.approver.type === "manager_at_level" ? (
+                <>
+                  <SelectField
+                    label="Level"
+                    value={s.approver.min_category ?? "supervisory"}
+                    onChange={(v) => set(i, { approver: { type: "manager_at_level", min_category: v as NonNullable<Approver["min_category"]>, ...(s.approver.min_rank !== undefined ? { min_rank: s.approver.min_rank } : {}) } })}
+                    options={LEVEL_MIN}
+                  />
+                  <TextField
+                    label="Level number at least (optional)"
+                    value={s.approver.min_rank === undefined ? "" : String(s.approver.min_rank)}
+                    onChange={(v) => {
+                      const n = v.trim() === "" ? undefined : Number(v);
+                      set(i, { approver: { type: "manager_at_level", min_category: s.approver.min_category ?? "supervisory", ...(n !== undefined && Number.isInteger(n) && n >= 0 ? { min_rank: n } : {}) } });
+                    }}
+                    inputMode="numeric"
+                    hint="Within the same group, e.g. 3 for Supervisory 3 or above. A higher group always qualifies. Leave empty for any."
+                  />
+                </>
               ) : null}
               {s.approver.type === "role" ? (
                 <SelectField label="Role" value={s.approver.role ?? ""} onChange={(v) => set(i, { approver: { type: "role", role: v } })} options={(roles.data?.roles ?? []).map((r) => ({ value: r.key, label: r.name }))} />
@@ -481,7 +512,7 @@ interface MapView {
   people: Array<{ employeeId: string; userId: string; name: string; employeeNo: string; steps: Array<{ stepId: string; approvers: Array<{ userId: string; name: string }>; via: string }> }>;
 }
 
-const VIA: Record<string, string> = { chain: "in this order, one after the other", named: "named approver", direct_manager: "manager", n_level_manager: "higher manager", department_head: "department head", role: "role", user: "named person", nobody: "nobody available: goes to HR" };
+const VIA: Record<string, string> = { manager_at_level: "by level", named_instead: "covered by their own approvers", chain: "in this order, one after the other", named: "named approver", direct_manager: "manager", n_level_manager: "higher manager", department_head: "department head", role: "role", user: "named person", nobody: "nobody available: goes to HR" };
 
 export function ApprovalTreePage({ initialKey }: { initialKey?: string }) {
   const [key, setKey] = useState(initialKey && FLOW[initialKey] ? initialKey : "leave_request");
@@ -592,6 +623,8 @@ function buildTree(m: MapView, people: MapView["people"]): TreeNode[] {
     const path: Array<Omit<TreeNode, "key" | "children" | "people">> = [];
     p.steps.forEach((s, i) => {
       const condition = m.steps[i]?.condition ?? null;
+      // a level step their own approvers stand in for (D260) is not a box of its own
+      if (s.via === "named_instead") return;
       if (s.via === "chain") s.approvers.forEach((a, j) => path.push({ label: a.name, step: i + 1, sub: j + 1, via: "chain", condition }));
       else path.push({ label: s.approvers.length ? s.approvers.map((a) => a.name).join(", ") : "Nobody available (goes to HR)", step: i + 1, sub: 0, via: s.via, condition });
     });
@@ -665,7 +698,7 @@ function TreeBranch({ node }: { node: TreeNode }) {
     </li>
   );
 }
-const VIA_SHORT: Record<string, string> = { chain: "set for the person", named: "named approver", direct_manager: "their manager", n_level_manager: "higher manager", department_head: "department head", role: "by role", user: "named person", nobody: "nobody available" };
+const VIA_SHORT: Record<string, string> = { manager_at_level: "by level", named_instead: "covered by their own approvers", chain: "set for the person", named: "named approver", direct_manager: "their manager", n_level_manager: "higher manager", department_head: "department head", role: "by role", user: "named person", nobody: "nobody available" };
 
 /** The diagram: one tree per final approver, side by side, scrolling sideways when wide. */
 function ApprovalDiagram({ map, people }: { map: MapView; people: MapView["people"] }) {

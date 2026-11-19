@@ -1,6 +1,6 @@
 import type { Clock, Tx } from "@northgate/platform-db";
 import type { ActiveSeatCounter } from "@northgate/platform-tenant";
-import type { OrgResolver } from "@northgate/platform-workflow";
+import { meetsLevel, type LevelGroup, type OrgResolver } from "@northgate/platform-workflow";
 import { businessDate, CURRENT_EMPLOYMENT } from "./access.js";
 
 /**
@@ -22,6 +22,38 @@ export class PgOrgResolver implements OrgResolver {
     if (!cur || !me) return null;
     const [u] = await tx.query(`SELECT user_id FROM employee WHERE id = $1 AND deleted_at IS NULL`, [cur]);
     return u?.["user_id"] ?? null;
+  }
+
+  /**
+   * Up today's reporting line to the first person whose level meets the minimum (D260). A person's level is their position's job grade,
+   * or their own grade when the position has none (as on the org chart). People in `skip`, and people without an active sign-in, are
+   * passed over and the walk goes on above them. Stops at the top, or after 30 people (a broken loop in the data never hangs a request).
+   */
+  async managerAtLevel(tx: Tx, userId: string, min: { category: LevelGroup; rank?: number | undefined }, skip: ReadonlySet<string>): Promise<string | null> {
+    const today = businessDate(this.clock.now());
+    const [me] = await tx.query(`SELECT id FROM employee WHERE user_id = $1 AND deleted_at IS NULL`, [userId]);
+    let cur: string | null = me?.["id"] ?? null;
+    const seen = new Set<string>();
+    for (let hop = 0; hop < 30 && cur; hop++) {
+      seen.add(cur);
+      const [m] = await tx.query(`SELECT m.manager_employee_id FROM employment m WHERE m.employee_id = $1 AND ${CURRENT_EMPLOYMENT("m", "$2")} LIMIT 1`, [cur, today]);
+      const next: string | null = m?.["manager_employee_id"] ?? null;
+      if (!next || seen.has(next)) return null;
+      const [boss] = await tx.query(
+        `SELECT e.user_id, u.status, g.category, g.rank FROM employee e
+           LEFT JOIN app_user u ON u.id = e.user_id AND u.deleted_at IS NULL
+           LEFT JOIN employment m ON m.employee_id = e.id AND ${CURRENT_EMPLOYMENT("m", "$2")}
+           LEFT JOIN position p ON p.id = m.position_id
+           LEFT JOIN job_grade g ON g.id = COALESCE(p.job_grade_id, m.job_grade_id) AND g.deleted_at IS NULL
+          WHERE e.id = $1 AND e.deleted_at IS NULL LIMIT 1`,
+        [next, today],
+      );
+      const uid = boss?.["user_id"] as string | null | undefined;
+      const canAct = uid && boss?.["status"] === "active" && !skip.has(uid);
+      if (canAct && meetsLevel({ category: boss["category"] ?? null, rank: boss["rank"] ?? null }, min)) return uid;
+      cur = next;
+    }
+    return null;
   }
 
   async departmentHeadOf(tx: Tx, userId: string): Promise<string | null> {

@@ -1,6 +1,6 @@
 # Proposal: approvers chosen by level
 
-Status: **proposal, not built.** Needs the owner's answers to the questions at the end before any code.
+Status: **accepted by the owner on 2026-11-19 and built as D260**, with the defaults below (named approvers win; group with an optional number; combines with step conditions). The new step type is available on every kind of request; no existing workflow was switched to it.
 Date: 2026-11-19. Builds on D199 (named approver), D242 (approver chain), D249 (position level), D253/D254 (levels and approvers by upload).
 
 ## The problem

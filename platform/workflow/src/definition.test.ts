@@ -72,3 +72,32 @@ describe("workflow definition validation", () => {
     expect(d.steps[1]!.on_timeout).toBe("none");
   });
 });
+
+describe("levels and step planning (D260)", () => {
+  it("compares levels: a higher group always qualifies, the same group needs the number when one is asked", async () => {
+    const { meetsLevel } = await import("./definition.js");
+    expect(meetsLevel({ category: "managerial", rank: 1 }, { category: "supervisory", rank: 3 })).toBe(true);
+    expect(meetsLevel({ category: "supervisory", rank: 3 }, { category: "supervisory", rank: 3 })).toBe(true);
+    expect(meetsLevel({ category: "supervisory", rank: 2 }, { category: "supervisory", rank: 3 })).toBe(false);
+    expect(meetsLevel({ category: "supervisory", rank: null }, { category: "supervisory" })).toBe(true);
+    expect(meetsLevel({ category: "rank_and_file", rank: 9 }, { category: "supervisory" })).toBe(false);
+    expect(meetsLevel({ category: null, rank: 9 }, { category: "rank_and_file" })).toBe(false);
+  });
+
+  it("puts a person's named approvers in place of the first level step and skips the later ones", async () => {
+    const { planSteps } = await import("./definition.js");
+    const sup = { approver: { type: "manager_at_level" as const, min_category: "supervisory" as const } };
+    const mgr = { approver: { type: "manager_at_level" as const, min_category: "managerial" as const } };
+    const hr = { approver: { type: "role" as const, role: "hr_admin" } };
+    const dm = { approver: { type: "direct_manager" as const } };
+    const modes = (steps: Array<{ approver: never } | typeof sup | typeof hr | typeof dm>, n: number, req?: (s: unknown) => boolean) =>
+      planSteps(steps as never[], n, req as never).map((p) => p.mode);
+    expect(modes([sup, mgr, hr], 0)).toEqual(["as_is", "as_is", "as_is"]);
+    expect(modes([sup, mgr, hr], 1)).toEqual(["chain", "named_instead", "as_is"]);
+    // a direct-manager step already uses the named approvers: the level step after it is covered
+    expect(modes([dm, sup], 1)).toEqual(["as_is", "named_instead"]);
+    expect(modes([dm, sup], 2)).toEqual(["chain", "named_instead"]);
+    // a level step whose condition is false does not use them up
+    expect(modes([sup, mgr], 1, (s) => s !== sup)).toEqual(["chain", "chain"]);
+  });
+});

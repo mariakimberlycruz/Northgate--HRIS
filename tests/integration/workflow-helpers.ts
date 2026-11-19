@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { WorkflowService, type InstanceView, type OrgResolver } from "@northgate/platform-workflow";
+import { meetsLevel, WorkflowService, type InstanceView, type LevelGroup, type OrgResolver } from "@northgate/platform-workflow";
 import type { Tx } from "@northgate/platform-db";
 import type { TestContext, TestTenant } from "./harness";
 
@@ -18,6 +18,16 @@ export class FakeOrg implements OrgResolver {
   }
   async departmentHeadOf(_tx: Tx, userId: string): Promise<string | null> {
     return this.deptHeads.get(userId) ?? null;
+  }
+  /** Each user's position level, for "manager at level" steps (D260). */
+  readonly levels = new Map<string, { category: string | null; rank: number | null }>();
+  async managerAtLevel(_tx: Tx, userId: string, min: { category: LevelGroup; rank?: number | undefined }, skip: ReadonlySet<string>): Promise<string | null> {
+    let cur = this.managers.get(userId);
+    for (let hop = 0; cur && hop < 30; hop++) {
+      if (!skip.has(cur) && meetsLevel(this.levels.get(cur) ?? { category: null, rank: null }, min)) return cur;
+      cur = this.managers.get(cur);
+    }
+    return null;
   }
 }
 

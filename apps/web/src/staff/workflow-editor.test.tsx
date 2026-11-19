@@ -57,6 +57,8 @@ const a11y = async () => {
 describe("approval tree", () => {
   it("groups people under their first approver and shows each person's whole chain, named approvers marked", async () => {
     await mount(<ApprovalTreePage />);
+    // the diagram is the first view (D245); this checks the list
+    await act(async () => [...host.querySelectorAll<HTMLButtonElement>(".seg button")].find((b) => b.textContent === "List")!.click());
     const groups = [...host.querySelectorAll(".wf-tree > li")].map((li) => li.textContent ?? "");
     expect(groups).toHaveLength(2);
     expect(groups.find((g) => g.startsWith("Ben Aquino"))).toMatch(/approves 1 person.*Ana Reyes.*1\. Ben Aquino.*2\. Liza Ramos/);
@@ -80,5 +82,30 @@ describe("editing the steps", () => {
     expect(posted.body).toMatchObject({ key: "leave_request", on_approve: "post_leave_ledger", steps: [{ id: "mgr", approver: { type: "direct_manager" }, sla_hours: 48 }, { id: "hr", approver: { type: "role", role: "hr_admin" }, condition: "request.days > 5" }] });
     expect(calls.some((c) => c.path === "/v1/workflows/definitions/d2/publish")).toBe(true);
     expect(await a11y()).toEqual([]);
+  });
+
+  it("a step can go to the first manager up the line at a level, with an optional level number (D260)", async () => {
+    await mount(<WorkflowEditPage id="d1" />);
+    const setSelect = async (el: HTMLSelectElement, value: string) => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(el, value);
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    };
+    const selectLabelled = (text: string) => [...host.querySelectorAll<HTMLSelectElement>("select")].find((s) => s.labels?.[0]?.textContent?.startsWith(text))!;
+    await setSelect(selectLabelled("Who approves"), "manager_at_level");
+    expect(selectLabelled("Level").value).toBe("supervisory");
+    await setSelect(selectLabelled("Level"), "managerial");
+    const num = [...host.querySelectorAll<HTMLInputElement>("input")].find((i) => i.labels?.[0]?.textContent?.startsWith("Level number at least"))!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(num, "4");
+      num.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(await a11y()).toEqual([]);
+    await act(async () => { [...host.querySelectorAll("button")].find((b) => b.textContent === "Publish these steps")!.click(); });
+    await act(async () => { [...host.querySelectorAll("button")].find((b) => b.textContent === "Publish")!.click(); });
+    for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    const posted = calls.find((c) => c.method === "POST" && c.path === "/v1/workflows/definitions")!;
+    expect((posted.body as { steps: Array<{ approver: unknown }> }).steps[0]!.approver).toEqual({ type: "manager_at_level", min_category: "managerial", min_rank: 4 });
   });
 });

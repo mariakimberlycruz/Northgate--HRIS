@@ -2,7 +2,7 @@ import { newId, isUuid, recordAudit, type Clock, type Db, type Tx } from "@north
 import type { OutboxService } from "@northgate/platform-jobs";
 import { evaluateCondition, ExpressionError } from "@northgate/platform-rules";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
-import { validateDefinition, type ApproverRule, type WorkflowDefinition } from "./definition.js";
+import { planSteps, validateDefinition, type ApproverRule, type StepDef, type WorkflowDefinition } from "./definition.js";
 import { noOrgResolver, type OrgResolver } from "./org.js";
 
 type Row = Record<string, any>;
@@ -297,34 +297,41 @@ export class WorkflowService {
     const vars = { request: input.payload };
     // the requester's approvers in order (D242): two or more turn a "direct manager" step into one step per person, one after the other
     const chain = await this.chainFor(tx, input.requesterUserId, input.definitionKey);
-    let position = 0;
+    // each condition once, against the request as submitted; one that cannot be evaluated keeps its step (fail closed)
+    const conditions = new Map<StepDef, { required: boolean; error: string | null }>();
     for (const s of def.steps) {
       let required = true;
-      let conditionError: string | null = null;
+      let error: string | null = null;
       if (s.condition !== undefined) {
         try {
           required = evaluateCondition(s.condition, vars);
         } catch (e) {
-          // Fail closed: a condition we cannot evaluate must never remove an approval step.
           if (!(e instanceof ExpressionError)) throw e;
           required = true;
-          conditionError = e.message;
+          error = e.message;
         }
       }
-      const expand = s.approver.type === "direct_manager" && chain.length > 1 && !s.parallel_group;
-      const rules: Array<{ key: string; approver: StepRule }> = expand
+      conditions.set(s, { required, error });
+    }
+    // named approvers in place of manager and level steps (D242, D260), worked out the same way as the approval tree
+    let position = 0;
+    for (const { step: s, mode } of planSteps(def.steps, chain.length, (x) => conditions.get(x)!.required)) {
+      const { required, error: conditionError } = conditions.get(s)!;
+      const rules: Array<{ key: string; approver: StepRule }> = mode === "chain"
         ? chain.map((user_id, i) => ({ key: i === 0 ? s.id : `${s.id}_${i + 1}`, approver: { type: "chain", user_id, position: i + 1 } }))
         : [{ key: s.id, approver: s.approver }];
+      const skipReason = !required ? "condition_false" : mode === "named_instead" ? "named_approvers" : null;
       for (const r of rules) {
         await tx.query(
           `INSERT INTO workflow_step (id, tenant_id, instance_id, step_key, position, parallel_group, approver, sla_hours, on_timeout, status, skip_reason)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
           [newId(), c.tenantId, inst.id, r.key, position++, s.parallel_group ?? null, JSON.stringify(r.approver), s.sla_hours ?? null, s.on_timeout,
-           required ? "waiting" : "skipped", required ? null : "condition_false"],
+           skipReason ? "skipped" : "waiting", skipReason],
         );
       }
       if (conditionError) await this.act(c, inst, { action: "condition_error", stepKey: s.id, reason: conditionError, details: { condition: s.condition } });
       if (!required) await this.act(c, inst, { action: "skip", stepKey: s.id, reason: "condition_false", details: { condition: s.condition } });
+      else if (mode === "named_instead") await this.act(c, inst, { action: "skip", stepKey: s.id, reason: "named_approvers" });
     }
 
     await this.advance(c, inst, true);
@@ -897,15 +904,23 @@ export class WorkflowService {
       for (const p of people) {
         const steps = [];
         const chain = await this.chainFor(tx, p["user_id"], workflowKey);
-        for (const s of def.steps) {
-          if (s.approver.type === "direct_manager" && chain.length > 1 && !s.parallel_group) {
+        // who the earlier steps would go to: a level step passes over them, as on a real request (D260)
+        const before = new Set<string>();
+        for (const { step: s, mode } of planSteps(def.steps, chain.length)) {
+          if (mode === "named_instead") {
+            steps.push({ stepId: s.id, approvers: [], via: "named_instead" });
+            continue;
+          }
+          if (mode === "chain") {
             const inOrder = chain.filter((u) => u !== p["user_id"]);
+            inOrder.forEach((u) => before.add(u));
             steps.push({ stepId: s.id, approvers: await Promise.all(inOrder.map(async (u) => ({ userId: u, name: await nameOf(u) }))), via: inOrder.length === 0 ? "nobody" : "chain" });
             continue;
           }
           const named = s.approver.type === "direct_manager" ? await this.overrideFor(tx, p["user_id"], workflowKey) : null;
-          const { candidates } = await this.resolve(c, s.approver, p["user_id"], workflowKey);
+          const { candidates } = await this.resolve(c, s.approver, p["user_id"], workflowKey, before);
           const eligible = candidates.filter((u) => u !== p["user_id"]);
+          if (eligible.length === 1) before.add(eligible[0]!);
           steps.push({
             stepId: s.id,
             approvers: await Promise.all(eligible.slice(0, 20).map(async (u) => ({ userId: u, name: await nameOf(u) }))),
@@ -936,7 +951,7 @@ export class WorkflowService {
   }
 
   /** Who the rule points at, before the requester is removed. `anchor` is the person whose manager is "next" on escalation. */
-  private async resolve(c: Ctx, rule: StepRule, requester: string, workflowKey?: string): Promise<{ candidates: string[]; anchor: string | null }> {
+  private async resolve(c: Ctx, rule: StepRule, requester: string, workflowKey?: string, skip: ReadonlySet<string> = new Set()): Promise<{ candidates: string[]; anchor: string | null }> {
     // one person in the requester's chain (D242); if they cannot act, the request goes up their reporting line
     if (rule.type === "chain") return { candidates: [...(await this.activeUsers(c.tx, [rule.user_id]))], anchor: rule.user_id };
     // a named approver for this employee (D199) takes the place of their direct manager; escalation then climbs from them
@@ -949,6 +964,12 @@ export class WorkflowService {
         return { candidates: await this.roleHolders(c.tx, rule.role), anchor: null };
       case "user":
         return { candidates: [...(await this.activeUsers(c.tx, [rule.user_id]))], anchor: null };
+      case "manager_at_level": {
+        // D260: up the reporting line to the first person at that level, passing the requester and anyone who already approved
+        const m = await this.org.managerAtLevel(c.tx, requester, { category: rule.min_category, rank: rule.min_rank }, new Set([requester, ...skip]));
+        if (!m) return { candidates: [], anchor: null };
+        return { candidates: [...(await this.activeUsers(c.tx, [m]))], anchor: m };
+      }
       case "direct_manager":
       case "n_level_manager":
       case "department_head": {
@@ -1052,9 +1073,13 @@ export class WorkflowService {
 
   private async activateStep(c: Ctx, inst: Inst, step: Row): Promise<"active" | "skipped" | "none"> {
     const rule = step["approver"] as StepRule;
-    const { candidates, anchor } = await this.resolve(c, rule, inst.requesterUserId, inst.definitionKey);
+    // the same person never approves one request twice through a level step (D260)
+    const approvedBy = rule.type === "manager_at_level"
+      ? (await c.tx.query(`SELECT decided_by FROM workflow_step WHERE instance_id = $1 AND status = 'approved' AND decided_by IS NOT NULL`, [inst.id])).map((r) => r["decided_by"] as string)
+      : [];
+    const { candidates, anchor } = await this.resolve(c, rule, inst.requesterUserId, inst.definitionKey, new Set(approvedBy));
     const eligible = candidates.filter((u) => u !== inst.requesterUserId);
-    const isManager = rule.type === "direct_manager" || rule.type === "n_level_manager" || rule.type === "department_head" || rule.type === "chain";
+    const isManager = rule.type === "direct_manager" || rule.type === "n_level_manager" || rule.type === "department_head" || rule.type === "chain" || rule.type === "manager_at_level";
 
     if (eligible.length > 0) {
       await this.makeActive(c, inst, step, eligible, "primary", "primary", anchor, null);

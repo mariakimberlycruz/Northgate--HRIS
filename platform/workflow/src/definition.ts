@@ -10,7 +10,46 @@ const approver = z.discriminatedUnion("type", [
   z.object({ type: z.literal("role"), role: z.string().min(1).max(64) }).strict(),
   z.object({ type: z.literal("department_head") }).strict(),
   z.object({ type: z.literal("user"), user_id: z.string().regex(UUID, "not a UUID") }).strict(),
+  // D260: the first person up the requester's reporting line whose position is at this level group or higher (and, when given, at least
+  // this level number within the same group). Groups in order: rank and file < supervisory < managerial < executive.
+  z.object({ type: z.literal("manager_at_level"), min_category: z.enum(["rank_and_file", "supervisory", "managerial", "executive"]), min_rank: z.number().int().min(0).max(1000).optional() }).strict(),
 ]);
+
+/** Level groups from junior to senior (D249, D260). */
+export const LEVEL_ORDER = ["rank_and_file", "supervisory", "managerial", "executive"] as const;
+export type LevelGroup = (typeof LEVEL_ORDER)[number];
+/** Does a position level meet a step's minimum (D260)? A higher group always does; the same group needs the number when one is asked. */
+export function meetsLevel(have: { category: string | null; rank: number | null }, min: { category: LevelGroup; rank?: number | undefined }): boolean {
+  const h = have.category ? LEVEL_ORDER.indexOf(have.category as LevelGroup) : -1;
+  const m = LEVEL_ORDER.indexOf(min.category);
+  if (h < 0) return false;
+  if (h > m) return true;
+  return h === m && (min.rank === undefined || (have.rank !== null && have.rank >= min.rank));
+}
+
+/**
+ * How each step is laid out for one requester (D242, D260): kept as written, replaced by the requester's named approvers in order, or
+ * skipped because the named approvers already stand in for it. A "direct manager" step becomes the chain when there are two or more
+ * (one named approver is used by the step itself). A "manager at level" step becomes the chain (any length) when no earlier required
+ * step has used it, and is skipped when one has: named approvers are the exception HR set for this person, so they win over level rules.
+ */
+export function planSteps<S extends { approver: ApproverRule; parallel_group?: string | undefined }>(steps: S[], chainLength: number, required: (s: S) => boolean = () => true): Array<{ step: S; mode: "as_is" | "chain" | "named_instead" }> {
+  let used = false;
+  return steps.map((step) => {
+    const t = step.approver.type;
+    if (chainLength === 0 || step.parallel_group) return { step, mode: "as_is" as const };
+    if (t === "direct_manager") {
+      if (required(step)) used = true;
+      return { step, mode: chainLength > 1 ? ("chain" as const) : ("as_is" as const) };
+    }
+    if (t === "manager_at_level") {
+      if (used) return { step, mode: "named_instead" as const };
+      if (required(step)) used = true;
+      return { step, mode: "chain" as const };
+    }
+    return { step, mode: "as_is" as const };
+  });
+}
 
 const step = z
   .object({
