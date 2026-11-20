@@ -100,6 +100,20 @@ export class DocumentTypesController {
     res.end(Buffer.from(file.bytes));
   }
 
+  // --- reports (Slice 6) ----------------------------------------------------------------------------------------------------------
+
+  @Get("file201/reports/completeness")
+  async completeness(@Req() req: HttpRequest, @Query("groupBy") groupBy?: string) {
+    const { principal } = authOf(req);
+    return this.s.file201.completenessReport(principal.tenantId, principal, groupBy);
+  }
+
+  @Get("file201/reports/gaps")
+  async gaps(@Req() req: HttpRequest, @Query("status") status?: string) {
+    const { principal } = authOf(req);
+    return this.s.file201.gapsReport(principal.tenantId, principal, status);
+  }
+
   @Get("file201/settings")
   async settings(@Req() req: HttpRequest) {
     const { principal } = authOf(req);

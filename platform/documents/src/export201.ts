@@ -49,13 +49,26 @@ async function prepare(file: ExportEntry["file"]): Promise<Prepared> {
   const b = file.bytes;
   if (file.contentType === "application/pdf") {
     try {
-      return { kind: "pdf", doc: await PDFDocument.load(b, { ignoreEncryption: false, updateMetadata: false }) };
+      const doc = await PDFDocument.load(b, { ignoreEncryption: false, updateMetadata: false });
+      // a file can load and still have no usable pages: copy them once into a scratch document to be sure they merge
+      if (doc.getPageCount() === 0) throw new Error("no pages");
+      await (await PDFDocument.create()).copyPages(doc, doc.getPageIndices());
+      return { kind: "pdf", doc };
     } catch {
       return { kind: "none", why: "Not merged (unreadable)" };
     }
   }
-  if (file.contentType === "image/png") return { kind: "png", bytes: b };
-  if (file.contentType === "image/jpeg") return { kind: "jpeg", bytes: b };
+  if (file.contentType === "image/png" || file.contentType === "image/jpeg") {
+    // an image with a valid header can still be broken: embed it once into a scratch document to be sure
+    try {
+      const scratch = await PDFDocument.create();
+      if (file.contentType === "image/png") await scratch.embedPng(b);
+      else await scratch.embedJpg(b);
+      return { kind: file.contentType === "image/png" ? "png" : "jpeg", bytes: b };
+    } catch {
+      return { kind: "none", why: "Not merged (unreadable)" };
+    }
+  }
   return { kind: "none", why: "Not merged (Word)" };
 }
 
@@ -95,7 +108,7 @@ export async function renderFile201(x: ExportInput): Promise<{ bytes: Uint8Array
     // one table per category, in Part A order, so that names and statuses print in full
     ...[...new Set(x.checklist.items.map((it) => it.category))].map((cat): Block => ({
       type: "table", title: CATEGORY_LABEL[cat] ?? cat,
-      columns: [{ label: "Document", width: 3.3 }, { label: "Status", width: 1.5 }, { label: "In this file", width: 1.2 }],
+      columns: [{ label: "Document", width: 3.0 }, { label: "Status", width: 1.5 }, { label: "In this file", width: 1.6 }],
       rows: x.checklist.items.filter((it) => it.category === cat).map((it) => [
         winAnsi(it.name) + (it.required ? "" : " (optional)"),
         statusText(it.status, it.verifiedAt, it.expiresOn),

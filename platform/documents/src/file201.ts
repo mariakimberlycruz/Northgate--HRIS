@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
-import { businessDate, loadScope } from "@northgate/platform-hr";
+import { businessDate, CURRENT_EMPLOYMENT, loadScope } from "@northgate/platform-hr";
 import { authorize, type Principal } from "@northgate/platform-identity";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
 import { decideRequirement } from "./types201.js";
@@ -311,6 +311,84 @@ export class File201Service {
         })
         .filter((x) => !o.incomplete || x.percent < 100);
       return { items };
+    });
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------------------
+  // Reports (Slice 6): for those who manage the 201 file, over the current employees they reach
+  // -------------------------------------------------------------------------------------------------------------------------------
+
+  private async reachable(tx: Tx, principal: Principal, tenantId: string): Promise<{ emps: Row[]; lists: Map<string, Checklist> }> {
+    const today = this.today();
+    const scope = await loadScope(tx, principal, today);
+    const all = await tx.query(
+      `SELECT e.id, e.tenant_id, e.user_id, e.company_id, e.employee_no, e.first_name, e.last_name, c.name AS company_name,
+              m.branch_id, b.name AS branch_name, m.department_id, d.name AS department_name
+         FROM employee e
+         LEFT JOIN company c ON c.id = e.company_id
+         LEFT JOIN employment m ON m.employee_id = e.id AND ${CURRENT_EMPLOYMENT("m", "$1")}
+         LEFT JOIN branch b ON b.id = m.branch_id
+         LEFT JOIN department d ON d.id = m.department_id
+        WHERE e.deleted_at IS NULL AND e.status <> 'separated' ORDER BY e.last_name, e.first_name, e.id`,
+      [today],
+    );
+    const seen = new Set<string>();
+    const emps = all.filter((e) => {
+      if (seen.has(e["id"])) return false; // one row per person, even with overlapping employment rows
+      seen.add(e["id"]);
+      return authorize(principal, MANAGE, { tenantId, companyId: e["company_id"], subjectId: e["id"] }, { isInCompany: scope.isInCompany! }).allowed;
+    });
+    return { emps, lists: await buildChecklists(tx, emps, today) };
+  }
+
+  async completenessReport(tenantId: string, principal: Principal, groupBy: unknown): Promise<{ groupBy: string; rows: Array<Record<string, unknown>> }> {
+    if (!authorize(principal, MANAGE, { tenantId }).allowed) throw forbidden();
+    if (groupBy !== "company" && groupBy !== "branch" && groupBy !== "department") throw fail(400, "validation_error", "Invalid request: groupBy must be company, branch or department.");
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const { emps, lists } = await this.reachable(tx, principal, tenantId);
+      const groups = new Map<string, { groupId: string | null; groupName: string; percents: number[]; complete: number; required: number; verified: number }>();
+      for (const e of emps) {
+        const gid = (groupBy === "company" ? e["company_id"] : groupBy === "branch" ? e["branch_id"] : e["department_id"]) as string | null;
+        const gname = (groupBy === "company" ? e["company_name"] : groupBy === "branch" ? e["branch_name"] : e["department_name"]) as string | null;
+        const key = gid ?? "";
+        const g = groups.get(key) ?? { groupId: gid, groupName: gname ?? (groupBy === "branch" ? "No branch" : groupBy === "department" ? "No department" : "No company"), percents: [], complete: 0, required: 0, verified: 0 };
+        const c = lists.get(e["id"])!;
+        g.percents.push(c.percent);
+        if (c.complete >= c.required) g.complete++;
+        g.required += c.required;
+        g.verified += c.complete;
+        groups.set(key, g);
+      }
+      const rows = [...groups.values()]
+        .map((g) => ({
+          groupId: g.groupId, groupName: g.groupName, employees: g.percents.length, completeFiles: g.complete,
+          averagePercent: Math.floor(g.percents.reduce((a, b) => a + b, 0) / g.percents.length), requiredDocuments: g.required, verifiedDocuments: g.verified,
+        }))
+        .sort((a, b) => a.groupName.localeCompare(b.groupName));
+      return { groupBy, rows };
+    });
+  }
+
+  async gapsReport(tenantId: string, principal: Principal, status: unknown): Promise<{ rows: Array<Record<string, unknown>> }> {
+    if (!authorize(principal, MANAGE, { tenantId }).allowed) throw forbidden();
+    const allowed = ["missing", "expired", "expiring"] as const;
+    const wanted = status === undefined || status === "" ? [...allowed] : String(status).split(",").map((s) => s.trim());
+    if (wanted.some((s) => !(allowed as readonly string[]).includes(s))) throw fail(400, "validation_error", "Invalid request: status is missing, expired or expiring (comma-separated).");
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const { emps, lists } = await this.reachable(tx, principal, tenantId);
+      const rows: Array<Record<string, unknown>> = [];
+      for (const e of emps) {
+        for (const it of lists.get(e["id"])!.items) {
+          // a missing document matters only when required; an expired or expiring one always does
+          const gap = (it.status === "missing" && it.required) || it.status === "expired" || it.status === "expiring";
+          if (!gap || !wanted.includes(it.status)) continue;
+          rows.push({
+            employeeId: e["id"], employeeNo: e["employee_no"], firstName: e["first_name"], lastName: e["last_name"], departmentName: e["department_name"] ?? null,
+            code: it.code, documentTypeName: it.name, category: it.category, required: it.required, status: it.status, expiresOn: it.expiresOn, requested: it.requestId !== null,
+          });
+        }
+      }
+      return { rows };
     });
   }
 
