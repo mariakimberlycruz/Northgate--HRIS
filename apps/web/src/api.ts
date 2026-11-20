@@ -148,6 +148,26 @@ export async function download(path: string, filename: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+/**
+ * Sends a body and saves the file that comes back (the printable 201 file), under the name the server gives in Content-Disposition
+ * (else `fallback`). Returns the name it was saved as.
+ */
+export async function downloadPosted(path: string, body: unknown, fallback: string): Promise<string> {
+  let res = await raw("POST", path, body, access);
+  if (res.status === 401 && (await refresh())) res = await raw("POST", path, body, access);
+  if (!res.ok) return fail(res);
+  const filename = /filename="?([^";]+)"?/i.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallback;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return filename;
+}
+
 /** Sends a body and opens the file that comes back (a document preview) in a new tab; saves it if the browser blocks the tab. */
 export async function openPosted(path: string, body: unknown, filename: string): Promise<void> {
   let res = await raw("POST", path, body, access);

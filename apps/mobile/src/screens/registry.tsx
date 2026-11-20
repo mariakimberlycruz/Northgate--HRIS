@@ -12,6 +12,7 @@ import { ImportScreen, OrgScreen } from "./org";
 import { OverviewScreen } from "./overview";
 import { BreakdownScreen, RunScreen, RunsScreen } from "./payroll";
 import { AdjustmentsScreen, ComponentsScreen, GroupsScreen, LoansScreen, OpeningYtdScreen, OutputsHubScreen, ParallelScreen } from "./payroll-setup";
+import { MyFile201Screen } from "./file201";
 import { EmployeeListScreen, EmployeeNewScreen, EmployeeProfileScreen } from "./people";
 import { BreachesScreen, BreachScreen, ConsentScreen, MyDataScreen, PrivacyRequestScreen, PrivacyRequestsScreen, RetentionScreen } from "./privacy";
 import { AttendanceScreen, BalancesScreen, CalendarScreen, LeaveSetupScreen, RequestsScreen, ShiftsScreen } from "./time-admin";
@@ -29,6 +30,7 @@ const ess: RouteDef[] = [
   { pattern: "/team", label: "My team", section: "ess", menu: true, icon: "people-circle-outline", gate: (m) => m.isManager, render: ({ me }) => <TeamScreen me={me} /> },
   { pattern: "/directory", label: "Directory", section: "ess", menu: true, icon: "book-outline", gate: can("directory.read"), render: ({ query }) => <DirectoryScreen {...(query["q"] ? { initial: query["q"] } : {})} /> },
   { pattern: "/notifications", label: "Notifications", section: "ess", menu: true, icon: "notifications-outline", gate: anyone, render: () => <NotificationsScreen /> },
+  { pattern: "/my-file", label: "My 201 file", section: "ess", menu: true, icon: "folder-open-outline", gate: (m) => m.employee !== null, render: ({ me }) => <MyFile201Screen me={me} /> },
   { pattern: "/my-data", label: "My data", section: "ess", menu: true, icon: "finger-print-outline", gate: (m) => m.employee !== null, render: () => <MyDataScreen /> },
   { pattern: "/more", label: "More", section: "ess", gate: anyone, render: ({ me }) => <MoreScreen me={me} /> },
 ];
@@ -41,6 +43,7 @@ const people: RouteDef[] = [
   { pattern: "/people/:id/employment", label: "Employment history", section: "people", gate: staffCan("employee.read"), render: ({ me, params }) => <EmployeeProfileScreen me={me} id={params["id"]!} tab="employment" /> },
   { pattern: "/people/:id/compensation", label: "Compensation", section: "people", gate: staffCan("compensation.manage"), render: ({ me, params }) => <EmployeeProfileScreen me={me} id={params["id"]!} tab="compensation" /> },
   { pattern: "/people/:id/documents", label: "Documents", section: "people", gate: staffCan("employee.read"), render: ({ me, params }) => <EmployeeProfileScreen me={me} id={params["id"]!} tab="documents" /> },
+  { pattern: "/people/:id/file201", label: "201 file", section: "people", gate: staffCan("file201.manage"), render: ({ me, params }) => <EmployeeProfileScreen me={me} id={params["id"]!} tab="file201" /> },
   { pattern: "/org", label: "Organization", section: "people", menu: true, icon: "git-merge-outline", gate: staffCan("org.read"), render: ({ me }) => <OrgScreen me={me} /> },
 ];
 

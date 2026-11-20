@@ -3,6 +3,7 @@ import { Icon } from "../icons";
 import { request, qs, type Me } from "../api";
 import { Confirm, Dialog, Form, Pager, SelectField, SubNav, TextField, statusLabel, useAction, StatusPill } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, todayIso, useLoad } from "../ui";
+import { File201Tab } from "./file201";
 import { nameIn, orgLabel, readBase64, useDebounced, useOrg, useTimeout, type OrgItem, type OrgLists } from "./shared";
 
 // 13b-1: employees. The list, the profile (personal, employment history, compensation history, documents), create and edit with effective
@@ -415,7 +416,7 @@ function NewOrgForm({ kind, org, departmentId, onClose, onSaved }: { kind: "depa
 // The profile
 // ---------------------------------------------------------------------------------------------------------------------
 
-export function EmployeeProfilePage({ me, id, tab }: { me: Me; id: string; tab: "personal" | "employment" | "compensation" | "documents" }) {
+export function EmployeeProfilePage({ me, id, tab }: { me: Me; id: string; tab: "personal" | "employment" | "compensation" | "documents" | "file201" }) {
   const emp = useLoad(() => request<Employee>("GET", `/v1/employees/${id}`), [id]);
   const org = useOrg(me.permissions.includes("org.read"));
   const canComp = me.permissions.includes("compensation.manage");
@@ -424,6 +425,8 @@ export function EmployeeProfilePage({ me, id, tab }: { me: Me; id: string; tab: 
     { key: "employment", label: "Employment history", href: `#/people/${id}/employment` },
     ...(canComp ? [{ key: "compensation", label: "Compensation", href: `#/people/${id}/compensation` }] : []),
     { key: "documents", label: "Documents", href: `#/people/${id}/documents` },
+    // the 201 file checklist (D269): HR only; a manager or payroll officer does not see the employee's 201 documents
+    ...(me.permissions.includes("file201.manage") ? [{ key: "file201", label: "201 file", href: `#/people/${id}/file201` }] : []),
   ];
   // the manager's name for the header; someone who may not read that record just does not see it
   const mgrId = emp.data?.employment?.managerEmployeeId ?? null;
@@ -492,6 +495,7 @@ export function EmployeeProfilePage({ me, id, tab }: { me: Me; id: string; tab: 
       {tab === "employment" ? <EmploymentTab me={me} emp={d} org={org.data} reload={emp.reload} onOrgChanged={org.reload} /> : null}
       {tab === "compensation" ? <CompensationTab emp={d} /> : null}
       {tab === "documents" ? <DocumentsTab me={me} emp={d} /> : null}
+      {tab === "file201" ? <File201Tab me={me} emp={d} /> : null}
     </>
   );
 }
@@ -900,14 +904,16 @@ function ChangeDialog({ emp, org: orgIn, people, canAddOrg = false, onClose, onS
     : null;
   const [f, setF] = useState({ eventType: "transfer", effectiveFrom: todayIso(), reason: "", departmentId: "", positionId: "", branchId: "", costCenterId: "", jobGradeId: "", managerEmployeeId: "", employmentType: "" });
   const act = useAction();
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<string[] | null>(null);
   const set = (k: keyof typeof f) => (v: string) => setF((s) => ({ ...s, [k]: v }));
   async function save() {
     const body: Record<string, unknown> = { eventType: f.eventType, effectiveFrom: f.effectiveFrom, reason: f.reason.trim() };
     for (const k of ["departmentId", "positionId", "branchId", "costCenterId", "jobGradeId", "managerEmployeeId", "employmentType"] as const) if (f[k]) body[k] = f[k];
-    const r = await act.run(() => request<{ backdated: boolean }>("POST", `/v1/employees/${emp.id}/events`, body));
+    const r = await act.run(() => request<{ backdated: boolean; warnings?: Array<{ code: string; message: string }> }>("POST", `/v1/employees/${emp.id}/events`, body));
     if (r) {
-      if (r.backdated) setNote("This change starts in the past. Payroll that has already been computed or locked is not recalculated.");
+      // a regularization of someone whose 201 file is incomplete is recorded with a warning, never refused (D269)
+      const lines = [...(r.backdated ? ["This change starts in the past. Payroll that has already been computed or locked is not recalculated."] : []), ...(r.warnings ?? []).map((w) => w.message)];
+      if (lines.length > 0) setNote(lines);
       else onSaved();
     }
   }
@@ -932,7 +938,11 @@ function ChangeDialog({ emp, org: orgIn, people, canAddOrg = false, onClose, onS
   if (note)
     return (
       <Dialog title="Change recorded" onClose={onSaved}>
-        <p>{note}</p>
+        {note.map((n) => (
+          <p key={n} role="status">
+            {n}
+          </p>
+        ))}
         <button type="button" className="primary" onClick={onSaved}>
           OK
         </button>
@@ -1332,9 +1342,10 @@ function DocumentsTab({ me, emp }: { me: Me; emp: Employee }) {
   );
 }
 
-function UploadDialog({ emp, versionOf, onClose, onSaved }: { emp: Employee; versionOf: DocRow | undefined; onClose: () => void; onSaved: () => void }) {
+/** Uploads a document or a new version of one. `presetType` (a type code) starts the picker on that type, as the 201 file does. */
+export function UploadDialog({ emp, versionOf, presetType, onClose, onSaved }: { emp: Pick<Employee, "id" | "firstName" | "middleName" | "lastName" | "employeeNo">; versionOf: Pick<DocRow, "id" | "title" | "currentVersion"> | undefined; presetType?: string; onClose: () => void; onSaved: () => void }) {
   const [file, setFile] = useState<File | null>(null);
-  const [docType, setDocType] = useState("contract");
+  const [docType, setDocType] = useState(presetType ?? "contract");
   const [title, setTitle] = useState("");
   const [expires, setExpires] = useState("");
   const [result, setResult] = useState<string | null>(null);
@@ -1398,7 +1409,7 @@ function UploadDialog({ emp, versionOf, onClose, onSaved }: { emp: Employee; ver
   );
 }
 
-function DownloadDialog({ doc, onClose }: { doc: DocRow; onClose: () => void }) {
+export function DownloadDialog({ doc, onClose }: { doc: Pick<DocRow, "id" | "title">; onClose: () => void }) {
   const [reason, setReason] = useState("");
   const [link, setLink] = useState<string | null>(null);
   const act = useAction();

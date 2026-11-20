@@ -22,7 +22,10 @@ const sources = [...walk(join(ROOT, "platform")), ...walk(join(ROOT, "apps")), .
 /** Every place that decrypts, with how many times and why it is allowed. */
 const ALLOWED: Record<string, { calls: number; why: string }> = {
   "platform/audit/src/sensitive-reader.ts": { calls: 1, why: "THE reader: checks field rules, logs one access row" },
-  "platform/documents/src/service.ts": { calls: 1, why: "document bytes, after a signed link and a person check, logged" },
+  "platform/documents/src/service.ts": {
+    calls: 2,
+    why: "document bytes, after a signed link and a person check, logged; and the 201 file export (D271): only for file201.manage, only categories the exporter may open, with a reason, one access_log row per document",
+  },
   "platform/hr/src/employees.ts": { calls: 1, why: "carries an existing bank account into a new compensation row (decrypt and re-encrypt, never returned or logged); the request already needs compensation.manage" },
   "platform/identity/src/auth.ts": { calls: 2, why: "the person's own TOTP secret during sign-in and enrolment" },
   "platform/integration/src/service.ts": { calls: 1, why: "a webhook's signing secret, to sign a delivery" },

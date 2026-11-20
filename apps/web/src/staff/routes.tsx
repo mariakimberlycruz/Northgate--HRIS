@@ -17,6 +17,7 @@ import { SalariesPage } from "./salaries";
 import { CoeQueuePage, DocumentSettingsPage } from "./documents";
 import { MailSettingsPage } from "./mail-settings";
 import { EmployeeListPage, EmployeeNewPage, EmployeeProfilePage } from "./people";
+import { File201ListPage, File201ReportsPage, File201SettingsPage } from "./file201";
 import { BreachesPage, BreachPage, ConsentPage, PrivacyRequestPage, PrivacyRequestsPage, RetentionPage } from "./privacy";
 
 // The staff routes, by section. Each sub-block adds its own.
@@ -29,6 +30,11 @@ const people: RouteDef[] = [
   { pattern: "/people/:id/employment", label: "Employment history", section: "people", gate: staffCan("employee.read"), render: ({ me, params }) => <EmployeeProfilePage me={me} id={params["id"]!} tab="employment" /> },
   { pattern: "/people/:id/compensation", label: "Compensation", section: "people", gate: staffCan("compensation.manage"), render: ({ me, params }) => <EmployeeProfilePage me={me} id={params["id"]!} tab="compensation" /> },
   { pattern: "/people/:id/documents", label: "Documents", section: "people", gate: staffCan("employee.read"), render: ({ me, params }) => <EmployeeProfilePage me={me} id={params["id"]!} tab="documents" /> },
+  { pattern: "/people/:id/file201", label: "201 file", section: "people", gate: staffCan("file201.manage"), render: ({ me, params }) => <EmployeeProfilePage me={me} id={params["id"]!} tab="file201" /> },
+  // the 201 files (D269): the list with completion, the reports and the settings, for HR
+  { pattern: "/file201", label: "201 files", section: "people", menu: true, gate: staffCan("file201.manage"), render: () => <File201ListPage /> },
+  { pattern: "/file201/reports", label: "201 file reports", section: "people", gate: staffCan("file201.manage"), render: () => <File201ReportsPage /> },
+  { pattern: "/file201/settings", label: "201 file settings", section: "people", gate: staffCan("file201.manage"), render: ({ me }) => <File201SettingsPage me={me} /> },
   { pattern: "/org", label: "Organization", section: "people", menu: true, gate: staffCan("org.read"), render: ({ me }) => <OrgPage me={me} /> },
 ];
 

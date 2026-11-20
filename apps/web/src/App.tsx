@@ -10,6 +10,7 @@ import { anyone, can, isStaff, resolve, SECTION_LABEL, staffCan, type RouteDef, 
 import { ActivatePage } from "./staff/admin-users";
 import { ApprovalsInboxPage } from "./staff/approvals";
 import { OverviewPage } from "./staff/overview";
+import { My201Page } from "./staff/file201";
 import { MyDataPage } from "./staff/privacy";
 import { STAFF_ROUTES } from "./staff/routes";
 import { NotificationBell } from "./notifybell";
@@ -39,11 +40,13 @@ const ESS_ROUTES: RouteDef[] = [
   { pattern: "/team", label: "My team", section: "ess", menu: true, gate: (m) => m.isManager, render: ({ me }) => <TeamPage me={me} /> },
   { pattern: "/directory", label: "Directory", section: "ess", menu: true, gate: can("directory.read"), render: ({ query }) => <DirectoryPage initial={query.get("q") ?? ""} /> },
   { pattern: "/notifications", label: "Notifications", section: "ess", menu: true, gate: anyone, render: () => <NotificationsPage /> },
+  // the employee's own 201 file (D269): the checklist and what HR asked them to upload
+  { pattern: "/my-201", label: "My 201 file", section: "ess", menu: true, gate: (m) => m.employee !== null, render: ({ me }) => <My201Page me={me} /> },
   { pattern: "/my-data", label: "My data", section: "ess", menu: true, gate: (m) => m.employee !== null, render: () => <MyDataPage /> },
 ];
 export const ALL_ROUTES: RouteDef[] = [...ESS_ROUTES, ...STAFF_ROUTES];
 const STAFF_SECTIONS: Section[] = ["people", "time", "payroll", "admin"];
-const ICON: Record<string, string> = { "/": "grid", "/home": "home", "/time": "clock", "/leave": "edit", "/approvals": "inbox", "/payslips": "payslips", "/certificates": "award", "/team": "team", "/directory": "directory", "/notifications": "bell", "/my-data": "shield", people: "people", time: "time", payroll: "wallet", admin: "admin" };
+const ICON: Record<string, string> = { "/": "grid", "/home": "home", "/time": "clock", "/leave": "edit", "/approvals": "inbox", "/payslips": "payslips", "/certificates": "award", "/team": "team", "/directory": "directory", "/notifications": "bell", "/my-data": "shield", "/my-201": "directory", people: "people", time: "time", payroll: "wallet", admin: "admin" };
 // the side menu's groups, as in the concept (Workspace / Payroll / Admin), after the person's own screens
 const GROUPS: Array<{ label: string; sections: Section[] }> = [
   { label: "Workspace", sections: ["people", "time"] },

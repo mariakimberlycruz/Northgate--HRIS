@@ -7,6 +7,8 @@ import { fmtDate, qs, statusLabel, todayIso } from "../lib/format";
 import { go, swap } from "../lib/nav";
 import { Badge, Body, Button, Card, Check, Confirm, DateField, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, MultiCheck, Note, Pager, RowWrap, Segments, SelectField, Sheet, statusTone, T, TextField, useAction, useDebounced, useLoad } from "../ui/kit";
 import { nameIn, orgOpts, useOrg, type OrgLists } from "../ui/shared";
+import { file201Warning } from "../lib/file201";
+import { File201Tab } from "./file201";
 
 // Employees: the list, the profile (personal, employment history, compensation, documents), create and edit with effective dates,
 // separation, and showing government IDs, bank account and salary through the logged reader. Revealed values live only in the sheet's
@@ -182,12 +184,13 @@ export function EmployeeNewScreen({ me }: { me: Me }) {
 // Profile
 // ---------------------------------------------------------------------------------------------------------------------
 
-type Tab = "personal" | "employment" | "compensation" | "documents";
+type Tab = "personal" | "employment" | "compensation" | "documents" | "file201";
 export function EmployeeProfileScreen({ me, id, tab: initial }: { me: Me; id: string; tab: Tab }) {
   const emp = useLoad(() => request<Employee>("GET", `/v1/employees/${id}`), [id]);
   const org = useOrg(me.permissions.includes("org.read"));
   const [tab, setTab] = useState<Tab>(initial);
   const canComp = me.permissions.includes("compensation.manage");
+  const can201 = me.permissions.includes("file201.manage");
   return (
     <Body>
       <LoadState l={emp} what="the employee" />
@@ -203,11 +206,12 @@ export function EmployeeProfileScreen({ me, id, tab: initial }: { me: Me; id: st
               </T>
             </RowWrap>
           </View>
-          <Segments<Tab> items={[{ key: "personal", label: "Personal" }, { key: "employment", label: "Employment" }, ...(canComp ? [{ key: "compensation" as Tab, label: "Compensation" }] : []), { key: "documents", label: "Documents" }]} value={tab} onChange={setTab} />
+          <Segments<Tab> items={[{ key: "personal", label: "Personal" }, { key: "employment", label: "Employment" }, ...(canComp ? [{ key: "compensation" as Tab, label: "Compensation" }] : []), { key: "documents", label: "Documents" }, ...(can201 ? [{ key: "file201" as Tab, label: "201 file" }] : [])]} value={tab} onChange={setTab} />
           {tab === "personal" ? <PersonalTab me={me} emp={emp.data} org={org.data} reload={emp.reload} /> : null}
           {tab === "employment" ? <EmploymentTab me={me} emp={emp.data} org={org.data} reload={emp.reload} /> : null}
           {tab === "compensation" ? <CompensationTab emp={emp.data} /> : null}
           {tab === "documents" ? <DocumentsTab me={me} emp={emp.data} /> : null}
+          {tab === "file201" && can201 ? <File201Tab me={me} employeeId={emp.data.id} employeeName={fullName(emp.data)} /> : null}
         </>
       ) : null}
     </Body>
@@ -343,9 +347,11 @@ function ChangeSheet({ emp, org, people, onClose, onSaved }: { emp: Employee; or
   async function save() {
     const body: Record<string, unknown> = { eventType: f.eventType, effectiveFrom: f.effectiveFrom, reason: f.reason.trim() };
     for (const k of ["departmentId", "positionId", "branchId", "costCenterId", "jobGradeId", "managerEmployeeId", "employmentType"] as const) if (f[k]) body[k] = f[k];
-    const r = await act.run(() => request<{ backdated: boolean }>("POST", `/v1/employees/${emp.id}/events`, body));
+    const r = await act.run(() => request<{ backdated: boolean; warnings?: Array<{ code: string; message: string }> }>("POST", `/v1/employees/${emp.id}/events`, body));
     if (r && typeof r === "object") {
-      if (r.backdated) setNote("This change starts in the past. Payroll that has already been computed or locked is not recalculated.");
+      // a regularization with an incomplete 201 file is recorded, with a warning to show (D269)
+      const notes = [r.backdated ? "This change starts in the past. Payroll that has already been computed or locked is not recalculated." : null, file201Warning(r)].filter(Boolean);
+      if (notes.length > 0) setNote(notes.join(" "));
       else onSaved();
     }
   }
