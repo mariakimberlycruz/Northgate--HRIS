@@ -8,7 +8,7 @@ import {
   brandingOf, coeLayout, fillTemplate, imageTypeOf, loadDocumentSettings, payslipLayout, renderPdf, reportLayout, type DocumentSettings,
 } from "@northgate/platform-pdf";
 import { DomainError, forbidden } from "@northgate/validation";
-import { coeSpec } from "./coe.js";
+import { coeEmphasis, coeSpec } from "./coe.js";
 
 // A company's document settings (D180): letterhead, logo, and the layout of payslips, certificates and report PDFs. Read by anyone who
 // makes those documents; changed only with document.manage (owner, HR admin). Every change is audited. A preview draws any of the three
@@ -155,13 +155,17 @@ export class DocumentSettingsService {
     if (v.kind === "payslip") return renderPdf(payslipSpec(s, SAMPLE_PAYSLIP));
     if (v.kind === "coe") {
       const body = fillTemplate(s.coe.body, { ...SAMPLE_COE, company_name: s.legalName, company_address: s.address ?? "" });
-      return renderPdf(coeSpec(s, { title: s.coe.title, body, salarySentence: fillTemplate(s.coe.salarySentence, { ...SAMPLE_COE, company_name: s.legalName }), closing: fillTemplate(s.coe.closing, SAMPLE_COE), referenceNo: SAMPLE_COE.reference_no, date }));
+      return renderPdf(coeSpec(s, { title: s.coe.title, body, salarySentence: fillTemplate(s.coe.salarySentence, { ...SAMPLE_COE, company_name: s.legalName }), closing: fillTemplate(s.coe.closing, SAMPLE_COE), referenceNo: SAMPLE_COE.reference_no, date, details: SAMPLE_COE_DETAILS, emphasis: coeEmphasis({ ...SAMPLE_COE, company_name: s.legalName }) }));
     }
     const L = s.report;
     return renderPdf({
-      branding: brandingOf(s), showLogo: L.showLogo, paper: L.paper, orientation: L.orientation, title: "Sample report", date,
+      branding: brandingOf(s), showLogo: L.showLogo, paper: L.paper, orientation: L.orientation, title: "Sample report", date, footerNote: "Headcount by department (sample)",
+      ...(L.showCover
+        ? { cover: { category: "People", title: "Headcount by department (sample)", subtitle: "People employed on a date, grouped by department.", meta: [...(L.showPreparedBy ? [["Prepared by", "You"] as [string, string]] : []), ["Period", "As of today"] as [string, string], ...(L.showGeneratedOn ? [["Date", "Today"] as [string, string]] : []), ["Rows", "3"] as [string, string]] } }
+        : {}),
       blocks: [
-        { type: "title", text: "Headcount by department (sample)", subtitle: [L.showGeneratedOn ? "Generated today" : null, L.showPreparedBy ? "Prepared by you" : null, "3 rows"].filter(Boolean).join(" · ") },
+        { type: "title", text: "Headcount by department (sample)", eyebrow: "People", subtitle: [L.showGeneratedOn ? "Generated today" : null, L.showPreparedBy ? "Prepared by you" : null, "3 rows"].filter(Boolean).join(" · ") },
+        ...(L.showSummary ? [{ type: "cards" as const, items: [{ label: "People", value: "14" }, { label: "Groups", value: "3" }, { label: "New hires", value: "3" }] }] : []),
         { type: "table", columns: [{ label: "Department", width: 2 }, { label: "Headcount", align: "right" }, { label: "New hires", align: "right" }], rows: [["Operations", "6", "1"], ["Finance", "3", "0"], ["Sales", "5", "2"]], totals: ["Total", "14", "3"] },
       ],
     });
@@ -195,6 +199,9 @@ const SAMPLE_PAYSLIP = {
   ],
   deferred: [], ytd: { gross: "290000.00", tax: "11400.00", net: "258000.00" }, unverified: true,
 };
+const SAMPLE_COE_DETAILS: Array<[string, string]> = [
+  ["Employee no.", "E-0000"], ["Position", "Operations Associate"], ["Department", "Operations"], ["Employment status", "Regular"], ["Date hired", "6 January 2023"], ["Length of service", "3 yrs, 9 mos"],
+];
 const SAMPLE_COE = {
   employee_name: "Juan Dela Cruz (sample)", employee_no: "E-0000", position: "Operations Associate", department: "Operations", department_phrase: " in the Operations department",
   employment_type: "regular", date_hired: "6 January 2023", date_separated: "", employment_period: "from 6 January 2023 to the present", purpose: "a visa application",

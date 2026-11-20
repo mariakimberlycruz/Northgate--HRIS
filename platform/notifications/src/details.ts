@@ -103,6 +103,28 @@ export async function noticeDetails(tx: Tx, topic: string, p: Row): Promise<Noti
       if (s["decision_comment"]) out.decision.push(["Comment", clip(s["decision_comment"], 500)]);
     }
   }
+  // D264: one approver approved and the request goes on: that step's decision, and who it waits for now
+  if (topic === "workflow.step_approved" && isUuid(instanceId)) {
+    const [s] = await tx.query(
+      `SELECT s.decided_at, s.decision_comment, COALESCE(e.first_name || ' ' || e.last_name, u.display_name, u.email) AS n FROM workflow_step s
+         LEFT JOIN app_user u ON u.id = s.decided_by LEFT JOIN employee e ON e.user_id = s.decided_by AND e.deleted_at IS NULL
+        WHERE s.instance_id = $1 AND s.step_key = $2 AND s.decided_at IS NOT NULL LIMIT 1`,
+      [instanceId, String(p["stepKey"] ?? "")],
+    );
+    if (s) {
+      out.decision.push(["Approved by", String(s["n"] ?? "")], ["On", `${day(s["decided_at"] as Date)}, ${time(s["decided_at"] as Date)}`]);
+      if (s["decision_comment"]) out.decision.push(["Comment", clip(s["decision_comment"], 500)]);
+    }
+    const next = (Array.isArray(p["nextApprovers"]) ? p["nextApprovers"] : []).filter(isUuid);
+    if (next.length > 0) {
+      const rows = await tx.query(
+        `SELECT COALESCE(e.first_name || ' ' || e.last_name, u.display_name, u.email) AS n FROM app_user u
+           LEFT JOIN employee e ON e.user_id = u.id AND e.deleted_at IS NULL WHERE u.id = ANY($1::uuid[]) ORDER BY 1`,
+        [next],
+      );
+      out.decision.push(["Still waiting for", rows.map((r) => String(r["n"])).join(", ")]);
+    }
+  }
   if (out.facts.length === 0 && !out.action && forApprover && isUuid(instanceId)) out.action = { label: "Review and approve", path: `/approvals?instance=${instanceId}` };
   return out;
 }

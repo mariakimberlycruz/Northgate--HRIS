@@ -5,6 +5,7 @@ import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, messageO
 import { Icon } from "../icons";
 import { hhmm } from "../ops";
 import { DecidedList } from "./decided";
+import { ApproverList, liveSteps, loadInstance, stepLine } from "../approvers";
 import { loadScheduleChanges, scheduleWhat, type ScheduleChange, type ShiftLite } from "../schedule";
 
 const KIND_TONE: Record<string, string> = { leave: "pill-info", overtime: "pill-warn", correction: "pill-muted", schedule: "pill-ok", other: "pill-accent" };
@@ -28,17 +29,6 @@ interface Correction {
   correctedAt: string;
   reason: string;
 }
-interface InstanceView {
-  id: string;
-  status: string;
-  definitionKey: string;
-  definitionVersion: number;
-  entityType: string;
-  steps: Array<{ key: string; position: number; status: string; skipReason: string | null; dueAt: string | null; escalationLevel: number }>;
-  tasks: Array<{ id: string; stepKey: string; status: string; source: string }>;
-  actions: Array<{ action: string; stepKey: string | null; reason: string | null; occurredAt: string; details?: Record<string, unknown> }>;
-}
-
 export const FLOW_LABEL: Record<string, string> = {
   leave_request: "Leave request",
   overtime_request: "Overtime request",
@@ -348,6 +338,7 @@ export function ApprovalsInboxPage({ instance }: { instance?: string | null } = 
                       <p>{x.reason}</p>
                     </div>
                   ) : null}
+                  <ApprovalTrail key={sel.instanceId} instanceId={sel.instanceId} myStep={sel.stepKey} />
                   <Field label="Comment (optional for approval, needed to decline)" error={need === sel.taskId ? "Give a reason to decline." : null}>
                     {(p) => <textarea {...p} rows={2} value={comment[sel.taskId] ?? ""} onChange={(e) => setComment({ ...comment, [sel.taskId]: e.target.value })} maxLength={300} />}
                   </Field>
@@ -380,8 +371,26 @@ export function ApprovalsInboxPage({ instance }: { instance?: string | null } = 
   );
 }
 
+/** Every approver of the request in order: who already approved, who it waits for now, and who still has to approve after (D264). */
+function ApprovalTrail({ instanceId, myStep }: { instanceId: string; myStep: string }) {
+  const inst = useLoad(() => loadInstance(instanceId), [instanceId]);
+  if (inst.error) return null; // the request itself is still shown; this list is extra
+  const steps = inst.data ? liveSteps(inst.data) : [];
+  const after = steps.filter((s) => s.status === "waiting").length;
+  return (
+    <section className="ap-trail" aria-labelledby={`trail-${instanceId}`}>
+      <p id={`trail-${instanceId}`} className="muted sm">
+        Approvers{steps.length > 0 ? ` (${steps.length})` : ""}
+        {after > 0 ? ` · ${after} more after this step` : steps.length > 0 ? " · this is the last approval" : ""}
+      </p>
+      {inst.loading && !inst.data ? <Loading what="the approvers" /> : null}
+      {inst.data ? <ApproverList instanceId={instanceId} myStep={myStep} data={inst.data} /> : null}
+    </section>
+  );
+}
+
 function DetailsDialog({ task, title, onClose }: { task: Task; title: string; onClose: () => void }) {
-  const inst = useLoad(() => request<InstanceView>("GET", `/v1/workflows/instances/${task.instanceId}`), [task.instanceId]);
+  const inst = useLoad(() => loadInstance(task.instanceId), [task.instanceId]);
   return (
     <Dialog title={`Request details: ${title}`} onClose={onClose}>
       {inst.loading ? <Loading what="the request" /> : <ErrorNote error={inst.error} />}
@@ -394,6 +403,7 @@ function DetailsDialog({ task, title, onClose }: { task: Task; title: string; on
             <thead>
               <tr>
                 <th scope="col">Step</th>
+                <th scope="col">Approver</th>
                 <th scope="col">State</th>
                 <th scope="col">Due</th>
               </tr>
@@ -402,6 +412,7 @@ function DetailsDialog({ task, title, onClose }: { task: Task; title: string; on
               {inst.data.steps.map((s) => (
                 <tr key={s.key}>
                   <th scope="row">{s.key}</th>
+                  <td>{stepLine(s, s.status === "active" && s.key === task.stepKey).who}</td>
                   <td>
                     {statusLabel(s.status)}
                     {s.skipReason ? ` (${statusLabel(s.skipReason)})` : ""}

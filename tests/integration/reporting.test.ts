@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseCsv } from "@northgate/platform-payroll";
+import { summarize } from "@northgate/platform-reporting";
 import { pdfText } from "./pdf-text";
 import { createTestContext, type TestContext } from "./harness";
 import { payrollWorld, type PayrollWorld } from "./payroll-helpers";
@@ -180,6 +181,37 @@ describe("exports", () => {
     expect(text).not.toMatch(/26100|26,100/);
     const csv = await R().exportReport(T(), W.mgr.principal, "employee_roster", { format: "csv" });
     expect((await R().downloadExport(T(), W.mgr.principal, csv.id)).bytes.toString("utf8")).not.toMatch(/26100/);
+  });
+
+  it("a PDF export opens with a cover page and number cards worked out exactly from the rows (D263)", async () => {
+    const params = { from: "2025-03-01", to: "2025-03-31" };
+    const ex = await R().exportReport(T(), W.officer, "payroll_cost_by_department", { format: "pdf", params });
+    const text = pdfText((await R().downloadExport(T(), W.officer, ex.id)).bytes);
+    const [t] = await q(`SELECT to_char(sum(gross), 'FM999,999,999,990.00') AS g, to_char(sum(net), 'FM999,999,999,990.00') AS n FROM payroll_run_employee WHERE run_id = $1 AND status = 'computed'`, [runId]);
+    // the cover: category, title, period, and the summary cards on the next page with the exact totals
+    expect(text).toContain("Payroll cost by department");
+    expect(text).toContain("March 1, 2025 to March 31, 2025");
+    expect(text).toContain(`PHP ${t.g}`);
+    expect(text).toContain(`PHP ${t.n}`);
+    expect(text).toMatch(/Page 2 of \d/);
+    expect(text).not.toContain("Page 1 of");
+    // switched off in the settings: no cover, no cards
+    await ctx.services.documentSettings.update(T(), W.owner, { report: { showCover: false, showSummary: false } });
+    const plain = pdfText((await R().downloadExport(T(), W.officer, (await R().exportReport(T(), W.officer, "payroll_cost_by_department", { format: "pdf", params })).id)).bytes);
+    expect(plain).toContain("Page 1 of");
+    expect(plain).not.toContain(`PHP ${t.g}`);
+    await ctx.services.documentSettings.update(T(), W.owner, { report: { showCover: true, showSummary: true } });
+  });
+
+  it("no number card is made from a masked column (D263)", async () => {
+    const ex = await R().exportReport(T(), W.mgr.principal, "employee_roster", { format: "pdf" });
+    const text = pdfText((await R().downloadExport(T(), W.mgr.principal, ex.id)).bytes);
+    expect(text).toContain("PEOPLE");
+    const cols = [{ key: "name", type: "text" as const }, { key: "basic_rate", type: "money" as const }, { key: "days", type: "number" as const }];
+    const rows = [{ name: "A", basic_rate: null, days: "1.50" }, { name: "B", basic_rate: null, days: "2" }];
+    const cards = [{ label: "Pay", sum: "basic_rate" }, { label: "People", rows: true as const }, { label: "Days", sum: "days" }, { label: "Share", percent: ["days", "basic_rate"] as [string, string] }];
+    expect(summarize(cards, cols, rows, ["basic_rate"])).toEqual([{ label: "People", value: "2" }, { label: "Days", value: "3.50" }]);
+    expect(summarize([{ label: "Total", sum: "basic_rate" }], cols, [{ basic_rate: "1000000.10" }, { basic_rate: "0.20" }], [])).toEqual([{ label: "Total", value: "PHP 1,000,000.30" }]);
   });
 });
 

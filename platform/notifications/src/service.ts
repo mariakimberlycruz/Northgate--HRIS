@@ -79,6 +79,29 @@ const EVENTS: Record<string, EventSpec> = {
   "workflow.reminder": { recipients: (p) => strings(p["assignees"]) },
   "workflow.escalated": { recipients: (p) => strings(p["to"]) },
   "workflow.approved": { recipients: toRequester },
+  // D264: one approver approved and the request still needs another; the employee hears who approved and who it waits for
+  "workflow.step_approved": {
+    recipients: toRequester,
+    vars: async (p, tx) => {
+      const ids = [p["decidedBy"], ...strings(p["nextApprovers"])].filter(isUuid);
+      const rows = ids.length
+        ? await tx.query(
+            `SELECT u.id, COALESCE(e.first_name || ' ' || e.last_name, u.display_name, u.email) AS n FROM app_user u
+               LEFT JOIN employee e ON e.user_id = u.id AND e.deleted_at IS NULL WHERE u.id = ANY($1::uuid[])`,
+            [ids],
+          )
+        : [];
+      const name = new Map(rows.map((r) => [r["id"] as string, String(r["n"])]));
+      const [req] = isUuid(p["requesterUserId"]) ? await tx.query(`SELECT display_name FROM app_user WHERE id = $1`, [p["requesterUserId"]]) : [];
+      const next = strings(p["nextApprovers"]).map((u) => name.get(u)).filter((n): n is string => !!n);
+      return {
+        requesterName: stripLineBreaks(String(req?.["display_name"] ?? "Someone")),
+        entityType: humanize(p["entityType"]),
+        approverName: stripLineBreaks(name.get(String(p["decidedBy"])) ?? "An approver"),
+        nextNames: stripLineBreaks(next.length === 0 ? "the next approver" : next.length === 1 ? next[0]! : `${next.slice(0, -1).join(", ")} and ${next.at(-1)}`),
+      };
+    },
+  },
   "workflow.rejected": { recipients: toRequester },
   "workflow.cancelled": { recipients: toRequester },
   "workflow.expired": { recipients: toRequester },

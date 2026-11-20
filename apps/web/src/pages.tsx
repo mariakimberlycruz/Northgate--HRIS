@@ -16,6 +16,7 @@ import { CorrectionDialog, OvertimeDialog } from "./time";
 import { ScheduleChangeDialog, scheduleWhat, type ScheduleChange, type ShiftLite } from "./schedule";
 import { ChartCard } from "./staff/orgchart";
 import { noticeLook } from "./noticelook";
+import { RequestApprovers } from "./approvers";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, messageOf, PageHeading, Status, todayIso, useLoad } from "./ui";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -337,10 +338,13 @@ interface MyRequestRow {
   reason: string | null;
   status: string;
   cancel: { path: string; label: string } | null;
+  /** the approval behind it, for who approves (D264) */
+  instanceId: string | null;
 }
 const KIND_NAME: Record<ReqKind, string> = { leave: "Leave", overtime: "Overtime", correction: "Punch fix", schedule: "Schedule change" };
 interface MyOvertime {
   id: string;
+  workflowInstanceId?: string | null;
   workDate: string;
   minutes: number;
   reason: string | null;
@@ -348,6 +352,7 @@ interface MyOvertime {
 }
 interface MyCorrection {
   id: string;
+  workflowInstanceId?: string | null;
   workDate: string;
   direction: string;
   correctedAt: string;
@@ -421,6 +426,7 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
       reason: r.reason,
       status: r.status,
       cancel: r.status === "pending" || r.status === "approved" ? { path: `/v1/leave/requests/${r.id}/cancel`, label: `Cancel the request for ${fmtRange(r.startDate, r.endDate)}` } : null,
+      instanceId: r.workflowInstanceId ?? null,
     })),
     ...(time.data?.ot ?? []).map((o): MyRequestRow => ({
       key: `o${o.id}`,
@@ -431,6 +437,7 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
       reason: o.reason,
       status: o.status,
       cancel: o.status === "pending" ? { path: `/v1/attendance/overtime/${o.id}/cancel`, label: `Cancel the overtime request for ${fmtDate(o.workDate)}` } : null,
+      instanceId: o.workflowInstanceId ?? null,
     })),
     ...(time.data?.corr ?? []).map((c): MyRequestRow => ({
       key: `c${c.id}`,
@@ -441,6 +448,7 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
       reason: c.reason,
       status: c.status,
       cancel: c.status === "pending" ? { path: `/v1/attendance/corrections/${c.id}/cancel`, label: `Cancel the punch fix for ${fmtDate(c.workDate)}` } : null,
+      instanceId: c.workflowInstanceId ?? null,
     })),
     ...(time.data?.sched ?? []).map((x): MyRequestRow => ({
       key: `s${x.id}`,
@@ -451,6 +459,7 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
       reason: x.reason,
       status: x.status,
       cancel: x.status === "pending" ? { path: `/v1/attendance/schedule-changes/${x.id}/cancel`, label: `Cancel the schedule change from ${fmtDate(x.effectiveFrom)}` } : null,
+      instanceId: x.workflowInstanceId ?? null,
     })),
   ].sort((a, b) => b.sortDate.localeCompare(a.sortDate));
   const kinds = (Object.keys(KIND_NAME) as ReqKind[]).filter((k) => rows.some((r) => r.kind === k));
@@ -645,6 +654,7 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
                     <td className="leave-reason">{r.reason ?? <span className="muted">None given</span>}</td>
                     <td>
                       <StatusPill status={r.status} />
+                      <RequestApprovers instanceId={r.instanceId} status={r.status} label={`${KIND_NAME[r.kind]}, ${r.when}`} />
                     </td>
                     <td className="leave-act">
                       {r.cancel ? (

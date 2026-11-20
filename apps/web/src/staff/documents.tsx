@@ -28,6 +28,7 @@ interface CoeLayout {
   closing: string;
   showLogo: boolean;
   allowSalary: boolean;
+  showDetails: boolean;
   referencePrefix: string;
   paper: "A4" | "Letter";
 }
@@ -36,6 +37,8 @@ interface ReportLayout {
   showLogo: boolean;
   showPreparedBy: boolean;
   showGeneratedOn: boolean;
+  showCover: boolean;
+  showSummary: boolean;
   paper: "A4" | "Letter";
 }
 interface Settings {
@@ -201,6 +204,7 @@ export function DocumentSettingsPage({ me }: { me: Me }) {
               <div className="toggles">
                 <Toggle label="Employees may ask for their salary to be stated" checked={s.coe.allowSalary} onChange={(v) => C({ allowSalary: v })} hint="Only someone allowed to see salaries (owner or payroll) can issue those." />
                 <Toggle label="Show the logo" checked={s.coe.showLogo} onChange={(v) => C({ showLogo: v })} />
+                <Toggle label="Show a details box" checked={s.coe.showDetails} onChange={(v) => C({ showDetails: v })} hint="Employee no., position, department, status, date hired and length of service, under the first paragraph." />
               </div>
               <TextField label="Reference number prefix" value={s.coe.referencePrefix} onChange={(v) => C({ referencePrefix: v.toUpperCase() })} maxLength={12} hint="Capital letters, digits and dashes" />
               <SelectField label="Paper" value={s.coe.paper} onChange={(v) => C({ paper: v as CoeLayout["paper"] })} options={paperOptions} />
@@ -219,6 +223,8 @@ export function DocumentSettingsPage({ me }: { me: Me }) {
                 <Toggle label="Show the logo" checked={s.report.showLogo} onChange={(v) => R({ showLogo: v })} />
                 <Toggle label='Show "Prepared by"' checked={s.report.showPreparedBy} onChange={(v) => R({ showPreparedBy: v })} />
                 <Toggle label="Show when it was generated" checked={s.report.showGeneratedOn} onChange={(v) => R({ showGeneratedOn: v })} />
+                <Toggle label="Start with a cover page" checked={s.report.showCover} onChange={(v) => R({ showCover: v })} hint="A dark first page with the report's name, the period and who prepared it." />
+                <Toggle label="Show the totals as number cards" checked={s.report.showSummary} onChange={(v) => R({ showSummary: v })} hint="Up to four cards above the table, worked out from the rows in the report." />
               </div>
               <SaveRow busy={save.busy} error={save.error} />
             </Form>

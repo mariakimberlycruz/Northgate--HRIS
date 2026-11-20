@@ -40,6 +40,7 @@ const TEMPLATE_NAME: Record<string, string> = {
   "workflow.task_assigned": "Approval needed",
   "workflow.reminder": "Approval reminder",
   "workflow.escalated": "Approval passed up",
+  "workflow.step_approved": "Approved by one approver, waiting for the next",
   "workflow.approved": "Request approved",
   "workflow.rejected": "Request declined",
   "workflow.cancelled": "Request cancelled",

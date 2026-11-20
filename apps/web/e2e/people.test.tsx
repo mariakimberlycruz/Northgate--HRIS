@@ -163,7 +163,7 @@ describe("HR: employees", () => {
 
   it("records a transfer with an effective date, then a separation after a confirmation", async () => {
     await p.click(p.link("Employment history"));
-    await p.waitFor(() => p.text().includes("Employment history, oldest first") || p.host.querySelector("table"), "the history");
+    await p.waitFor(() => p.text().includes("Employment history, oldest first") || p.host.querySelector("table, ol.eh-line"), "the history");
     await expectAccessible(p, "Ana Reyes");
     await p.click(p.button("Record a change…"));
     await p.type(p.field("Effective from"), "2025-06-01");

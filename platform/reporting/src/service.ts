@@ -9,7 +9,7 @@ import { toCsv } from "@northgate/platform-payroll";
 import { brandingOf, loadDocumentSettings, renderPdf } from "@northgate/platform-pdf";
 import type { FieldCipher } from "@northgate/platform-tenant";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
-import { addDays, addYears, METRICS, REPORTS, visiblePeople, type ColumnType, type MetricDef, type Person, type ReportContext, type ReportDef, type Row } from "./reports.js";
+import { addDays, addYears, METRICS, REPORTS, summarize, visiblePeople, type ColumnType, type MetricDef, type Person, type ReportContext, type ReportDef, type Row } from "./reports.js";
 
 const fail = (status: number, code: string, message: string, details?: unknown) => new DomainError(status, code, message, details);
 const sha = (b: Uint8Array): string => createHash("sha256").update(b).digest("hex");
@@ -61,6 +61,11 @@ const parse = <T>(schema: z.ZodType<T>, input: unknown): T => {
   const r = schema.safeParse(input ?? {});
   if (!r.success) throw fail(400, "validation_error", `Invalid request: ${r.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; ")}`);
   return r.data;
+};
+/** The small label on a report's cover and above its title (D263). */
+const REPORT_CATEGORY: Record<string, string> = {
+  headcount: "People", employee_roster: "People", turnover: "People", attendance_summary: "Time and attendance", late_over_limit: "Time and attendance",
+  leave_summary: "Leave", payroll_cost_by_department: "Payroll", statutory_summary: "Payroll",
 };
 const isoDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 
@@ -206,15 +211,37 @@ export class ReportingService {
       `${r.rowCount} ${r.rowCount === 1 ? "row" : "rows"}`,
     ].filter(Boolean).join(" · ");
     const num = (t: ColumnType) => t === "number" || t === "money";
+    const def = REPORTS.find((x) => x.key === r.key);
+    const cards = L.showSummary ? summarize(def?.summary, r.columns, r.rows, r.masked) : [];
+    const longDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });
+    const p = r.params;
+    const period = isoDate(p["from"]) && isoDate(p["to"]) ? `${longDay(p["from"])} to ${longDay(p["to"])}` : isoDate(p["asOf"]) ? `As of ${longDay(p["asOf"])}` : null;
+    const generated = new Date(r.generatedAt).toLocaleDateString("en-US", { timeZone: "Asia/Manila", year: "numeric", month: "long", day: "numeric" });
+    const cover = L.showCover
+      ? {
+          category: REPORT_CATEGORY[r.key] ?? "Report",
+          title: r.title,
+          subtitle: r.definition,
+          meta: [
+            ...(who ? [["Prepared by", String(who["display_name"] ?? who["email"])] as [string, string]] : []),
+            ...(period ? [["Period", period] as [string, string]] : []),
+            ...(L.showGeneratedOn ? [["Date", generated] as [string, string]] : []),
+            ["Rows", r.rowCount.toLocaleString("en-US")] as [string, string],
+          ],
+        }
+      : undefined;
     const pdf = await renderPdf({
+      ...(cover ? { cover } : {}),
       branding: brandingOf(settings),
       showLogo: L.showLogo,
       paper: L.paper,
       orientation: L.orientation,
       title: r.title,
       date: new Date(r.generatedAt),
+      footerNote: r.title, // the report's name in every page's footer, as in the owner's template (D262)
       blocks: [
-        { type: "title", text: r.title, subtitle },
+        { type: "title", text: r.title, subtitle: [period, subtitle].filter(Boolean).join(" · "), eyebrow: REPORT_CATEGORY[r.key] ?? "Report" },
+        ...(cards.length > 0 ? [{ type: "cards" as const, items: cards }] : []),
         ...(r.masked.length > 0 ? [{ type: "note" as const, text: `Masked columns: ${r.masked.join(", ")}` }] : []),
         {
           type: "table",

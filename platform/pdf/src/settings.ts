@@ -49,6 +49,7 @@ export const coeLayout = z
     closing: text(300).default("Issued on {{issue_date}}.").refine(knownFields, { message: "Unknown fill-in field." }),
     showLogo: z.boolean().default(true),
     allowSalary: z.boolean().default(true), // may an employee ask for their salary to be stated
+    showDetails: z.boolean().default(true), // a box with employee no., position, department, status, date hired, length of service (D258)
     referencePrefix: z.string().regex(/^[A-Z0-9-]{1,12}$/).default("COE"),
     paper: paper.default("A4"),
   })
@@ -61,6 +62,10 @@ export const reportLayout = z
     showLogo: z.boolean().default(true),
     showPreparedBy: z.boolean().default(true),
     showGeneratedOn: z.boolean().default(true),
+    /** A dark cover page with the title, period and who prepared it (D263). */
+    showCover: z.boolean().default(true),
+    /** Number cards with the report's totals above the table (D263). */
+    showSummary: z.boolean().default(true),
     paper: paper.default("A4"),
   })
   .strict();

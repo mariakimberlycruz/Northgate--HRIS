@@ -6,7 +6,8 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "fonts"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -15,6 +16,7 @@
   "dependencies": {
     "@cantoo/pdf-lib": "2.11.1",
     "@northgate/platform-db": "workspace:*",
+    "@pdf-lib/fontkit": "1.1.1",
     "pdf-lib": "1.17.1",
     "zod": "^4.0.0"
   }

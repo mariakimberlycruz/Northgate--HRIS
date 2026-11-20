@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { View } from "react-native";
 import { request } from "../lib/api";
+import { RequestApprovers } from "../ui/approvers";
 import { addDays, clock12, fmtDate, qs, todayIso } from "../lib/format";
 import { Badge, Button, Card, Confirm, DateField, Empty, FormSheet, Item, List, LoadState, SelectField, statusTone, T, TextField, useAction, useLoad } from "../ui/kit";
 
@@ -38,6 +39,7 @@ export interface ScheduleChange {
   reason: string;
   status: string;
   createdAt: string;
+  workflowInstanceId?: string | null;
 }
 
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -130,6 +132,7 @@ export function ScheduleChangeItem({ c, shifts, onCancel }: { c: ScheduleChange;
       title={c.kind === "regular" ? `From ${fmtDate(c.effectiveFrom)}` : c.days.length === 1 ? fmtDate(c.days[0]!.date) : `${c.days.length} days`}
       sub={`Schedule change · ${what}`}
       lines={[c.reason]}
+      extra={<RequestApprovers instanceId={c.workflowInstanceId} status={c.status} label={`schedule change: ${what}`} />}
       right={
         <View style={{ alignItems: "flex-end", gap: 6 }}>
           <Badge text={c.status} tone={statusTone(c.status)} />

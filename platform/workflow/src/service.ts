@@ -45,6 +45,15 @@ export interface StepView {
   parallelGroup: string | null;
   escalationLevel: number;
   dueAt: string | null;
+  /** Who decided the step, and when (D264). */
+  decidedBy: string | null;
+  decidedAt: string | null;
+  /**
+   * The people on the step (D264): who decided it, who it is waiting for now (with delegates), or, for a step not started yet, who it
+   * is expected to go to under today's rules (`expected`). Empty when nobody is known yet (it then goes up the line or to HR).
+   */
+  people: Array<{ userId: string; name: string }>;
+  expected: boolean;
 }
 export interface TaskView {
   id: string;
@@ -384,6 +393,17 @@ export class WorkflowService {
       } else {
         await this.act(c, inst, { action: "approve", stepKey: task["step_key"], actor: actorUserId, onBehalfOf, reason: note || null });
         await this.advance(c, inst, false);
+        // D264: still open after this approval: tell the employee who approved and who it now waits for (the final outcome has its own notice)
+        if (!TERMINAL.has(inst.status)) {
+          const next = await tx.query(
+            `SELECT DISTINCT t.assignee_user_id FROM workflow_task t JOIN workflow_step s ON s.id = t.step_id
+              WHERE t.instance_id = $1 AND t.status = 'pending' AND s.status = 'active' ORDER BY t.assignee_user_id`,
+            [inst.id],
+          );
+          await this.event(c, inst, "workflow.step_approved", {
+            stepKey: task["step_key"], decidedBy: actorUserId, onBehalfOf, nextApprovers: next.map((r) => r["assignee_user_id"] as string),
+          }, `step_approved:${task["step_id"]}`);
+        }
       }
       return { id: inst.id, status: inst.status };
     });
@@ -485,13 +505,37 @@ export class WorkflowService {
       [instanceId],
     );
     const actions = await c.tx.query(`SELECT * FROM workflow_action WHERE instance_id = $1 ORDER BY id`, [instanceId]);
+    // who is on each step (D264): decided, waiting now, or expected for a step that has not started
+    const requester = i["requester_user_id"] as string;
+    const open = !TERMINAL.has(i["status"]);
+    const already = new Set<string>(steps.filter((s) => s["decided_by"]).map((s) => s["decided_by"] as string));
+    const stepPeople = new Map<string, { ids: string[]; expected: boolean }>();
+    for (const s of steps) {
+      if (s["decided_by"]) stepPeople.set(s["id"], { ids: [s["decided_by"]], expected: false });
+      else if (s["status"] === "active") {
+        const ids = [...new Set(tasks.filter((t) => t["step_id"] === s["id"] && t["status"] === "pending").map((t) => t["assignee_user_id"] as string))];
+        ids.forEach((u) => already.add(u));
+        stepPeople.set(s["id"], { ids, expected: false });
+      } else if (s["status"] === "waiting" && open) {
+        const { candidates } = await this.resolve(c, s["approver"] as StepRule, requester, i["definition_key"], already);
+        const ids = candidates.filter((u) => u !== requester).slice(0, 20);
+        if (ids.length === 1) already.add(ids[0]!);
+        stepPeople.set(s["id"], { ids, expected: true });
+      }
+    }
+    const names = await this.namesOf(c.tx, [...new Set([...stepPeople.values()].flatMap((p) => p.ids))]);
     return {
       id: i["id"], status: i["status"], definitionKey: i["definition_key"], definitionVersion: i["definition_version"],
       entityType: i["entity_type"], entityId: i["entity_id"], requesterUserId: i["requester_user_id"], completedAt: iso(i["completed_at"]),
-      steps: steps.map((s) => ({
-        key: s["step_key"], position: s["position"], status: s["status"], skipReason: s["skip_reason"], parallelGroup: s["parallel_group"],
-        escalationLevel: s["escalation_level"], dueAt: iso(s["due_at"]),
-      })),
+      steps: steps.map((s) => {
+        const p = stepPeople.get(s["id"]);
+        return {
+          key: s["step_key"], position: s["position"], status: s["status"], skipReason: s["skip_reason"], parallelGroup: s["parallel_group"],
+          escalationLevel: s["escalation_level"], dueAt: iso(s["due_at"]),
+          decidedBy: s["decided_by"] ?? null, decidedAt: iso(s["decided_at"]),
+          people: (p?.ids ?? []).map((u) => ({ userId: u, name: names.get(u) ?? "Someone" })), expected: p?.expected ?? false,
+        };
+      }),
       tasks: tasks.map((t) => ({
         id: t["id"], stepKey: t["step_key"], assigneeUserId: t["assignee_user_id"], source: t["source"], status: t["status"],
         delegatedFromUserId: t["delegated_from_user_id"],
@@ -931,6 +975,17 @@ export class WorkflowService {
       }
       return { key: workflowKey, version: d["version"], steps: def.steps.map((s) => ({ id: s.id, approver: s.approver, condition: s.condition ?? null })), people: out };
     });
+  }
+
+  /** Display names: the employee's name, else the account's display name or e-mail. */
+  private async namesOf(tx: Tx, ids: string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await tx.query(
+      `SELECT u.id, COALESCE(e.first_name || ' ' || e.last_name, u.display_name, u.email) AS n FROM app_user u
+         LEFT JOIN employee e ON e.user_id = u.id AND e.deleted_at IS NULL WHERE u.id = ANY($1::uuid[])`,
+      [ids],
+    );
+    return new Map(rows.map((r) => [r["id"] as string, String(r["n"] ?? "Someone")]));
   }
 
   private async activeUsers(tx: Tx, ids: string[]): Promise<Set<string>> {

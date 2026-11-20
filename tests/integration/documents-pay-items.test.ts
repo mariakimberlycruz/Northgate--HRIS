@@ -167,7 +167,7 @@ describe("certificates of employment (D182)", () => {
     expect(issued.referenceNo).toMatch(/^COE-\d{8}-[0-9A-F]{6}$/);
     const file = await ctx.services.coe.download(T(), W.emp.principal, plain);
     const text = pdfText(file.bytes);
-    for (const s of ["CERTIFICATE OF EMPLOYMENT", "TO WHOM IT MAY CONCERN", "Docs Test Corporation", "a bank loan (test)", "Test Signatory", issued.referenceNo!]) expect(text).toContain(s);
+    for (const s of ["Certificate of Employment", "TO WHOM IT MAY CONCERN", "EMPLOYEE NO.", "DATE HIRED", "LENGTH OF SERVICE", "Docs Test Corporation", "a bank loan (test)", "Test Signatory", issued.referenceNo!]) expect(text).toContain(s);
     await expect(ctx.services.coe.download(T(), W.emp2.principal, plain)).rejects.toMatchObject({ status: 404 });
     expect((await ctx.services.coe.download(T(), W.hr, plain)).fileName).toBe(`${issued.referenceNo}.pdf`);
     expect((await q(`SELECT count(*)::int AS n FROM access_log WHERE tenant_id = $1 AND entity = 'coe_request' AND entity_id = $2`, [T(), plain]))[0].n).toBe(2);

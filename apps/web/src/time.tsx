@@ -7,6 +7,7 @@ import { flagsOf, hhmm, type Day } from "./ops";
 import { can, clocksInOut } from "./routes";
 import { LateCard } from "./lates";
 import { TeamTimeCard } from "./teamtime";
+import { RequestApprovers } from "./approvers";
 import { MyScheduleCard, MyScheduleChangesCard, ScheduleChangeDialog } from "./schedule";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, Status, todayIso, useLoad } from "./ui";
 
@@ -20,6 +21,7 @@ interface Punch {
 }
 interface Overtime {
   id: string;
+  workflowInstanceId?: string | null;
   workDate: string;
   minutes: number;
   reason: string | null;
@@ -27,6 +29,7 @@ interface Overtime {
 }
 interface Correction {
   id: string;
+  workflowInstanceId?: string | null;
   workDate: string;
   direction: string;
   correctedAt: string;
@@ -411,7 +414,10 @@ export function TimeClockPage({ me }: { me: Me }) {
                     <tr key={o.id}>
                       <th scope="row">{fmtDate(o.workDate)}</th>
                       <td>{mins(o.minutes)}</td>
-                      <td><StatusPill status={o.status} /></td>
+                      <td>
+                        <StatusPill status={o.status} />
+                        <RequestApprovers instanceId={o.workflowInstanceId} status={o.status} label={`overtime on ${fmtDate(o.workDate)}`} />
+                      </td>
                       <td>
                         {o.status === "pending" ? (
                           <button type="button" className="small" onClick={() => setCancel({ kind: "overtime", id: o.id, what: `the overtime request for ${fmtDate(o.workDate)}` })} aria-label={`Cancel the overtime request for ${fmtDate(o.workDate)}`}>
@@ -450,7 +456,10 @@ export function TimeClockPage({ me }: { me: Me }) {
                       <td>
                         Time {c.direction} set to {hhmm(c.correctedAt)}
                       </td>
-                      <td><StatusPill status={c.status} /></td>
+                      <td>
+                        <StatusPill status={c.status} />
+                        <RequestApprovers instanceId={c.workflowInstanceId} status={c.status} label={`punch fix on ${fmtDate(c.workDate)}`} />
+                      </td>
                       <td>
                         {c.status === "pending" ? (
                           <button type="button" className="small" onClick={() => setCancel({ kind: "corrections", id: c.id, what: `the correction for ${fmtDate(c.workDate)}` })} aria-label={`Cancel the correction for ${fmtDate(c.workDate)}`}>

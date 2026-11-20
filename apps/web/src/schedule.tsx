@@ -2,6 +2,7 @@ import { useState } from "react";
 import { request, qs } from "./api";
 import { Confirm, Dialog, Form, SelectField, TextField, StatusPill, useAction } from "./kit";
 import { clock12 } from "./ops";
+import { RequestApprovers } from "./approvers";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, todayIso, useLoad } from "./ui";
 
 // D225: a person's schedule (their shift's time in and out, or a rest day, day by day) and asking to change it. A change is either the
@@ -140,6 +141,7 @@ export function MyScheduleChangesCard({ employeeId, reloadKey = 0 }: { employeeI
                   <th scope="row">{scheduleWhat(c, data.data!.shifts)}</th>
                   <td>
                     <StatusPill status={c.status} />
+                    <RequestApprovers instanceId={c.workflowInstanceId} status={c.status} label={`schedule change: ${scheduleWhat(c, data.data!.shifts)}`} />
                   </td>
                   <td>
                     {c.status === "pending" ? (

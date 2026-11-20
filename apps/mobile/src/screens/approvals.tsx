@@ -7,6 +7,7 @@ import { Avatar, Badge, Body, Button, Card, Empty, ErrorNote, Facts, FormSheet, 
 import { useLayout, useTheme } from "../ui/theme";
 import { useDirectoryNames } from "../ui/shared";
 import { invalidateQueue } from "../ui/shell";
+import { ApproverList, ApproverSummary, loadInstance } from "../ui/approvers";
 
 // The approvals queue for every kind of request (leave, overtime, punch corrections, and any flow added later), and a read-only viewer
 // of the approval workflow definitions. The workflow engine decides who may decide: the screen only shows the buttons.
@@ -105,6 +106,7 @@ export function QueueItem({ d, onDone, compact }: { d: Described; onDone: (msg: 
         title={d.title}
         lines={compact ? [d.lines[0]] : d.lines}
         accent={d.due ? "danger" : undefined}
+        extra={<ApproverSummary instanceId={d.task.instanceId} myStep={d.task.stepKey} />}
       />
       <View style={{ flexDirection: "row", gap: 8, paddingBottom: 10, paddingLeft: d.due ? 11 : 0 }}>
         <Button small kind="primary" label="Approve" a11y={`Approve: ${d.title}, ${kind.text}`} busy={act.busy} onPress={() => void decide("approve")} style={{ flex: 1 }} />
@@ -242,16 +244,8 @@ function DecisionPanel({ d, onDone }: { d: Described; onDone: (msg: string) => v
   );
 }
 
-interface InstanceView {
-  id: string;
-  status: string;
-  definitionKey: string;
-  definitionVersion: number;
-  steps: Array<{ key: string; position: number; status: string; skipReason: string | null; dueAt: string | null; escalationLevel: number }>;
-  actions: Array<{ action: string; stepKey: string | null; reason: string | null; occurredAt: string }>;
-}
 function InstanceDetails({ task }: { task: Task }) {
-  const inst = useLoad(() => request<InstanceView>("GET", `/v1/workflows/instances/${task.instanceId}`), [task.instanceId]);
+  const inst = useLoad(() => loadInstance(task.instanceId), [task.instanceId]);
   return (
     <View style={{ gap: 10 }}>
       <LoadState l={inst} what="the request" />
@@ -260,12 +254,8 @@ function InstanceDetails({ task }: { task: Task }) {
           <T v="muted">
             {flowName(inst.data.definitionKey)} (version {inst.data.definitionVersion}), now {statusLabel(inst.data.status).toLowerCase()}.
           </T>
-          <T v="label">Steps</T>
-          <List>
-            {inst.data.steps.map((s) => (
-              <Item key={s.key} title={s.key} sub={`${statusLabel(s.status)}${s.skipReason ? ` (${statusLabel(s.skipReason)})` : ""}`} lines={[s.dueAt ? `Due ${fmtDate(s.dueAt)}` : null]} />
-            ))}
-          </List>
+          <T v="label">Approvers</T>
+          <ApproverList instanceId={task.instanceId} myStep={task.stepKey} data={inst.data} />
           <T v="label">What has happened</T>
           <List>
             {inst.data.actions.map((a, i) => (

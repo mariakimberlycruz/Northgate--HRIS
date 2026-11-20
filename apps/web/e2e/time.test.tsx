@@ -209,17 +209,18 @@ describe("Everyone's requests reach the approvals inbox", () => {
   });
 });
 
-describe("HR: workflow viewer", () => {
-  it("lists every approval flow and shows the steps of one, read only", async () => {
+// The workflow pages became an editor for people who manage workflows (D199); this follows that page (D266): the list of flows in use,
+// then one flow's steps with who approves each and the button to publish a change.
+describe("HR: approval workflows", () => {
+  it("lists every approval flow in use and opens the steps of one, which HR may change", async () => {
     const p = await open(hrCreds(), "#/workflows");
     await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Approval workflows", "the page");
-    await p.waitFor(() => p.text().includes("leave_request") || p.text().includes("Leave request"), "the list");
-    expect(p.text()).toMatch(/Overtime request|overtime_request/);
+    await p.waitFor(() => !!p.host.querySelector('a[href^="#/workflows/"]') && p.text().includes("Overtime"), "the list");
     await expectAccessible(p, "Approval workflows");
-    await p.click(p.link(/Leave request|leave_request/));
-    await p.waitFor(() => p.text().includes("Direct manager"), "the steps");
-    expect(() => p.button(/Save|Publish/)).toThrow();
-    await expectAccessible(p, /Leave request|leave_request/);
+    await p.click(p.link(/^Leave$/));
+    await p.waitFor(() => p.text().includes("Who approves"), "the steps");
+    expect(p.button(/Publish these steps/)).toBeTruthy();
+    await expectAccessible(p, /Leave/);
   });
 });
 

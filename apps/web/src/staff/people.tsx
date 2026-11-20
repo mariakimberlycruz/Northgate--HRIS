@@ -749,15 +749,107 @@ function EmploymentTab({ me, emp, org, reload, onOrgChanged }: { me: Me; emp: Em
   const canManage = me.permissions.includes("employee.manage");
   const [change, setChange] = useState(false);
   const [separate, setSeparate] = useState(false);
+  const [view, setView] = useState<"timeline" | "table">("timeline");
   const mgr = (id: string | null) => {
     const p = people.data?.items.find((x) => x.id === id);
-    return p ? fullName(p) : "";
+    return p ? fullName(p) : id ? "Someone not in this list" : "";
   };
+  const rows = hist.data?.history ?? [];
+  // what each entry changed from the one before it (D256); the first entry shows everything it set
+  const FIELDS: Array<{ label: string; of: (h: Employment) => string }> = [
+    { label: "Position", of: (h) => nameIn(org?.positions, h.positionId) },
+    { label: "Department", of: (h) => nameIn(org?.departments, h.departmentId) },
+    { label: "Employment type", of: (h) => statusLabel(h.employmentType) },
+    { label: "Manager", of: (h) => mgr(h.managerEmployeeId) },
+    { label: "Job grade", of: (h) => nameIn(org?.["job-grades"], h.jobGradeId) },
+    { label: "Branch", of: (h) => nameIn(org?.branches, h.branchId) },
+    { label: "Cost centre", of: (h) => nameIn(org?.["cost-centers"], h.costCenterId) },
+  ];
+  const changesOf = (h: Employment, prev: Employment | undefined) =>
+    FIELDS.map((f) => ({ label: f.label, was: prev ? f.of(prev) : "", now: f.of(h) })).filter((c) => (prev ? c.was !== c.now : Boolean(c.now)));
+  const newestFirst = rows.map((h, i) => ({ h, prev: rows[i - 1] })).reverse();
+  const changes = rows.filter((h) => h.eventType !== "hire").length;
   return (
     <>
-      <Card title="Employment history">
+      <section className="card eh" aria-labelledby="eh-title">
+        <div className="eh-head">
+          <div>
+            <h2 id="eh-title">Employment history</h2>
+            <p className="muted sm">
+              {rows.length
+                ? `${rows.length} ${rows.length === 1 ? "entry" : "entries"} · ${changes === 0 ? "no" : changes} ${changes === 1 ? "change" : "changes"} since hire · newest first`
+                : "Every hire, move, promotion and separation, with its effective date and reason."}
+            </p>
+          </div>
+          <div className="eh-tools">
+            <div className="seg" role="group" aria-label="Show the history as">
+              <button type="button" aria-pressed={view === "timeline"} onClick={() => setView("timeline")}>
+                Timeline
+              </button>
+              <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}>
+                Table
+              </button>
+            </div>
+            {canManage && emp.status !== "separated" ? (
+              <>
+                <button type="button" className="primary" onClick={() => setChange(true)}>
+                  Record a change…
+                </button>
+                <button type="button" className="danger-quiet" onClick={() => setSeparate(true)}>
+                  Record separation…
+                </button>
+              </>
+            ) : null}
+          </div>
+        </div>
         {hist.loading ? <Loading what="history" /> : <ErrorNote error={hist.error} />}
-        {hist.data ? (
+        {hist.data && rows.length === 0 ? <p className="muted">No employment entries yet.</p> : null}
+        {hist.data && rows.length > 0 && view === "timeline" ? (
+          <ol className="eh-line" aria-label="Employment history, newest first">
+            {newestFirst.map(({ h, prev }) => {
+              const diff = changesOf(h, prev);
+              const current = !h.effectiveTo && h.eventType !== "separation";
+              return (
+                <li key={h.id} className={`eh-item eh-${h.eventType}`}>
+                  <span className="eh-dot" aria-hidden="true" />
+                  <div className="eh-body">
+                    <div className="eh-top">
+                      <span className={`badge eh-ev eh-ev-${h.eventType}`}>{statusLabel(h.eventType)}</span>
+                      {current ? <span className="badge badge-ok">Current</span> : null}
+                      <span className="eh-when">
+                        {h.eventType === "separation" ? `Effective ${fmtDate(h.effectiveFrom)}` : `${fmtDate(h.effectiveFrom)} – ${h.effectiveTo ? fmtDate(h.effectiveTo) : "now"}`}
+                      </span>
+                    </div>
+                    {diff.length ? (
+                      <dl className="eh-diff">
+                        {diff.map((c) => (
+                          <div key={c.label}>
+                            <dt>{c.label}</dt>
+                            <dd>
+                              {prev ? (
+                                <>
+                                  <span className="eh-was">{c.was || "Not set"}</span>
+                                  <span className="eh-arrow" aria-label="changed to">
+                                    →
+                                  </span>
+                                </>
+                              ) : null}
+                              <span className="eh-now">{c.now || "Not set"}</span>
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    ) : h.eventType !== "separation" ? (
+                      <p className="muted sm eh-same">No details changed.</p>
+                    ) : null}
+                    {h.reason ? <p className="eh-reason">“{h.reason}”</p> : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        ) : null}
+        {hist.data && rows.length > 0 && view === "table" ? (
           <DataTable caption="Employment history, oldest first">
             <thead>
               <tr>
@@ -772,7 +864,7 @@ function EmploymentTab({ me, emp, org, reload, onOrgChanged }: { me: Me; emp: Em
               </tr>
             </thead>
             <tbody>
-              {hist.data.history.map((h) => (
+              {rows.map((h) => (
                 <tr key={h.id}>
                   <td>{fmtDate(h.effectiveFrom)}</td>
                   <td>{h.effectiveTo ? fmtDate(h.effectiveTo) : "Current"}</td>
@@ -787,17 +879,7 @@ function EmploymentTab({ me, emp, org, reload, onOrgChanged }: { me: Me; emp: Em
             </tbody>
           </DataTable>
         ) : null}
-        {canManage && emp.status !== "separated" ? (
-          <div className="row">
-            <button type="button" onClick={() => setChange(true)}>
-              Record a change…
-            </button>
-            <button type="button" onClick={() => setSeparate(true)}>
-              Record separation…
-            </button>
-          </div>
-        ) : null}
-      </Card>
+      </section>
       {change ? <ChangeDialog emp={emp} org={org} people={people.data?.items ?? []} canAddOrg={me.permissions.includes("org.manage")} onOrgChanged={onOrgChanged} onClose={() => setChange(false)} onSaved={() => { setChange(false); hist.reload(); reload(); }} /> : null}
       {separate ? <SeparateDialog emp={emp} onClose={() => setSeparate(false)} onSaved={() => { setSeparate(false); hist.reload(); reload(); }} /> : null}
     </>
@@ -953,16 +1035,27 @@ function SeparateDialog({ emp, onClose, onSaved }: { emp: Employee; onClose: () 
   return (
     <Dialog title="Record separation" onClose={onClose}>
       <Form label="Record separation" onSubmit={() => setSure(true)}>
-        <TextField label="Separation effective" type="date" value={date} onChange={setDate} required hint="The first day they are no longer employed" />
-        <Field label="Reason" hint="Required.">
-          {(p) => <textarea {...p} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} />}
-        </Field>
-        <div className="row">
-          <button type="submit" className="primary" disabled={!reason.trim() || !date}>
-            Continue…
-          </button>
+        <div className="chg">
+          <p className="chg-lead">
+            For <strong>{fullName(emp)}</strong> ({emp.employeeNo}). You are asked to confirm on the next step.
+          </p>
+          <section className="chg-sec" aria-labelledby="sep-when">
+            <h3 id="sep-when">Separation</h3>
+            <div className="chg-grid">
+              <TextField label="Separation effective" type="date" value={date} onChange={setDate} required hint="The first day they are no longer employed" />
+            </div>
+            <Field label="Reason" hint="Required. Kept in the employment history and the audit log.">
+              {(p) => <textarea {...p} value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />}
+            </Field>
+          </section>
+          <p className="banner banner-warn sep-warn">Their sign-in account is switched off, their sessions end and their seat is freed.</p>
+        </div>
+        <div className="row chg-foot">
           <button type="button" onClick={onClose}>
             Cancel
+          </button>
+          <button type="submit" className="primary" disabled={!reason.trim() || !date}>
+            Continue…
           </button>
         </div>
       </Form>
@@ -978,10 +1071,58 @@ function CompensationTab({ emp }: { emp: Employee }) {
   const hist = useLoad(() => request<{ history: CompRow[] }>("GET", `/v1/employees/${emp.id}/compensation`), [emp.id]);
   const [form, setForm] = useState(false);
   const [reveal, setReveal] = useState(false);
+  const rows = hist.data?.history ?? [];
+  const cur = rows.find((c) => !c.effectiveTo) ?? rows[rows.length - 1];
   return (
     <>
-      <Card title="Compensation history">
+      <section className="card eh" aria-labelledby="cp-title">
+        <div className="eh-head">
+          <div>
+            <h2 id="cp-title">Current pay</h2>
+            <p className="muted sm">{cur ? `In force since ${fmtDate(cur.effectiveFrom)}. Amounts stay hidden until someone gives a reason to see them.` : "No compensation has been set yet."}</p>
+          </div>
+          <div className="eh-tools">
+            <button type="button" onClick={() => setReveal(true)}>
+              <Icon name="lock" /> Show salary or bank account…
+            </button>
+            <button type="button" className="primary" onClick={() => setForm(true)}>
+              Set new compensation…
+            </button>
+          </div>
+        </div>
         {hist.loading ? <Loading what="compensation" /> : <ErrorNote error={hist.error} />}
+        {cur ? (
+          <dl className="cp-tiles">
+            <div>
+              <dt>Basic rate</dt>
+              <dd className="cp-hidden">
+                <Icon name="lock" /> Hidden
+              </dd>
+            </div>
+            <div>
+              <dt>Pay basis</dt>
+              <dd>{statusLabel(cur.payBasis)}</dd>
+            </div>
+            <div>
+              <dt>Working days per year</dt>
+              <dd className="num">{cur.dailyRateFactor}</dd>
+            </div>
+            <div>
+              <dt>Minimum wage earner</dt>
+              <dd>{cur.isMinimumWageEarner ? "Yes" : "No"}</dd>
+            </div>
+            <div>
+              <dt>Bank account</dt>
+              <dd>{cur.hasBankAccount ? <span className="badge badge-ok">On file</span> : <span className="badge badge-warn">Not on file</span>}</dd>
+            </div>
+            <div>
+              <dt>Allowances</dt>
+              <dd>{cur.allowances?.length ? cur.allowances.map((a) => a.component).join(", ") : <span className="muted">None</span>}</dd>
+            </div>
+          </dl>
+        ) : null}
+      </section>
+      <Card title="Compensation history">
         {hist.data ? (
           <DataTable caption="Compensation history, oldest first. Amounts are hidden; use Show hidden details.">
             <thead>
@@ -996,18 +1137,18 @@ function CompensationTab({ emp }: { emp: Employee }) {
               </tr>
             </thead>
             <tbody>
-              {hist.data.history.map((c) => (
+              {rows.map((c) => (
                 <tr key={c.id}>
                   <td>{fmtDate(c.effectiveFrom)}</td>
-                  <td>{c.effectiveTo ? fmtDate(c.effectiveTo) : "Current"}</td>
+                  <td>{c.effectiveTo ? fmtDate(c.effectiveTo) : <span className="badge badge-ok">Current</span>}</td>
                   <td>{statusLabel(c.payBasis)}</td>
-                  <td>{c.dailyRateFactor}</td>
+                  <td className="num">{c.dailyRateFactor}</td>
                   <td>{c.isMinimumWageEarner ? "Yes" : "No"}</td>
                   <td>{c.hasBankAccount ? "On file" : "Not on file"}</td>
                   <td>{c.reason}</td>
                 </tr>
               ))}
-              {hist.data.history.length === 0 ? (
+              {rows.length === 0 ? (
                 <tr>
                   <td colSpan={7}>No compensation has been set yet.</td>
                 </tr>
@@ -1015,14 +1156,6 @@ function CompensationTab({ emp }: { emp: Employee }) {
             </tbody>
           </DataTable>
         ) : null}
-        <div className="row">
-          <button type="button" onClick={() => setForm(true)}>
-            Set new compensation…
-          </button>
-          <button type="button" onClick={() => setReveal(true)}>
-            Show salary or bank account…
-          </button>
-        </div>
       </Card>
       {reveal ? <RevealDialog employeeId={emp.id} only={["salary", "bank_account"]} onClose={() => setReveal(false)} /> : null}
       {form ? <CompensationDialog emp={emp} onClose={() => setForm(false)} onSaved={() => { setForm(false); hist.reload(); }} /> : null}
@@ -1049,40 +1182,61 @@ function CompensationDialog({ emp, onClose, onSaved }: { emp: Employee; onClose:
   return (
     <Dialog title="Set new compensation" onClose={onClose}>
       <Form label="Set new compensation" onSubmit={save}>
-        <TextField label="Effective from" type="date" value={f.effectiveFrom} onChange={set("effectiveFrom")} required />
-        <SelectField label="Pay basis" value={f.payBasis} onChange={set("payBasis")} options={opts(["monthly", "daily", "hourly"])} />
-        <TextField label={`Basic rate (${f.payBasis})`} value={f.basicRate} onChange={set("basicRate")} inputMode="decimal" autoComplete="off" required hint="Pesos, for example 30000.00" />
-        <TextField label="Working days per year" value={f.dailyRateFactor} onChange={set("dailyRateFactor")} inputMode="numeric" required hint="Used to work out the daily rate, for example 261" />
-        <label className="check">
-          <input type="checkbox" checked={f.mwe} onChange={(e) => setF((s) => ({ ...s, mwe: e.target.checked }))} />
-          Minimum wage earner
-        </label>
-        <TextField label="Bank account number (optional)" value={f.bankAccount} onChange={set("bankAccount")} autoComplete="off" hint="Stored encrypted" />
-        <fieldset>
-          <legend>Monthly allowances (optional)</legend>
-          {allow.map((a, i) => (
-            <div className="row top" key={i}>
-              <TextField label={`Allowance ${i + 1} code`} value={a.component} onChange={(v) => setAllow((s) => s.map((x, j) => (j === i ? { ...x, component: v } : x)))} hint="Capital letters, like RICE" />
-              <TextField label={`Allowance ${i + 1} amount`} value={a.amount} onChange={(v) => setAllow((s) => s.map((x, j) => (j === i ? { ...x, amount: v } : x)))} inputMode="decimal" />
-              <button type="button" onClick={() => setAllow((s) => s.filter((_, j) => j !== i))}>
-                Remove allowance {i + 1}
-              </button>
+        <div className="chg">
+          <p className="chg-lead">
+            For <strong>{fullName(emp)}</strong> ({emp.employeeNo}). The pay on file now ends the day before this one starts; the history keeps it.
+          </p>
+          <section className="chg-sec" aria-labelledby="cd-pay">
+            <h3 id="cd-pay">Pay</h3>
+            <div className="chg-grid">
+              <TextField label="Effective from" type="date" value={f.effectiveFrom} onChange={set("effectiveFrom")} required />
+              <SelectField label="Pay basis" value={f.payBasis} onChange={set("payBasis")} options={opts(["monthly", "daily", "hourly"])} />
+              <TextField label={`Basic rate (${f.payBasis})`} value={f.basicRate} onChange={set("basicRate")} inputMode="decimal" autoComplete="off" required hint="Pesos, for example 30000.00" />
+              <TextField label="Working days per year" value={f.dailyRateFactor} onChange={set("dailyRateFactor")} inputMode="numeric" required hint="Used to work out the daily rate, for example 261" />
             </div>
-          ))}
-          <button type="button" onClick={() => setAllow((s) => [...s, { component: "", amount: "" }])}>
-            Add an allowance
-          </button>
-        </fieldset>
-        <Field label="Reason" hint="Required. Kept in the history.">
-          {(p) => <textarea {...p} value={f.reason} onChange={(e) => set("reason")(e.target.value)} rows={2} />}
-        </Field>
+            <label className="nef-opt cd-opt">
+              <input type="checkbox" checked={f.mwe} onChange={(e) => setF((s) => ({ ...s, mwe: e.target.checked }))} />
+              <span>
+                <b>Minimum wage earner</b>
+                <span className="muted sm">Tick when the basic rate is the minimum wage for their area.</span>
+              </span>
+            </label>
+          </section>
+          <section className="chg-sec" aria-labelledby="cd-bank">
+            <h3 id="cd-bank">Bank</h3>
+            <div className="chg-grid">
+              <TextField label="Bank account number (optional)" value={f.bankAccount} onChange={set("bankAccount")} autoComplete="off" hint="Stored encrypted. Leave empty to keep the one on file." />
+            </div>
+          </section>
+          <section className="chg-sec chg-pad" aria-labelledby="cd-allow">
+            <h3 id="cd-allow">Monthly allowances (optional)</h3>
+            {allow.map((a, i) => (
+              <div className="cd-allow" key={i}>
+                <TextField label={`Allowance ${i + 1} code`} value={a.component} onChange={(v) => setAllow((s) => s.map((x, j) => (j === i ? { ...x, component: v } : x)))} hint="Capital letters, like RICE" />
+                <TextField label={`Allowance ${i + 1} amount`} value={a.amount} onChange={(v) => setAllow((s) => s.map((x, j) => (j === i ? { ...x, amount: v } : x)))} inputMode="decimal" />
+                <button type="button" className="danger-quiet" onClick={() => setAllow((s) => s.filter((_, j) => j !== i))}>
+                  Remove allowance {i + 1}
+                </button>
+              </div>
+            ))}
+            <button type="button" onClick={() => setAllow((s) => [...s, { component: "", amount: "" }])}>
+              <Icon name="plus" /> Add an allowance
+            </button>
+          </section>
+          <section className="chg-sec" aria-labelledby="cd-why">
+            <h3 id="cd-why">Reason</h3>
+            <Field label="Reason" hint="Required. Kept in the history.">
+              {(p) => <textarea {...p} value={f.reason} onChange={(e) => set("reason")(e.target.value)} rows={2} />}
+            </Field>
+          </section>
+        </div>
         <ErrorNote error={act.error} />
-        <div className="row">
-          <button type="submit" className="primary" disabled={act.busy || !f.reason.trim() || !f.basicRate.trim()}>
-            {act.busy ? "Saving…" : "Save compensation"}
-          </button>
+        <div className="row chg-foot">
           <button type="button" onClick={onClose}>
             Cancel
+          </button>
+          <button type="submit" className="primary" disabled={act.busy || !f.reason.trim() || !f.basicRate.trim()}>
+            {act.busy ? "Saving…" : "Save compensation"}
           </button>
         </div>
       </Form>
@@ -1094,62 +1248,78 @@ function CompensationDialog({ emp, onClose, onSaved }: { emp: Employee; onClose:
 // Documents
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** Days until a date (negative once past), by the calendar. */
+const daysUntil = (iso: string) => Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${todayIso()}T00:00:00Z`)) / 86_400_000);
+
 function DocumentsTab({ me, emp }: { me: Me; emp: Employee }) {
   const docs = useLoad(() => request<{ documents: DocRow[] }>("GET", `/v1/employees/${emp.id}/documents`), [emp.id]);
   const canManage = me.permissions.includes("employee.manage");
   const [upload, setUpload] = useState<{ versionOf?: DocRow } | null>(null);
   const [open, setOpen] = useState<DocRow | null>(null);
+  const list = docs.data?.documents ?? [];
+  const expiring = list.filter((d) => d.expiresOn && daysUntil(d.expiresOn) <= 30).length;
   return (
     <>
-      <Card title="Documents">
+      <section className="card eh" aria-labelledby="doc-title">
+        <div className="eh-head">
+          <div>
+            <h2 id="doc-title">Documents</h2>
+            <p className="muted sm">
+              {list.length ? `${list.length} ${list.length === 1 ? "document" : "documents"}${expiring ? ` · ${expiring} expired or expiring within 30 days` : ""}` : "Contracts, ID copies and certificates. Stored encrypted; every download asks for a reason."}
+            </p>
+          </div>
+          {canManage ? (
+            <div className="eh-tools">
+              <button type="button" className="primary" onClick={() => setUpload({})}>
+                <Icon name="upload" /> Upload a document…
+              </button>
+            </div>
+          ) : null}
+        </div>
         {docs.loading ? <Loading what="documents" /> : <ErrorNote error={docs.error} />}
-        {docs.data ? (
-          <DataTable caption="Employee documents">
-            <thead>
-              <tr>
-                <th scope="col">Title</th>
-                <th scope="col">Type</th>
-                <th scope="col">Version</th>
-                <th scope="col">Expires</th>
-                <th scope="col">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {docs.data.documents.length === 0 ? (
-                <tr>
-                  <td colSpan={5}>No documents yet.</td>
-                </tr>
-              ) : (
-                docs.data.documents.map((d) => (
-                  <tr key={d.id}>
-                    <th scope="row">{d.title}</th>
-                    <td>{statusLabel(d.docType)}</td>
-                    <td>{d.currentVersion}</td>
-                    <td>{d.expiresOn ? fmtDate(d.expiresOn) : ""}</td>
-                    <td>
-                      <div className="row">
-                        <button type="button" onClick={() => setOpen(d)} aria-label={`Download ${d.title}`}>
-                          Download
-                        </button>
-                        {canManage ? (
-                          <button type="button" onClick={() => setUpload({ versionOf: d })} aria-label={`Upload a new version of ${d.title}`}>
-                            New version
-                          </button>
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </DataTable>
+        {docs.data && list.length === 0 ? (
+          <div className="doc-empty">
+            <Icon name="directory" />
+            <p>No documents yet.</p>
+          </div>
         ) : null}
-        {canManage ? (
-          <button type="button" onClick={() => setUpload({})}>
-            Upload a document…
-          </button>
+        {list.length ? (
+          <ul className="doc-list" aria-label="Employee documents">
+            {list.map((d) => {
+              const left = d.expiresOn ? daysUntil(d.expiresOn) : null;
+              return (
+                <li key={d.id} className="doc-item">
+                  <span className={`doc-ic doc-ic-${d.docType}`} aria-hidden="true">
+                    <Icon name="directory" />
+                  </span>
+                  <div className="doc-main">
+                    <strong>{d.title}</strong>
+                    <span className="doc-sub">
+                      <span className="badge badge-info">{statusLabel(d.docType)}</span>
+                      <span className="muted sm">Version {d.currentVersion} · added {fmtDate(d.createdAt.slice(0, 10))}</span>
+                      {d.expiresOn ? (
+                        <span className={`badge ${left! < 0 ? "badge-danger" : left! <= 30 ? "badge-warn" : "badge-ok"}`}>
+                          {left! < 0 ? `Expired ${fmtDate(d.expiresOn)}` : `Expires ${fmtDate(d.expiresOn)}`}
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+                  <div className="doc-acts">
+                    <button type="button" onClick={() => setOpen(d)} aria-label={`Download ${d.title}`}>
+                      <Icon name="download" /> Download
+                    </button>
+                    {canManage ? (
+                      <button type="button" onClick={() => setUpload({ versionOf: d })} aria-label={`Upload a new version of ${d.title}`}>
+                        New version
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         ) : null}
-      </Card>
+      </section>
       {upload ? <UploadDialog emp={emp} versionOf={upload.versionOf} onClose={() => setUpload(null)} onSaved={() => { setUpload(null); docs.reload(); }} /> : null}
       {open ? <DownloadDialog doc={open} onClose={() => setOpen(null)} /> : null}
     </>
@@ -1186,23 +1356,34 @@ function UploadDialog({ emp, versionOf, onClose, onSaved }: { emp: Employee; ver
   return (
     <Dialog title={versionOf ? `New version of ${versionOf.title}` : "Upload a document"} onClose={onClose}>
       <Form label="Upload a document" onSubmit={save}>
-        <Field label="File" hint="PDF, PNG, JPEG or Word (.docx), up to 10 MB. It is checked for viruses and stored encrypted.">
-          {(p) => <input {...p} type="file" accept=".pdf,.png,.jpg,.jpeg,.docx" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />}
-        </Field>
-        {!versionOf ? (
-          <>
-            <SelectField label="Type" value={docType} onChange={setDocType} options={opts(["contract", "id_copy", "certificate", "medical", "other"])} />
-            <TextField label="Title" value={title} onChange={setTitle} hint="Defaults to the file name" />
-            <TextField label="Expires on (optional)" type="date" value={expires} onChange={setExpires} />
-          </>
-        ) : null}
+        <div className="chg">
+          <p className="chg-lead">
+            For <strong>{fullName(emp)}</strong> ({emp.employeeNo}).{versionOf ? ` The current version (${versionOf.currentVersion}) is kept in the history.` : ""}
+          </p>
+          <section className="chg-sec" aria-labelledby="up-file">
+            <h3 id="up-file">File</h3>
+            <Field label="File" hint="PDF, PNG, JPEG or Word (.docx), up to 10 MB. It is checked for viruses and stored encrypted.">
+              {(p) => <input {...p} className="up-file" type="file" accept=".pdf,.png,.jpg,.jpeg,.docx" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />}
+            </Field>
+          </section>
+          {!versionOf ? (
+            <section className="chg-sec" aria-labelledby="up-about">
+              <h3 id="up-about">About the document</h3>
+              <div className="chg-grid">
+                <SelectField label="Type" value={docType} onChange={setDocType} options={opts(["contract", "id_copy", "certificate", "medical", "other"])} />
+                <TextField label="Title" value={title} onChange={setTitle} hint="Defaults to the file name" />
+                <TextField label="Expires on (optional)" type="date" value={expires} onChange={setExpires} hint="For IDs, permits and certificates." />
+              </div>
+            </section>
+          ) : null}
+        </div>
         <ErrorNote error={act.error} />
-        <div className="row">
-          <button type="submit" className="primary" disabled={!file || act.busy}>
-            {act.busy ? "Uploading…" : "Upload"}
-          </button>
+        <div className="row chg-foot">
           <button type="button" onClick={onClose}>
             Cancel
+          </button>
+          <button type="submit" className="primary" disabled={!file || act.busy}>
+            {act.busy ? "Uploading…" : "Upload"}
           </button>
         </div>
       </Form>
@@ -1234,16 +1415,24 @@ function DownloadDialog({ doc, onClose }: { doc: DocRow; onClose: () => void }) 
         </>
       ) : (
         <Form label="Reason for downloading" onSubmit={ask}>
-          <Field label="Reason" hint="Required. Kept with the record of who opened the document.">
-            {(p) => <textarea {...p} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} />}
-          </Field>
+          <div className="chg">
+            <p className="chg-lead">
+              <Icon name="lock" /> Every download is recorded with who, when and why. The link works for 5 minutes.
+            </p>
+            <section className="chg-sec" aria-labelledby="dl-why">
+              <h3 id="dl-why">Reason</h3>
+              <Field label="Reason" hint="Required. Kept with the record of who opened the document.">
+                {(p) => <textarea {...p} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} />}
+              </Field>
+            </section>
+          </div>
           <ErrorNote error={act.error} />
-          <div className="row">
-            <button type="submit" className="primary" disabled={!reason.trim() || act.busy}>
-              {act.busy ? "Preparing…" : "Get download link"}
-            </button>
+          <div className="row chg-foot">
             <button type="button" onClick={onClose}>
               Cancel
+            </button>
+            <button type="submit" className="primary" disabled={!reason.trim() || act.busy}>
+              {act.busy ? "Preparing…" : "Get download link"}
             </button>
           </div>
         </Form>

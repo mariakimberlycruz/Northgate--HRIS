@@ -16,7 +16,8 @@ const t = (key: string, urgent: boolean, subject: string, body: string): Templat
   key, category: "workflow", urgent, subject, body, variables: VARS,
 });
 
-const DOC_VARS = ["employeeName", "docType", "expiresOn", "whenLine"] as const;
+const STEP_VARS = ["requesterName", "entityType", "approverName", "nextNames"] as const;
+const DOC_VARS =["employeeName", "docType", "expiresOn", "whenLine"] as const;
 const ANNOUNCEMENT_VARS = ["title", "body", "posterName"] as const;
 
 /** Built-in wording. A tenant may override subject and body per template; the variables cannot change. */
@@ -29,6 +30,10 @@ export const TEMPLATES: Record<string, TemplateDef> = Object.fromEntries(
     t("workflow.escalated", true, "Escalated to you: {{requesterName}}'s {{entityType}}",
       "Hello,\n\nThe {{entityType}} from {{requesterName}} was not decided in time and has been escalated to you. Please review it in Northgate HRIS as soon as you can."),
     t("workflow.approved", false, "Your {{entityType}} was approved", "Hello,\n\nGood news: your {{entityType}} has been approved. The details are below.\n{{reasonLine}}"),
+    // D264: one of several approvers approved; the request still waits for the next one
+    { key: "workflow.step_approved", category: "workflow" as const, urgent: false, subject: "{{approverName}} approved your {{entityType}}",
+      body: "Hello,\n\n{{approverName}} approved your {{entityType}}. It is not final yet: it now waits for {{nextNames}}. You will get another message when it is decided.",
+      variables: STEP_VARS },
     t("workflow.rejected", false, "Your {{entityType}} was rejected", "Hello,\n\nYour {{entityType}} was not approved. The details are below. If you have questions, please talk to your manager or HR.\n{{reasonLine}}"),
     t("workflow.cancelled", false, "Your {{entityType}} was cancelled", "Hello,\n\nYour {{entityType}} has been cancelled. The details are below.\n{{reasonLine}}"),
     t("workflow.expired", false, "Your {{entityType}} expired without a decision",

@@ -72,7 +72,7 @@ export function payslipSpec(settings: DocumentSettings, p: PayslipData): DocSpec
   if (L.showPayGroup) fields.push(["Pay group", p.payGroup]);
   fields.push(["Pay period", `${longDate(p.periodStart)} to ${longDate(p.periodEnd)}`], ["Pay date", longDate(p.payDate)]);
 
-  const blocks: Block[] = [{ type: "title", text: L.title }, { type: "fields", rows: fields, columns: 2 }];
+  const blocks: Block[] = [{ type: "title", text: L.title, eyebrow: "Payroll" }, { type: "fields", rows: fields, columns: 3, card: true }];
   if (L.layout === "compact") blocks.push({ type: "split", left: earnTable, right: dedTable });
   else blocks.push({ type: "table", ...earnTable }, { type: "table", ...dedTable });
   blocks.push({ type: "amount", label: "Net pay", value: `PHP ${money(p.net)}` });

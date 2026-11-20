@@ -44,6 +44,20 @@ const longDate = (iso: string | null | undefined): string => {
   const d = new Date(`${iso}T00:00:00Z`);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-PH", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 };
+/** "4 yrs, 8 mos" from one ISO date to another (whole months; under a month is "less than a month"). */
+export const serviceLength = (from: string | null | undefined, to: string): string => {
+  if (!from) return "";
+  const [fy, fm, fd] = from.split("-").map(Number) as [number, number, number];
+  const [ty, tm, td] = to.split("-").map(Number) as [number, number, number];
+  let months = (ty - fy) * 12 + (tm - fm) - (td < fd ? 1 : 0);
+  if (!Number.isFinite(months) || months < 0) return "";
+  if (months === 0) return "Less than a month";
+  const y = Math.floor(months / 12);
+  months %= 12;
+  return [y ? `${y} ${y === 1 ? "yr" : "yrs"}` : "", months ? `${months} ${months === 1 ? "mo" : "mos"}` : ""].filter(Boolean).join(", ");
+};
+const TYPE_LABEL: Record<string, string> = { regular: "Regular", probationary: "Probationary", project: "Project-based", casual: "Casual", contractual: "Contractual" };
+
 const money = (v: Decimal.Value) => {
   const [i, f] = new Decimal(v).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2).split(".");
   return `${i!.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${f}`;
@@ -56,21 +70,38 @@ export interface CoeContent {
   closing: string;
   referenceNo: string;
   date: Date;
+  /** Label and value pairs for the details box (D258), frozen when the certificate was issued; older certificates have none. */
+  details?: Array<[string, string]>;
+  /** The filled-in values (name, company, position, dates, purpose) printed in bold in the wording (D262), frozen at issue; older certificates have none. */
+  emphasis?: string[];
+}
+
+/** The filled-in values that are printed in bold inside the certificate's wording, as in the owner's template (D262). */
+export function coeEmphasis(v: Record<string, string | null | undefined>): string[] {
+  return [v["employee_name"], v["company_name"], v["position"] === "employee" ? null : v["position"], v["department"], v["date_hired"], v["date_separated"], v["purpose"]]
+    .map((x) => (x ?? "").trim())
+    .filter(Boolean);
 }
 
 /** The certificate as data for the shared renderer. */
 export function coeSpec(s: DocumentSettings, c: CoeContent): DocSpec {
   const blocks: Block[] = [
-    { type: "spacer", height: 18 },
-    { type: "title", text: c.title.toUpperCase(), subtitle: `Reference no. ${c.referenceNo}` },
-    { type: "spacer", height: 6 },
-    { type: "paragraph", text: "TO WHOM IT MAY CONCERN:", size: 11 },
-    { type: "paragraph", text: c.salarySentence ? `${c.body}\n\n${c.salarySentence}` : c.body, size: 11 },
-    { type: "paragraph", text: c.closing, size: 11 },
+    { type: "title", text: c.title, eyebrow: "Human Resources" },
+    // the issue date above the salutation, as in the owner's template (D261)
+    { type: "paragraph", text: longDate(businessDate(c.date)), size: 10.5, muted: true },
+    { type: "paragraph", text: "TO WHOM IT MAY CONCERN", size: 9.5, bold: true, spaced: true },
   ];
-  if (s.signatoryName) blocks.push({ type: "signature", name: s.signatoryName, ...(s.signatoryTitle ? { title: s.signatoryTitle } : {}) });
+  // the details box sits after the first paragraph of the wording, as in the owner's template
+  const [first, ...rest] = c.body.split(/\n{2,}/);
+  const em = c.emphasis?.length ? { emphasis: c.emphasis } : {};
+  blocks.push({ type: "paragraph", text: first ?? "", size: 11, ...em });
+  if (s.coe.showDetails && c.details && c.details.length > 0) blocks.push({ type: "spacer", height: 4 }, { type: "fields", rows: c.details, columns: 3, card: true });
+  const after = [rest.join("\n\n"), c.salarySentence ?? ""].filter((t) => t.trim()).join("\n\n");
+  if (after) blocks.push({ type: "paragraph", text: after, size: 11, ...em });
+  blocks.push({ type: "paragraph", text: c.closing, size: 11, ...em });
+  if (s.signatoryName) blocks.push({ type: "signature", name: s.signatoryName, ...(s.signatoryTitle ? { title: s.signatoryTitle } : {}), seal: true });
   else blocks.push({ type: "note", text: "No signatory is set for certificates. HR can add one in Settings > Documents and branding." });
-  return { branding: brandingOf(s), showLogo: s.coe.showLogo, paper: s.coe.paper, title: `${c.title} ${c.referenceNo}`, date: c.date, blocks };
+  return { branding: brandingOf(s), showLogo: s.coe.showLogo, paper: s.coe.paper, title: `${c.title} ${c.referenceNo}`, date: c.date, reference: c.referenceNo, footerNote: "Not valid without an authorized signature and the company seal. To verify, contact HR quoting the reference number.", blocks };
 }
 
 export interface CoeDeps {
@@ -208,6 +239,12 @@ export class CoeService {
         salarySentence: r["include_salary"] ? fillTemplate(settings.coe.salarySentence.replace(/\{\{\s*salary_monthly\s*\}\}/g, "[[salary]]"), values) : null,
         closing: fillTemplate(settings.coe.closing, values),
         referenceNo, issuedOn: today,
+        details: [
+          ["Employee no.", String(e["employee_no"] ?? "")], ["Position", job?.["position"] ?? ""], ["Department", job?.["department"] ?? ""],
+          ["Employment status", separated ? `Separated (${longDate(separated)})` : TYPE_LABEL[String(job?.["employment_type"] ?? "")] ?? ""],
+          ["Date hired", longDate(e["hired_s"])], ["Length of service", serviceLength(e["hired_s"], separated ?? today)],
+        ].filter(([, v]) => v) as Array<[string, string]>,
+        emphasis: coeEmphasis(values),
       };
       await tx.query(
         `UPDATE coe_request SET status = 'issued', decided_by = $2, decided_at = $3, decision_note = $4, snapshot = $5, salary_enc = $6, reference_no = $7, updated_by = $2 WHERE id = $1`,
@@ -229,7 +266,7 @@ export class CoeService {
         if (!e || e["id"] !== r["employee_id"]) throw notFound("Certificate request");
       }
       if (r["status"] !== "issued" || !r["snapshot"]) throw fail(409, "not_issued", "This certificate has not been issued.");
-      const snap = r["snapshot"] as { title: string; body: string; salarySentence: string | null; closing: string; referenceNo: string; issuedOn: string };
+      const snap = r["snapshot"] as { title: string; body: string; salarySentence: string | null; closing: string; referenceNo: string; issuedOn: string; details?: Array<[string, string]>; emphasis?: string[] };
       let salarySentence = snap.salarySentence;
       if (salarySentence !== null && r["salary_enc"]) {
         if (!this.d.sensitive) throw fail(503, "unavailable", "Salary cannot be read on this service.");
@@ -244,7 +281,7 @@ export class CoeService {
         );
       }
       const settings = await loadDocumentSettings(tx, tenantId);
-      const bytes = await renderPdf(coeSpec(settings, { title: snap.title, body: snap.body, salarySentence, closing: snap.closing, referenceNo: snap.referenceNo, date: new Date(`${snap.issuedOn}T00:00:00Z`) }));
+      const bytes = await renderPdf(coeSpec(settings, { title: snap.title, body: snap.body, salarySentence, closing: snap.closing, referenceNo: snap.referenceNo, date: new Date(`${snap.issuedOn}T00:00:00Z`), ...(snap.details ? { details: snap.details } : {}), ...(snap.emphasis ? { emphasis: snap.emphasis } : {}) }));
       return { bytes, fileName: `${snap.referenceNo}.pdf` };
     });
   }

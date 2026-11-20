@@ -366,6 +366,7 @@ export interface DirectoryItem {
 }
 export interface Overtime {
   id: string;
+  workflowInstanceId?: string | null;
   employeeId: string;
   workDate: string;
   minutes: number;
@@ -374,6 +375,7 @@ export interface Overtime {
 }
 export interface Correction {
   id: string;
+  workflowInstanceId?: string | null;
   employeeId: string;
   workDate: string;
   direction: string;

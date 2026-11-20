@@ -331,7 +331,7 @@ export function LoadState<T>({ l, what, empty, isEmpty }: { l: Loaded<T>; what: 
 // Lists and facts
 // ---------------------------------------------------------------------------------------------------------------------
 
-export function Item({ title, sub, lines, right, onPress, badge, left, accent, a11y }: { title: string; sub?: string | null; lines?: Array<string | null | false | undefined>; right?: ReactNode; onPress?: () => void; badge?: ReactNode; left?: ReactNode; accent?: Tone; a11y?: string }) {
+export function Item({ title, sub, lines, right, onPress, badge, left, accent, a11y, extra }: { title: string; sub?: string | null; lines?: Array<string | null | false | undefined>; right?: ReactNode; onPress?: () => void; badge?: ReactNode; left?: ReactNode; accent?: Tone; a11y?: string; /** shown under the lines, e.g. who approves (D264) */ extra?: ReactNode }) {
   const { c } = useTheme();
   const body = (
     <View style={[{ flexDirection: "row", gap: 10, paddingVertical: 10, alignItems: "center" }, accent ? { borderLeftWidth: 3, borderLeftColor: toneColors(c, accent).fg, paddingLeft: 8 } : null]}>
@@ -347,6 +347,7 @@ export function Item({ title, sub, lines, right, onPress, badge, left, accent, a
             {l as string}
           </T>
         ))}
+        {extra}
       </View>
       {right}
       {onPress ? <Ionicons name="chevron-forward" size={16} color={c.faint} /> : null}

@@ -52,6 +52,43 @@ export interface ReportDef {
   columns: ReportColumn[];
   params: Array<{ name: string; description: string }>;
   run(c: ReportContext): Promise<Row[]>;
+  /** The number cards on the PDF (D263), worked out from the rows: at most four. */
+  summary?: SummaryCard[];
+}
+
+/**
+ * One number card: the count of rows, the count of different values in a column, the sum of a column, or one column's sum as a percentage of
+ * another's. Sums are exact (decimal), never floating point.
+ */
+export type SummaryCard =
+  | { label: string; rows: true }
+  | { label: string; distinct: string }
+  | { label: string; sum: string }
+  | { label: string; percent: [string, string] };
+
+/** The cards for a report's rows. A card that needs a masked (or missing) column is left out. */
+export function summarize(cards: SummaryCard[] | undefined, columns: Array<{ key: string; type: ColumnType }>, rows: Row[], masked: string[]): Array<{ label: string; value: string }> {
+  const type = new Map(columns.map((c) => [c.key, c.type]));
+  const usable = (k: string) => type.has(k) && !masked.includes(k);
+  const total = (k: string): Decimal => rows.reduce<Decimal>((n, r) => (r[k] === null || r[k] === undefined || r[k] === "" ? n : n.plus(new Decimal(String(r[k])))), new Decimal(0));
+  const groups = (d: Decimal, places: number) => {
+    const [i, f] = d.toDecimalPlaces(places, Decimal.ROUND_HALF_UP).toFixed(places).split(".");
+    return `${i!.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${f ? `.${f}` : ""}`;
+  };
+  const show = (k: string, d: Decimal) => (type.get(k) === "money" ? `PHP ${groups(d, 2)}` : groups(d, d.isInteger() ? 0 : 2));
+  const out: Array<{ label: string; value: string }> = [];
+  for (const c of cards ?? []) {
+    if ("rows" in c) out.push({ label: c.label, value: groups(new Decimal(rows.length), 0) });
+    else if ("distinct" in c) {
+      if (usable(c.distinct)) out.push({ label: c.label, value: groups(new Decimal(new Set(rows.map((r) => String(r[c.distinct] ?? ""))).size), 0) });
+    } else if ("sum" in c) {
+      if (usable(c.sum)) out.push({ label: c.label, value: show(c.sum, total(c.sum)) });
+    } else if (usable(c.percent[0]) && usable(c.percent[1])) {
+      const den = total(c.percent[1]);
+      out.push({ label: c.label, value: `${den.isZero() ? "0.00" : groups(total(c.percent[0]).div(den).times(100), 2)}%` });
+    }
+  }
+  return out.slice(0, 4);
 }
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -113,6 +150,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: "headcount",
     title: "Headcount",
+    summary: [{ label: "People", sum: "headcount" }, { label: "Groups", rows: true }],
     description: "People employed on a date, grouped by department, status, employment type, company or branch.",
     permission: "report.read",
     columns: [{ key: "group", label: "Group", type: "text" }, { key: "headcount", label: "Headcount", type: "number" }],
@@ -129,6 +167,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: "employee_roster",
     title: "Employee roster",
+    summary: [{ label: "People", rows: true }, { label: "Departments", distinct: "department" }, { label: "Positions", distinct: "position" }],
     description: "Each person with department, position, status, hire date and basic rate. The basic rate is a salary field: only someone with the salary right sees it.",
     permission: "report.read",
     columns: [
@@ -162,6 +201,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: "turnover",
     title: "Turnover",
+    summary: [{ label: "Separations", sum: "separations" }, { label: "Average headcount", sum: "average_headcount" }, { label: "Turnover rate", percent: ["separations", "average_headcount"] }, { label: "Departments", rows: true }],
     description: "Separations in a period against average headcount (the headcount at the start and at the end of the period), by department.",
     permission: "report.read",
     columns: [
@@ -183,6 +223,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: "attendance_summary",
     title: "Attendance summary",
+    summary: [{ label: "People", rows: true }, { label: "Days absent", sum: "days_absent" }, { label: "Late minutes", sum: "late_minutes" }, { label: "Approved overtime minutes", sum: "ot_minutes_approved" }],
     description: "Days present, absent and on leave, late and undertime minutes, approved overtime and night minutes, per person, from computed attendance days.",
     permission: "report.read",
     columns: [
@@ -210,6 +251,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: "late_over_limit",
     title: "Late beyond the limit",
+    summary: [{ label: "People", rows: true }, { label: "Times late", sum: "times_late" }, { label: "Late minutes in all", sum: "late_minutes" }],
     description:
       "People who were late more times, or for more minutes in all, than the limit you set, between two dates, worst first. Late minutes are after the shift's grace period, from computed attendance days. The limits are your company's own policy; with no limit set, everyone late at least once is listed.",
     permission: "report.read",
@@ -264,6 +306,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: "leave_summary",
     title: "Leave summary",
+    summary: [{ label: "People", distinct: "employee_no" }, { label: "Leave types", distinct: "leave_type" }, { label: "Days used this year", sum: "used_ytd" }, { label: "Days left", sum: "balance" }],
     description: "Leave balance as of a date, and days accrued and used in that year, per person and leave type, from the leave ledger.",
     permission: "report.read",
     columns: [
@@ -291,6 +334,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: "payroll_cost_by_department",
     title: "Payroll cost by department",
+    summary: [{ label: "Gross pay", sum: "gross" }, { label: "Net pay", sum: "net" }, { label: "Employer cost", sum: "employer_cost" }, { label: "Employees", sum: "employees" }],
     description: "Gross pay, deductions, net pay and employer cost by department, from locked, paid and posted runs whose period ends in the range.",
     permission: "payroll.read",
     columns: [
@@ -306,6 +350,7 @@ export const REPORTS: ReportDef[] = [
   {
     key: "statutory_summary",
     title: "Statutory summary",
+    summary: [{ label: "Amount", sum: "amount" }, { label: "Agencies", distinct: "agency" }, { label: "Months", distinct: "month" }],
     description: "What was withheld or contributed for each agency (SSS, PhilHealth, Pag-IBIG, BIR) by month and part, from locked, paid and posted runs, for the components marked for remittance.",
     permission: "payroll.read",
     columns: [

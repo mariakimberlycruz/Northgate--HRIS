@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { renderPdf, type DocSpec } from "./render.js";
+import { emphasisRuns, renderPdf, type DocSpec } from "./render.js";
 import { coeLayout, fillTemplate, imageTypeOf, payslipLayout, withDefaults } from "./settings.js";
 
-// The shared PDF renderer and the document settings (D180). Made-up company and people only.
+// The shared PDF renderer (Inter embedded, D258) and the document settings (D180). Made-up company and people only.
 const logo = new Uint8Array(readFileSync(fileURLToPath(new URL("../../../apps/web/public/icon-192.png", import.meta.url))));
 const date = new Date("2026-10-20T00:00:00Z");
 const base = (blocks: DocSpec["blocks"], extra: Partial<DocSpec> = {}): DocSpec => ({
@@ -45,6 +45,61 @@ describe("renderPdf", () => {
   it("does not fail on characters the PDF font cannot draw, and works without a logo", async () => {
     const pdf = await renderPdf(base([{ type: "paragraph", text: "Peso ₱ 1,000 – Señora Peña 中文 😀" }], { branding: { legalName: "No Logo Inc.", primaryColor: "#ffffff" } }));
     expect((await PDFDocument.load(pdf)).getPageCount()).toBe(1);
+  });
+
+  it("draws the house look (D257): a reference in the band, a spaced label, a details card, a seal, and the stripe on every page", async () => {
+    const spec = base(
+      [
+        { type: "title", text: "Certificate of Employment", eyebrow: "Human Resources" },
+        { type: "fields", card: true, columns: 3, rows: [["Employee", "Ana Reyes"], ["Pay period", "October 1, 2026 to October 15, 2026"], ["Pay date", "October 20, 2026"]] },
+        { type: "paragraph", text: "TO WHOM IT MAY CONCERN", bold: true, spaced: true },
+        { type: "signature", name: "Liza Ramos", title: "HR Manager", seal: true },
+        { type: "table", columns: [{ label: "Name" }], rows: Array.from({ length: 60 }, (_, i) => [`Person ${i + 1}`]) },
+      ],
+      { reference: "COE-20261119-ABC123" },
+    );
+    const a = await renderPdf(spec);
+    expect(Buffer.compare(Buffer.from(a), Buffer.from(await renderPdf(spec)))).toBe(0);
+    const doc = await PDFDocument.load(a);
+    expect(doc.getPageCount()).toBeGreaterThan(1);
+  });
+
+  it("bolds the filled-in values inside a paragraph, whole words only (D262)", async () => {
+    expect(emphasisRuns("Juan Dela Cruz works as Engineer in Engineering since March 2, 2022.", ["Engineer", "Juan Dela Cruz", "March 2, 2022", ""])).toEqual([
+      { text: "Juan Dela Cruz", bold: true },
+      { text: " works as ", bold: false },
+      { text: "Engineer", bold: true },
+      { text: " in Engineering since ", bold: false },
+      { text: "March 2, 2022", bold: true },
+      { text: ".", bold: false },
+    ]);
+    expect(emphasisRuns("No values here.", [])).toEqual([{ text: "No values here.", bold: false }]);
+    const para = (emphasis?: string[]) => base([{ type: "paragraph", text: "This is to certify that Ana Reyes (sample) has been employed with Acme Demo Corporation as Project Engineer from March 2, 2022 to the present, and this sentence is long enough to wrap onto a second line.", ...(emphasis ? { emphasis } : {}) }]);
+    const plain = await renderPdf(para());
+    const rich = await renderPdf(para(["Ana Reyes (sample)", "Acme Demo Corporation", "Project Engineer", "March 2, 2022"]));
+    expect(Buffer.compare(Buffer.from(rich), Buffer.from(await renderPdf(para(["Ana Reyes (sample)", "Acme Demo Corporation", "Project Engineer", "March 2, 2022"]))))).toBe(0);
+    expect(Buffer.compare(Buffer.from(plain), Buffer.from(rich))).not.toBe(0);
+    expect((await PDFDocument.load(rich)).getPageCount()).toBe(1);
+  });
+
+  it("draws a cover page and number cards (D263); the cover is page 1 without a footer, in portrait and landscape", async () => {
+    for (const orientation of ["portrait", "landscape"] as const) {
+      const spec = base(
+        [
+          { type: "title", text: "Payroll cost by department", eyebrow: "Report" },
+          { type: "cards", items: [{ label: "Gross pay", value: "PHP 12,345,678.90" }, { label: "Net pay", value: "PHP 9,876,543.21", note: "after deductions" }, { label: "Employees", value: "1,234" }, { label: "Departments", value: "12" }] },
+          { type: "table", columns: [{ label: "Department" }], rows: [["Operations"]] },
+        ],
+        { orientation, cover: { category: "Payroll", title: "Payroll cost by department, a long title that needs two lines", subtitle: "What each department cost in the period.", meta: [["Prepared by", "Liza Ramos"], ["Period", "March 1, 2025 to March 31, 2025"], ["Date", "October 20, 2026"], ["Rows", "12"]] } },
+      );
+      const a = await renderPdf(spec);
+      expect(Buffer.compare(Buffer.from(a), Buffer.from(await renderPdf(spec)))).toBe(0);
+      const doc = await PDFDocument.load(a);
+      expect(doc.getPageCount()).toBe(2);
+    }
+    // more cards than fit side by side wrap onto a second row
+    const many = await renderPdf(base([{ type: "cards", items: Array.from({ length: 6 }, (_, i) => ({ label: `Card ${i + 1}`, value: String(i) })) }]));
+    expect((await PDFDocument.load(many)).getPageCount()).toBe(1);
   });
 
   it("ignores a broken logo instead of failing the document", async () => {
