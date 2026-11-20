@@ -124,10 +124,112 @@ const requestInput = z
   })
   .strict();
 
-export const CATEGORIES_201 = ["hiring", "identity", "government_tax", "education", "medical", "family", "employment", "discipline", "separation", "other"] as const;
+// -------------------------------------------------------------------------------------------------------------------------------
+// Settings and reminders (Slice 4)
+// -------------------------------------------------------------------------------------------------------------------------------
+
+export interface File201Settings {
+  reminderDays: number[];
+  remindEmployee: boolean;
+  warnOnRegularization: boolean;
+}
+export const DEFAULT_201_SETTINGS: File201Settings = { reminderDays: [7, 30], remindEmployee: true, warnOnRegularization: true };
+
+export async function loadSettings201(tx: Tx): Promise<File201Settings> {
+  const [s] = await tx.query(`SELECT reminder_days, remind_employee, warn_on_regularization FROM file201_settings WHERE deleted_at IS NULL`);
+  if (!s) return { ...DEFAULT_201_SETTINGS, reminderDays: [...DEFAULT_201_SETTINGS.reminderDays] };
+  return { reminderDays: (s["reminder_days"] as number[]).map(Number), remindEmployee: s["remind_employee"], warnOnRegularization: s["warn_on_regularization"] };
+}
+
+/**
+ * The daily reminder (run with the document expiry sweep): on each reminder day after a person's hire date, an incomplete file
+ * raises one notice to HR and, if the company wants it, one to the employee. Counts only, never document details. Once per day.
+ */
+export async function sweepReminders201(tx: Tx, tenantId: string, today: string, enqueue: (e: { tenantId: string; topic: string; dedupeKey: string; payload: Record<string, unknown> }) => Promise<void>): Promise<number> {
+  const s = await loadSettings201(tx);
+  if (s.reminderDays.length === 0) return 0;
+  const emps = await tx.query(
+    `SELECT id, tenant_id, user_id, company_id, (($1::date) - date_hired) AS days FROM employee
+      WHERE deleted_at IS NULL AND status IN ('pre_hire', 'active', 'on_leave') AND (($1::date) - date_hired) = ANY($2::int[])`,
+    [today, s.reminderDays],
+  );
+  if (emps.length === 0) return 0;
+  const lists = await buildChecklists(tx, emps, today);
+  let raised = 0;
+  for (const e of emps) {
+    const c = lists.get(e["id"])!;
+    if (c.complete >= c.required) continue;
+    const req = c.items.filter((i) => i.required);
+    const payload = {
+      employeeId: e["id"], daysSinceHire: Number(e["days"]), required: c.required, complete: c.complete,
+      missing: req.filter((i) => i.status === "missing" || i.status === "expired").length, awaitingVerification: req.filter((i) => i.status === "uploaded").length,
+    };
+    const targets: Array<{ topic: string; extra: Record<string, unknown> }> = [{ topic: "file201.missing", extra: {} }];
+    if (s.remindEmployee && e["user_id"]) targets.push({ topic: "file201.missing_self", extra: { userId: e["user_id"] } });
+    for (const t of targets) {
+      const dedupeKey = `${t.topic}:${e["id"]}:${today}`;
+      if ((await tx.query(`SELECT 1 FROM outbox WHERE dedupe_key = $1`, [dedupeKey])).length > 0) continue;
+      await enqueue({ tenantId, topic: t.topic, dedupeKey, payload: { ...payload, ...t.extra } });
+      raised++;
+    }
+  }
+  return raised;
+}
+
+const settingsInput = z
+  .object({
+    reminderDays: z.array(z.number().int().min(1).max(365)).max(10).optional(),
+    remindEmployee: z.boolean().optional(),
+    warnOnRegularization: z.boolean().optional(),
+  })
+  .strict();
+
+export const CATEGORIES_201 =["hiring", "identity", "government_tax", "education", "medical", "family", "employment", "discipline", "separation", "other"] as const;
 
 export class File201Service {
   constructor(private readonly d: { db: Db; clock: Clock }) {}
+
+  async settings(tenantId: string, principal: Principal): Promise<File201Settings> {
+    if (!authorize(principal, MANAGE, { tenantId }).allowed) throw forbidden();
+    return this.d.db.withTenant(tenantId, (tx) => loadSettings201(tx));
+  }
+
+  async setSettings(tenantId: string, principal: Principal, input: unknown): Promise<File201Settings> {
+    if (!authorize(principal, MANAGE, { tenantId }).allowed) throw forbidden();
+    const r = settingsInput.safeParse(input ?? {});
+    if (!r.success) throw fail(400, "validation_error", `Invalid request: ${r.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; ")}`);
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const before = await loadSettings201(tx);
+      const after: File201Settings = {
+        reminderDays: r.data.reminderDays ? [...new Set(r.data.reminderDays)].sort((a, b) => a - b) : before.reminderDays,
+        remindEmployee: r.data.remindEmployee ?? before.remindEmployee,
+        warnOnRegularization: r.data.warnOnRegularization ?? before.warnOnRegularization,
+      };
+      await tx.query(
+        `INSERT INTO file201_settings (id, tenant_id, reminder_days, remind_employee, warn_on_regularization, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$6)
+         ON CONFLICT (tenant_id) DO UPDATE SET reminder_days = EXCLUDED.reminder_days, remind_employee = EXCLUDED.remind_employee,
+           warn_on_regularization = EXCLUDED.warn_on_regularization, updated_by = EXCLUDED.updated_by, version = file201_settings.version + 1`,
+        [newId(), tenantId, after.reminderDays, after.remindEmployee, after.warnOnRegularization, principal.userId],
+      );
+      await recordAudit(tx, { tenantId, action: "file201.settings", entity: "file201_settings", entityId: null, actorUserId: principal.userId, before: { ...before }, after: { ...after }, occurredAt: this.d.clock.now() });
+      return after;
+    });
+  }
+
+  /**
+   * The warning shown when HR regularizes someone whose 201 file is incomplete (Part B: a warning, not a block). Empty when the file
+   * is complete, the company switched the warning off, or the caller may not see the file.
+   */
+  async regularizationWarnings(tenantId: string, principal: Principal, employeeId: string): Promise<Array<Record<string, unknown>>> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      if (!(await loadSettings201(tx)).warnOnRegularization) return [];
+      const emp = await this.employee(tx, employeeId);
+      if (!(await manages201(tx, principal, emp, this.today()))) return [];
+      const c = (await buildChecklists(tx, [emp], this.today())).get(emp["id"])!;
+      if (c.complete >= c.required) return [];
+      return [{ code: "file201_incomplete", required: c.required, complete: c.complete, percent: c.percent, message: `The 201 file is ${c.percent}% complete (${c.complete} of ${c.required} required documents verified). The regularization was recorded.` }];
+    });
+  }
 
   // -------------------------------------------------------------------------------------------------------------------------------
   // Category access (Slice 3): which roles open which category. Seen by those who manage the 201 file; changed by the owner only.

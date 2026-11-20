@@ -106,7 +106,11 @@ export class EmployeesController {
   @HttpCode(200)
   async event(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
-    return this.s.employees.recordEvent(principal.tenantId, principal, id, body);
+    const result = await this.s.employees.recordEvent(principal.tenantId, principal, id, body);
+    // a regularization of someone whose 201 file is incomplete is recorded, with a warning (D269, Slice 4; never a block)
+    const isRegularization = typeof body === "object" && body !== null && (body as Record<string, unknown>)["eventType"] === "regularization";
+    const warnings = isRegularization ? await this.s.file201.regularizationWarnings(principal.tenantId, principal, id) : [];
+    return warnings.length > 0 ? { ...result, warnings } : result;
   }
 
   @Get(":id/compensation")

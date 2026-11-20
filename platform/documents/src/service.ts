@@ -8,7 +8,7 @@ import type { FieldCipher } from "@northgate/platform-tenant";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
 import { DownloadTokenError, DOWNLOAD_TTL_MS, signDownloadToken, verifyDownloadToken } from "./token.js";
 import { DocumentTypeService } from "./types201.js";
-import { manages201 } from "./file201.js";
+import { manages201, sweepReminders201 } from "./file201.js";
 
 type Row = Record<string, any>;
 
@@ -414,8 +414,9 @@ export class DocumentService {
     return this.d.db.withTenant(tenantId, async (tx) => {
       const today = this.today();
       const docs = await tx.query(
-        `SELECT id, employee_id, doc_type, to_char(expires_on,'YYYY-MM-DD') AS exp_s, (expires_on - $1::date) AS days_left FROM document
-          WHERE deleted_at IS NULL AND status = 'active' AND expires_on IS NOT NULL AND (expires_on - $1::date) <= 30 ORDER BY expires_on, id`,
+        `SELECT d.id, d.employee_id, d.doc_type, t.name AS type_name, to_char(d.expires_on,'YYYY-MM-DD') AS exp_s, (d.expires_on - $1::date) AS days_left
+           FROM document d LEFT JOIN document_type t ON t.code = d.doc_type
+          WHERE d.deleted_at IS NULL AND d.status = 'active' AND d.expires_on IS NOT NULL AND (d.expires_on - $1::date) <= 30 ORDER BY d.expires_on, d.id`,
         [today],
       );
       let raised = 0;
@@ -426,10 +427,15 @@ export class DocumentService {
         if ((await tx.query(`SELECT 1 FROM outbox WHERE dedupe_key = $1`, [dedupeKey])).length > 0) continue;
         await this.d.outbox.enqueue(tx, {
           tenantId, topic: "document.expiring", dedupeKey,
-          payload: { documentId: d["id"], employeeId: d["employee_id"], docType: d["doc_type"], expiresOn: d["exp_s"], daysLeft, threshold },
+          // the type's name, so the notice reads "NBI clearance" rather than a code (D269)
+          payload: { documentId: d["id"], employeeId: d["employee_id"], docType: d["doc_type"], ...(d["type_name"] ? { docTypeName: d["type_name"] } : {}), expiresOn: d["exp_s"], daysLeft, threshold },
         });
         raised++;
       }
+      // the 201 file's missing-document reminders ride on the same daily job (D269, Slice 4)
+      raised += await sweepReminders201(tx, tenantId, today, async (e) => {
+        await this.d.outbox.enqueue(tx, e);
+      });
       return raised;
     });
   }

@@ -19,6 +19,8 @@ const t = (key: string, urgent: boolean, subject: string, body: string): Templat
 const STEP_VARS = ["requesterName", "entityType", "approverName", "nextNames"] as const;
 const DOC_VARS =["employeeName", "docType", "expiresOn", "whenLine"] as const;
 const ANNOUNCEMENT_VARS = ["title", "body", "posterName"] as const;
+// the 201 file's missing-document reminders (D269): counts only, never which documents or their contents
+const FILE201_VARS = ["employeeName", "daysSinceHire", "missing", "awaitingVerification", "complete", "required"] as const;
 
 /** Built-in wording. A tenant may override subject and body per template; the variables cannot change. */
 export const TEMPLATES: Record<string, TemplateDef> = Object.fromEntries(
@@ -40,6 +42,12 @@ export const TEMPLATES: Record<string, TemplateDef> = Object.fromEntries(
       "Your {{entityType}} expired because nobody was able to decide it in time. Please submit it again or contact HR.\n{{reasonLine}}"),
     { key: "document.expiring", category: "hr" as const, urgent: false, subject: "Document expiring: {{docType}} for {{employeeName}}",
       body: "A {{docType}} document for {{employeeName}} {{whenLine}}.\nOpen Northgate to review or replace it.", variables: DOC_VARS },
+    { key: "file201.missing", category: "hr" as const, urgent: false, subject: "201 file incomplete: {{employeeName}}",
+      body: "{{employeeName}} was hired {{daysSinceHire}} days ago and the 201 file is not complete: {{complete}} of {{required}} required documents are verified, {{missing}} are missing or expired and {{awaitingVerification}} wait for verification.\nOpen the person's 201 file in Northgate to request or verify them.",
+      variables: FILE201_VARS },
+    { key: "file201.missing_self", category: "hr" as const, urgent: false, subject: "Documents still needed for your 201 file",
+      body: "Hello,\n\nHR still needs {{missing}} document(s) for your 201 file. Open Northgate to see which ones, and upload any HR has asked you for.",
+      variables: FILE201_VARS },
     // a company announcement, sent to everyone it is for when it goes live (D198)
     { key: "announcement.published", category: "hr" as const, urgent: false, subject: "Announcement: {{title}}",
       body: "{{body}}\n\nPosted by {{posterName}}.", variables: ANNOUNCEMENT_VARS },

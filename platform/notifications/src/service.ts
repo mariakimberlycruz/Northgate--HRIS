@@ -113,13 +113,24 @@ const EVENTS: Record<string, EventSpec> = {
       const days = Number(p["daysLeft"]);
       return {
         employeeName: stripLineBreaks(e ? `${e["first_name"]} ${e["last_name"]}` : "an employee"),
-        docType: String(p["docType"] ?? "document").replace(/_/g, " "),
+        docType: stripLineBreaks(String(p["docTypeName"] ?? String(p["docType"] ?? "document").replace(/_/g, " "))),
         expiresOn: String(p["expiresOn"] ?? ""),
         whenLine: days > 0 ? `expires on ${p["expiresOn"]} (in ${days} day${days === 1 ? "" : "s"})` : days === 0 ? `expires today (${p["expiresOn"]})` : `expired on ${p["expiresOn"]}`,
       };
     },
   },
+  // the 201 file's missing-document reminders (D269): HR Admins get one per person, the person their own (counts only)
+  "file201.missing": { recipients: (_p, tx) => holdersOf(tx, "hr_admin"), vars: (p, tx) => file201Vars(p, tx) },
+  "file201.missing_self": { recipients: (p) => strings([p["userId"]]), vars: (p, tx) => file201Vars(p, tx) },
 };
+async function file201Vars(p: Row, tx: Tx): Promise<Record<string, string>> {
+  const [e] = isUuid(p["employeeId"]) ? await tx.query(`SELECT first_name, last_name FROM employee WHERE id = $1`, [p["employeeId"]]) : [];
+  const n = (k: string) => String(Number(p[k] ?? 0));
+  return {
+    employeeName: stripLineBreaks(e ? `${e["first_name"]} ${e["last_name"]}` : "an employee"),
+    daysSinceHire: n("daysSinceHire"), missing: n("missing"), awaitingVerification: n("awaitingVerification"), complete: n("complete"), required: n("required"),
+  };
+}
 /** The calendar date in Manila, for "current" employment rows. */
 const manilaDate = (d: Date): string => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(d);
 /** An announcement as it is now, with who posted it; null when it was deleted, has not gone live yet, or has expired. */

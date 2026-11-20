@@ -79,6 +79,18 @@ export class DocumentTypesController {
 
   // --- access and deletion (Slice 3) ----------------------------------------------------------------------------------------------
 
+  @Get("file201/settings")
+  async settings(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.file201.settings(principal.tenantId, principal);
+  }
+
+  @Put("file201/settings")
+  async setSettings(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.file201.setSettings(principal.tenantId, principal, body);
+  }
+
   @Get("file201/category-access")
   async categoryAccess(@Req() req: HttpRequest) {
     const { principal } = authOf(req);
