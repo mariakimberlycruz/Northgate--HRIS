@@ -74,6 +74,8 @@ export const PERMISSIONS = [
   "coe.request",
   "coe.manage",
   "document.manage",
+  // the 201 file: the company's document types and who must have which (D269)
+  "file201.manage",
 ] as const;
 const KNOWN = new Set<string>(PERMISSIONS);
 // rules.verify belongs to the platform: the vendor's payroll specialist verifies statutory rules for every tenant
@@ -114,6 +116,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "coe.request", scope: "own" },
       { permission: "coe.manage", scope: "tenant" },
       { permission: "document.manage", scope: "tenant" },
+      { permission: "file201.manage", scope: "tenant" },
       { permission: "user.read", scope: "tenant" },
       { permission: "user.manage", scope: "tenant" },
       { permission: "role.read", scope: "tenant" },
@@ -160,6 +163,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "coe.request", scope: "own" },
       { permission: "coe.manage", scope: "tenant" },
       { permission: "document.manage", scope: "tenant" },
+      { permission: "file201.manage", scope: "company" },
       { permission: "user.read", scope: "company" },
       { permission: "user.manage", scope: "company" },
       { permission: "role.read", scope: "company" },

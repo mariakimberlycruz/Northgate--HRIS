@@ -35,6 +35,8 @@ export class ProvisioningService {
       const { inviteToken } = await this.db.withTenant(tenantId, async (tx) => {
         await createTenantDataKey(tx, this.kms, tenantId);
         await seedRoles(tx, tenantId, kind);
+        // the 201 file's starting catalogue of document types (D269), unconfirmed by counsel; the company edits it from there
+        await tx.query(`SELECT seed_document_types_201($1)`, [tenantId]);
         const invite = await this.users.inviteInTx(tx, tenantId, {
           email: input.ownerEmail,
           displayName: input.ownerName,

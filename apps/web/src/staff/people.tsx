@@ -69,6 +69,11 @@ const EMPLOYMENT_TYPES = ["regular", "probationary", "project", "casual", "contr
 const STATUSES = ["pre_hire", "active", "on_leave", "separated"];
 const fullName = (e: Pick<Employee, "firstName" | "middleName" | "lastName">) => [e.firstName, e.middleName, e.lastName].filter(Boolean).join(" ");
 const opts = (list: string[]) => list.map((v) => ({ value: v, label: statusLabel(v) }));
+
+/** The company's own document types (D269): the upload picker and the type names on the list come from here, not a fixed list. */
+interface DocTypeRow { code: string; name: string; category: string }
+const useDocTypes = () => useLoad(() => request<{ documentTypes: DocTypeRow[] }>("GET", "/v1/document-types").then((r) => r.documentTypes), []);
+const docTypeName = (types: DocTypeRow[] | null, code: string): string => types?.find((t) => t.code === code)?.name ?? statusLabel(code);
 const orgOpts = (list: OrgLists[keyof OrgLists]) => list.map((i) => ({ value: i.id, label: orgLabel(i) }));
 const REVEAL_FIELDS: Array<{ key: string; label: string }> = [
   { key: "sss_no", label: "SSS number" },
@@ -1256,6 +1261,7 @@ function DocumentsTab({ me, emp }: { me: Me; emp: Employee }) {
   const canManage = me.permissions.includes("employee.manage");
   const [upload, setUpload] = useState<{ versionOf?: DocRow } | null>(null);
   const [open, setOpen] = useState<DocRow | null>(null);
+  const docTypes = useDocTypes();
   const list = docs.data?.documents ?? [];
   const expiring = list.filter((d) => d.expiresOn && daysUntil(d.expiresOn) <= 30).length;
   return (
@@ -1295,7 +1301,7 @@ function DocumentsTab({ me, emp }: { me: Me; emp: Employee }) {
                   <div className="doc-main">
                     <strong>{d.title}</strong>
                     <span className="doc-sub">
-                      <span className="badge badge-info">{statusLabel(d.docType)}</span>
+                      <span className="badge badge-info">{docTypeName(docTypes.data, d.docType)}</span>
                       <span className="muted sm">Version {d.currentVersion} · added {fmtDate(d.createdAt.slice(0, 10))}</span>
                       {d.expiresOn ? (
                         <span className={`badge ${left! < 0 ? "badge-danger" : left! <= 30 ? "badge-warn" : "badge-ok"}`}>
@@ -1333,6 +1339,7 @@ function UploadDialog({ emp, versionOf, onClose, onSaved }: { emp: Employee; ver
   const [expires, setExpires] = useState("");
   const [result, setResult] = useState<string | null>(null);
   const act = useAction();
+  const docTypes = useDocTypes();
   async function save() {
     if (!file) return;
     const contentBase64 = await readBase64(file);
@@ -1370,7 +1377,7 @@ function UploadDialog({ emp, versionOf, onClose, onSaved }: { emp: Employee; ver
             <section className="chg-sec" aria-labelledby="up-about">
               <h3 id="up-about">About the document</h3>
               <div className="chg-grid">
-                <SelectField label="Type" value={docType} onChange={setDocType} options={opts(["contract", "id_copy", "certificate", "medical", "other"])} />
+                <SelectField label="Type" value={docType} onChange={setDocType} options={(docTypes.data ?? []).map((t) => ({ value: t.code, label: t.name }))} />
                 <TextField label="Title" value={title} onChange={setTitle} hint="Defaults to the file name" />
                 <TextField label="Expires on (optional)" type="date" value={expires} onChange={setExpires} hint="For IDs, permits and certificates." />
               </div>

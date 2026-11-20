@@ -12,6 +12,7 @@ import { UsersController } from "./controllers/users.controller.js";
 import { EmployeeAccountsController } from "./controllers/employee-accounts.controller.js";
 import { WorkflowController } from "./controllers/workflow.controller.js";
 import { DocumentsController } from "./controllers/documents.controller.js";
+import { DocumentTypesController } from "./controllers/document-types.controller.js";
 import { AttendanceController } from "./controllers/attendance.controller.js";
 import { LeaveController } from "./controllers/leave.controller.js";
 import { PayrollController } from "./controllers/payroll.controller.js";
@@ -56,6 +57,7 @@ export class AppModule {
         MailSettingsController,
         CoeController,
         DocumentsController,
+        DocumentTypesController,
         RulesController,
         LeaveController,
         AttendanceController,

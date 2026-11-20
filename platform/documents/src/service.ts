@@ -7,11 +7,11 @@ import type { OutboxService } from "@northgate/platform-jobs";
 import type { FieldCipher } from "@northgate/platform-tenant";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
 import { DownloadTokenError, DOWNLOAD_TTL_MS, signDownloadToken, verifyDownloadToken } from "./token.js";
+import { DocumentTypeService } from "./types201.js";
 
 type Row = Record<string, any>;
 
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
-const DOC_TYPES = ["contract", "id_copy", "certificate", "medical", "other"];
 
 interface FileKind {
   magic: (b: Buffer) => boolean;
@@ -118,7 +118,8 @@ export class DocumentService {
     let title: string | undefined;
     let expiresOn: string | null = null;
     if (isNew) {
-      if (typeof input.docType !== "string" || !DOC_TYPES.includes(input.docType)) throw fail(400, "validation_error", `Invalid request: docType must be one of ${DOC_TYPES.join(", ")}.`);
+      // the code's shape only; that it is one of the company's active types is checked against the database (D269)
+      if (typeof input.docType !== "string" || !/^[a-z0-9_]{2,40}$/.test(input.docType)) throw fail(400, "validation_error", "Invalid request: docType must be the code of one of the company's document types.");
       docType = input.docType;
       if (typeof input.title !== "string" || input.title.trim().length < 1 || input.title.trim().length > 200) throw fail(400, "validation_error", "Invalid request: title must be 1 to 200 characters.");
       title = input.title.trim();
@@ -159,6 +160,9 @@ export class DocumentService {
       return e;
     });
     const p = this.prepare(input, true);
+    // an active type of this company, checked before the file is scanned
+    const known = await this.d.db.withTenant(tenantId, (tx) => DocumentTypeService.activeCode(tx, p.docType));
+    if (!known) throw fail(400, "validation_error", "Invalid request: docType is not one of the company's active document types.");
     const scanStatus = await this.scan(tenantId, principal, emp["id"], p.bytes);
 
     return this.d.db.withTenant(tenantId, async (tx) => {

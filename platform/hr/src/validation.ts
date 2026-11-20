@@ -9,7 +9,6 @@ const uuid = z.string().regex(UUID, "not a UUID");
 export const EMPLOYMENT_TYPES = ["regular", "probationary", "project", "casual", "contractual"] as const;
 export const EVENT_TYPES = ["promotion", "transfer", "regularization", "separation", "correction"] as const;
 export const PAY_BASES = ["monthly", "daily", "hourly"] as const;
-export const DOC_TYPES = ["contract", "id_copy", "certificate", "medical", "other"] as const;
 
 export type GovKey = "sssNo" | "philhealthNo" | "pagibigNo" | "tin";
 export const GOV_KEYS: readonly GovKey[] = ["sssNo", "philhealthNo", "pagibigNo", "tin"];

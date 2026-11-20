@@ -457,8 +457,14 @@ function CompensationSheet({ emp, onClose, onSaved }: { emp: Employee; onClose: 
   );
 }
 
+/** The company's own document types (D269): the upload picker and the type names on the list come from here, not a fixed list. */
+interface DocTypeRow { code: string; name: string; category: string }
+const useDocTypes = () => useLoad(() => request<{ documentTypes: DocTypeRow[] }>("GET", "/v1/document-types").then((r) => r.documentTypes), []);
+const docTypeName = (types: DocTypeRow[] | null, code: string): string => types?.find((t) => t.code === code)?.name ?? statusLabel(code);
+
 function DocumentsTab({ me, emp }: { me: Me; emp: Employee }) {
   const docs = useLoad(() => request<{ documents: DocRow[] }>("GET", `/v1/employees/${emp.id}/documents`), [emp.id]);
+  const docTypes = useDocTypes();
   const canManage = me.permissions.includes("employee.manage");
   const [upload, setUpload] = useState<{ versionOf?: DocRow } | null>(null);
   const [open, setOpen] = useState<DocRow | null>(null);
@@ -468,7 +474,7 @@ function DocumentsTab({ me, emp }: { me: Me; emp: Employee }) {
         <LoadState l={docs} what="documents" empty="No documents yet." isEmpty={(d) => d.documents.length === 0} />
         <List>
           {docs.data?.documents.map((d) => (
-            <Item key={d.id} title={d.title} sub={`${statusLabel(d.docType)} · version ${d.currentVersion}${d.expiresOn ? ` · expires ${fmtDate(d.expiresOn)}` : ""}`} right={<View style={{ gap: 6 }}><Button small icon="download-outline" label="Get" a11y={`Download ${d.title}`} onPress={() => setOpen(d)} />{canManage ? <Button small kind="ghost" label="New version" a11y={`Upload a new version of ${d.title}`} onPress={() => setUpload({ versionOf: d })} /> : null}</View>} />
+            <Item key={d.id} title={d.title} sub={`${docTypeName(docTypes.data, d.docType)} · version ${d.currentVersion}${d.expiresOn ? ` · expires ${fmtDate(d.expiresOn)}` : ""}`} right={<View style={{ gap: 6 }}><Button small icon="download-outline" label="Get" a11y={`Download ${d.title}`} onPress={() => setOpen(d)} />{canManage ? <Button small kind="ghost" label="New version" a11y={`Upload a new version of ${d.title}`} onPress={() => setUpload({ versionOf: d })} /> : null}</View>} />
           ))}
         </List>
       </Card>
@@ -485,6 +491,7 @@ function UploadSheet({ emp, versionOf, onClose, onSaved }: { emp: Employee; vers
   const [expires, setExpires] = useState("");
   const [result, setResult] = useState<string | null>(null);
   const act = useAction();
+  const docTypes = useDocTypes();
   async function pick() {
     const r = await DocumentPicker.getDocumentAsync({ type: ["application/pdf", "image/png", "image/jpeg", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"], copyToCacheDirectory: true });
     if (!r.canceled && r.assets[0]) setFile({ uri: r.assets[0].uri, name: r.assets[0].name, mimeType: r.assets[0].mimeType ?? "application/octet-stream", ...(r.assets[0].file ? { blob: r.assets[0].file } : {}) });
@@ -513,7 +520,7 @@ function UploadSheet({ emp, versionOf, onClose, onSaved }: { emp: Employee; vers
       <T v="small">PDF, PNG, JPEG or Word (.docx), up to 10 MB. It is checked for viruses and stored encrypted.</T>
       {!versionOf ? (
         <>
-          <SelectField label="Type" value={docType} onChange={setDocType} options={opts(["contract", "id_copy", "certificate", "medical", "other"])} />
+          <SelectField label="Type" value={docType} onChange={setDocType} options={(docTypes.data ?? []).map((t) => ({ value: t.code, label: t.name }))} />
           <TextField label="Title" hint="Defaults to the file name" value={title} onChange={setTitle} />
           <DateField label="Expires on (optional)" value={expires} onChange={setExpires} optional />
         </>

@@ -1,7 +1,7 @@
 import { createKms, type EmailAdapter, type KmsAdapter, type KmsOptions, type KmsProvider, type ScanAdapter, type StorageAdapter } from "@northgate/platform-adapters";
 import { AuditChainVerifier, AuditViewer, SensitiveReader } from "@northgate/platform-audit";
 import { Db, systemClock, type Clock } from "@northgate/platform-db";
-import { CoeService, DocumentService, DocumentSettingsService } from "@northgate/platform-documents";
+import { CoeService, DocumentService, DocumentSettingsService, DocumentTypeService } from "@northgate/platform-documents";
 import { AttendanceService } from "@northgate/platform-attendance";
 import { LeaveService } from "@northgate/platform-leave";
 import { IntegrationService, type WebhookTransport } from "@northgate/platform-integration";
@@ -82,6 +82,7 @@ export interface Services {
   /** The organization upload and download (D208). */
   orgImport: OrgImportService;
   documents: DocumentService;
+  documentTypes: DocumentTypeService;
   documentSettings: DocumentSettingsService;
   coe: CoeService;
   rules: RuleService;
@@ -152,6 +153,7 @@ export function buildServices(o: ServicesOptions): Services {
     imports: new EmployeeImportService(db, clock, employees, attendance, new OrgService(db, clock), workflow),
     orgImport: new OrgImportService(db, clock, new OrgService(db, clock), employees),
     documents: new DocumentService({ db, clock, cipher, outbox, storage: o.storage ?? null, scanner: o.scanner ?? null, secret: o.jwtSecret }),
+    documentTypes: new DocumentTypeService({ db, clock }),
     documentSettings: new DocumentSettingsService({ db, clock }),
     coe: new CoeService({ db, clock, cipher, sensitive }),
     rules,

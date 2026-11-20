@@ -48,7 +48,11 @@ beforeAll(async () => {
   const bDoc = await ctx.services.documents.upload(B.tenantId, bOwnerP, bEmp, {
     docType: "contract", title: "Contract", contentType: "application/pdf", filename: "c.pdf", content: Buffer.from("%PDF-1.4 b-tenant"),
   });
-  for (const p of ["", "/employment", "/events", "/compensation", "/reveal", "/documents"]) targets[`/v1/employees/{id}${p}`] = bEmp;
+  for (const p of ["", "/employment", "/events", "/compensation", "/reveal", "/documents", "/document-requirements"]) targets[`/v1/employees/{id}${p}`] = bEmp;
+  // the 201 file's document types and requirement rules (D270)
+  const bDocType = (await ctx.services.documentTypes.list(B.tenantId, bOwnerP))[0]!.id;
+  targets["/v1/document-types/{id}"] = bDocType;
+  targets["/v1/document-requirement-rules/{id}"] = (await ctx.services.documentTypes.createRule(B.tenantId, bOwnerP, { documentTypeId: bDocType, positionId: bPos, requirement: "required" })).id;
   // privacy objects that belong to tenant B (a request, a breach); a retention class is not an object of anyone's, so an unknown one stands in
   const bPrivReq = await ctx.services.privacy.requests.create(B.tenantId, bOwnerP, { employeeId: bEmp, requestType: "access", channel: "email", details: "B company request" });
   const bBreach = await ctx.services.privacy.breaches.create(B.tenantId, bOwnerP, { title: "B company breach", description: "Nothing real", breachKind: "availability" });
