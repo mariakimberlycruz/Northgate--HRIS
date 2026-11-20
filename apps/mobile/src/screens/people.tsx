@@ -535,7 +535,7 @@ function UploadSheet({ emp, versionOf, onClose, onSaved }: { emp: Employee; vers
   );
 }
 
-function DownloadSheet({ doc, onClose }: { doc: DocRow; onClose: () => void }) {
+export function DownloadSheet({ doc, onClose }: { doc: Pick<DocRow, "id" | "title">; onClose: () => void }) {
   const [reason, setReason] = useState("");
   const act = useAction();
   async function get() {

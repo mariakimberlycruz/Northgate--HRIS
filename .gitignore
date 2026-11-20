@@ -22,6 +22,8 @@ Thumbs.db
 *.tfvars.json
 .env.local
 secrets/
+# ...except the secrets adapter's source code, which holds no secrets (it reads them from the environment)
+!platform/adapters/src/secrets/
 # Build info and caches
 *.tsbuildinfo
 .vitest-cache/

@@ -1,4 +1,4 @@
-// The 201 file (D269, D270): the employee's personnel-file checklist. Pure helpers (no React Native) shared by the employee's own
+// The 201 file (D269, D272): the employee's personnel-file checklist. Pure helpers (no React Native) shared by the employee's own
 // "My 201 file" screen and HR's "201 file" tab on the employee profile, so they are unit tested with `npm test`.
 
 export type File201Status = "missing" | "uploaded" | "verified" | "expiring" | "expired";

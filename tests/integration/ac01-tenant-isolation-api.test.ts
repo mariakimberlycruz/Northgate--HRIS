@@ -49,7 +49,7 @@ beforeAll(async () => {
     docType: "contract", title: "Contract", contentType: "application/pdf", filename: "c.pdf", content: Buffer.from("%PDF-1.4 b-tenant"),
   });
   for (const p of ["", "/employment", "/events", "/compensation", "/reveal", "/documents", "/document-requirements", "/file201", "/file201/export", "/document-requests"]) targets[`/v1/employees/{id}${p}`] = bEmp;
-  // the 201 file's document types and requirement rules (D270)
+  // the 201 file's document types and requirement rules (D272)
   const bDocType = (await ctx.services.documentTypes.list(B.tenantId, bOwnerP))[0]!.id;
   targets["/v1/document-types/{id}"] = bDocType;
   const bRequest = (await ctx.services.file201.createRequest(B.tenantId, bOwnerP, bEmp, { documentTypeId: bDocType })).id;

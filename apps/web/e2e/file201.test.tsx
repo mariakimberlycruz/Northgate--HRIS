@@ -4,9 +4,9 @@ import { createTestContext, type TestContext, type TestTenant, type TestUser } f
 import { expectAccessible, openApp, type Page } from "./driver";
 
 // The 201 file on the website (D269), end to end: the real web app, the real API, the real database.
-//   HR: the profile's "201 file" tab (completion, upload with the type chosen, verify, request, cancel a request, download, export),
+//   HR: the profile's "201 file" tab (completion, upload with the type chosen, verify, request, cancel a request, download, delete, export),
 //       the regularization warning, the "201 files" list and its Incomplete filter, the reports, and the settings.
-//   The employee: "My 201 file", the open request, and uploading the requested document.
+//   The employee: "My 201 file", the open request, uploading the requested document, and downloading their own document.
 //   A manager and a payroll officer: no 201 tab and no 201 actions.
 // Every screen gets the accessibility scan (axe) and the keyboard checks. Synthetic people only.
 let ctx: TestContext;
@@ -135,6 +135,26 @@ describe("HR: the 201 file tab on the profile", () => {
     await p.waitFor(() => !dialog(p), "the dialog closed");
   });
 
+  it("deletes a document only after a reason; the line goes back to missing and the delete is recorded", async () => {
+    const up = await api("POST", `/v1/employees/${anaId}/documents`, { docType: "id_copy", title: "Wrong person's ID", ...pdfBody("id-copy") });
+    expect(up.status, JSON.stringify(up.body)).toBe(201);
+    await p.go(`#/people/${anaId}`);
+    await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Ana Reyes", "the profile");
+    await p.click(p.link("201 file"));
+    await p.waitFor(() => row(p, "id_copy")?.textContent?.includes("Uploaded, not verified"), "the uploaded document");
+    await p.click(p.button(`Delete ${typeName["id_copy"]}`));
+    expect(await p.axe()).toEqual([]);
+    expect(p.keyboardChecks()).toEqual([]);
+    expect((p.button("Delete document") as HTMLButtonElement).disabled).toBe(true);
+    await p.type(p.field("Reason"), "Uploaded to the wrong employee");
+    await p.click(p.button("Delete document"));
+    await p.waitFor(() => !dialog(p) && p.text().includes("was deleted."), "the delete confirmed");
+    await p.waitFor(() => row(p, "id_copy")?.textContent?.includes("Missing"), "the line back to missing");
+    expect(() => p.button(`Delete ${typeName["id_copy"]}`)).toThrow();
+    const audit = (await ctx.admin.query(`SELECT reason FROM audit_log WHERE tenant_id = $1 AND action = 'document.delete' AND entity_id = $2`, [T.tenantId, up.body.id])).rows;
+    expect(audit.map((r) => r.reason)).toEqual(["Uploaded to the wrong employee"]);
+  });
+
   it("regularizing someone with an incomplete file shows the warning, and the change is still recorded", async () => {
     await p.click(p.link("Employment history"));
     await p.click(p.button("Record a change…"));
@@ -248,6 +268,16 @@ describe("The employee: My 201 file", () => {
     await p.waitFor(() => p.text().includes("Nothing to upload right now."), "the request closed");
     const nbi = ((await api("GET", `/v1/employees/${anaId}/file201`)).body.items as Array<{ code: string; status: string }>).find((i) => i.code === "nbi_clearance");
     expect(nbi?.status).toBe("uploaded");
+
+    // the employee opens their own document: a reason, then a short-lived link that works
+    await p.click(await p.waitFor(() => p.host.querySelector<HTMLButtonElement>(`button[aria-label='Download ${typeName["nbi_clearance"]}']`), "the download button"));
+    expect(await p.axe()).toEqual([]);
+    await p.type(p.field("Reason"), "My own copy");
+    await p.click(p.button("Get download link"));
+    const a = await p.waitFor(() => p.host.querySelector<HTMLAnchorElement>("a[download]"), "the download link");
+    expect((await fetch(a.getAttribute("href")!)).status).toBe(200);
+    await p.click(p.button("Close"));
+    expect(() => p.button(/^Delete/)).toThrow();
   });
 });
 

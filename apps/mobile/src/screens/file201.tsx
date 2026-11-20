@@ -7,8 +7,9 @@ import { canRequest, canVerify, completionLine, groupByCategory, openRequests, s
 import { fmtDate, fmtInstant } from "../lib/format";
 import { Badge, Body, Button, Card, Confirm, DateField, Empty, ErrorNote, FormSheet, Item, List, LoadState, Note, Sheet, T, TextField, toneColors, useAction, useLoad } from "../ui/kit";
 import { useTheme } from "../ui/theme";
+import { DownloadSheet } from "./people";
 
-// The 201 file (D269, D270) on the phone. "My 201 file" for the employee: how complete it is, the checklist by category, and what HR
+// The 201 file (D269, D272) on the phone. "My 201 file" for the employee: how complete it is, the checklist by category, and what HR
 // asked for, each with an Upload button (the upload waits for HR to verify it). The "201 file" tab on HR's employee profile: the same
 // checklist, with Verify on uploaded documents (never on your own file) and Request on missing or expired ones.
 
@@ -88,6 +89,7 @@ function MyFile201({ employeeId }: { employeeId: string }) {
   const file = useFile201(employeeId);
   const reqs = useRequests(employeeId);
   const [upload, setUpload] = useState<DocRequest | null>(null);
+  const [download, setDownload] = useState<File201Item | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const open = openRequests(reqs.data ?? []);
   const itemFor = (r: DocRequest) => file.data?.items.find((i) => i.documentTypeId === r.documentTypeId);
@@ -111,7 +113,14 @@ function MyFile201({ employeeId }: { employeeId: string }) {
           ))}
         </List>
       </Card>
-      {file.data ? <Checklist file={file.data} requests={reqs.data ?? []} /> : null}
+      {file.data ? (
+        <Checklist
+          file={file.data}
+          requests={reqs.data ?? []}
+          right={(item) => (item.documentId ? <Button small icon="download-outline" label="Download" a11y={`Download ${item.name}`} onPress={() => setDownload(item)} /> : null)}
+        />
+      ) : null}
+      {download?.documentId ? <DownloadSheet doc={{ id: download.documentId, title: download.title ?? download.name }} onClose={() => setDownload(null)} /> : null}
       {upload ? (
         <RequestUploadSheet
           req={upload}

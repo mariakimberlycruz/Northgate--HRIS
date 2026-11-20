@@ -30,7 +30,7 @@ const ess: RouteDef[] = [
   { pattern: "/team", label: "My team", section: "ess", menu: true, icon: "people-circle-outline", gate: (m) => m.isManager, render: ({ me }) => <TeamScreen me={me} /> },
   { pattern: "/directory", label: "Directory", section: "ess", menu: true, icon: "book-outline", gate: can("directory.read"), render: ({ query }) => <DirectoryScreen {...(query["q"] ? { initial: query["q"] } : {})} /> },
   { pattern: "/notifications", label: "Notifications", section: "ess", menu: true, icon: "notifications-outline", gate: anyone, render: () => <NotificationsScreen /> },
-  { pattern: "/my-file", label: "My 201 file", section: "ess", menu: true, icon: "folder-open-outline", gate: (m) => m.employee !== null, render: ({ me }) => <MyFile201Screen me={me} /> },
+  { pattern: "/my-201", label: "My 201 file", section: "ess", menu: true, icon: "folder-open-outline", gate: (m) => m.employee !== null, render: ({ me }) => <MyFile201Screen me={me} /> },
   { pattern: "/my-data", label: "My data", section: "ess", menu: true, icon: "finger-print-outline", gate: (m) => m.employee !== null, render: () => <MyDataScreen /> },
   { pattern: "/more", label: "More", section: "ess", gate: anyone, render: ({ me }) => <MoreScreen me={me} /> },
 ];

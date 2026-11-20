@@ -6,7 +6,7 @@ import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, Statu
 import { DownloadDialog, UploadDialog, type Employee } from "./people";
 import { nameIn, orgLabel, readBase64, useOrg } from "./shared";
 
-// The 201 file (D269/D270): each employee's personnel-file checklist, HR's verification and requests, the printable 201 file, the HR list
+// The 201 file (D269/D272): each employee's personnel-file checklist, HR's verification and requests, the printable 201 file, the HR list
 // of files with their completion and the reports, the settings (document types, requirement rules, reminders, category access), and the
 // employee's own "My 201 file". The API decides who may see and do what; these screens only leave out what the person cannot use.
 // A document counts toward completion only once HR has verified it. Every type is marked "Unconfirmed by counsel" until counsel says so.
@@ -167,6 +167,8 @@ export function File201Tab({ me, emp }: { me: Me; emp: Employee }) {
   const [download, setDownload] = useState<ChecklistItem | null>(null);
   const [ask, setAsk] = useState<ChecklistItem | null>(null);
   const [cancel, setCancel] = useState<ChecklistItem | null>(null);
+  const [remove, setRemove] = useState<ChecklistItem | null>(null);
+  const [deleted, setDeleted] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const act = useAction();
   const reload = () => {
@@ -203,7 +205,7 @@ export function File201Tab({ me, emp }: { me: Me; emp: Employee }) {
           ) : null}
         </div>
         {own ? <Banner tone="info">This is your own 201 file. Someone else in HR verifies your documents.</Banner> : null}
-        <Status message={act.done} />
+        <Status message={act.done ?? deleted} />
         <ErrorNote error={act.error} />
         {list.loading ? <Loading what="the 201 file" /> : <ErrorNote error={list.error} />}
         {c
@@ -249,6 +251,11 @@ export function File201Tab({ me, emp }: { me: Me; emp: Employee }) {
                               Download
                             </button>
                           ) : null}
+                          {i.documentId && !own ? (
+                            <button type="button" className="small danger-text" onClick={() => setRemove(i)} aria-label={`Delete ${i.name}`}>
+                              Delete…
+                            </button>
+                          ) : null}
                         </div>
                       ) : null}
                     </li>
@@ -284,7 +291,53 @@ export function File201Tab({ me, emp }: { me: Me; emp: Employee }) {
       ) : null}
       {cancel ? <CancelRequest item={cancel} onClose={() => setCancel(null)} onDone={() => { setCancel(null); reload(); }} /> : null}
       {exporting ? <ExportDialog emp={emp} onClose={() => setExporting(false)} /> : null}
+      {remove ? (
+        <DeleteDocument
+          item={remove}
+          onClose={() => setRemove(null)}
+          onDone={(msg) => {
+            setRemove(null);
+            setDeleted(msg);
+            reload();
+          }}
+        />
+      ) : null}
     </>
+  );
+}
+
+/** Deletes the document on a checklist line, with a reason. The document is hidden, not erased, and the delete is recorded. */
+function DeleteDocument({ item, onClose, onDone }: { item: ChecklistItem; onClose: () => void; onDone: (message: string) => void }) {
+  const [reason, setReason] = useState("");
+  const act = useAction();
+  async function go() {
+    // the delete answers with no body, so success is told by the action finishing, not by what it returned
+    const ok = await act.run(async () => {
+      await request("DELETE", `/v1/documents/${item.documentId}`, { reason: reason.trim() });
+      return true;
+    });
+    if (ok) onDone(`${item.name} was deleted.`);
+  }
+  return (
+    <Dialog title={`Delete ${item.name}?`} onClose={onClose}>
+      <Form label="Reason for deleting the document" onSubmit={go}>
+        <p className="chg-lead">
+          {item.title ? `"${item.title}" ` : "The document "}and all its versions leave the 201 file, and the line goes back to missing. The delete is recorded with who, when and why.
+        </p>
+        <Field label="Reason" hint="Required, up to 500 characters. For example: uploaded to the wrong employee.">
+          {(p) => <textarea {...p} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={500} />}
+        </Field>
+        <ErrorNote error={act.error} />
+        <div className="row chg-foot">
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={!reason.trim() || act.busy}>
+            {act.busy ? "Deleting…" : "Delete document"}
+          </button>
+        </div>
+      </Form>
+    </Dialog>
   );
 }
 
@@ -966,6 +1019,7 @@ export function My201Page({ me }: { me: Me }) {
   const list = useLoad(() => request<Checklist>("GET", `/v1/employees/${empId}/file201`), [empId]);
   const reqs = useLoad(() => request<{ requests: DocRequest[] }>("GET", `/v1/employees/${empId}/document-requests`), [empId]);
   const [upload, setUpload] = useState<DocRequest | null>(null);
+  const [download, setDownload] = useState<ChecklistItem | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const open = (reqs.data?.requests ?? []).filter((r) => r.status === "open");
   const c = list.data;
@@ -1024,6 +1078,13 @@ export function My201Page({ me }: { me: Me }) {
                           <ItemDates item={i} req={undefined} />
                         </span>
                       </div>
+                      {i.documentId ? (
+                        <div className="doc-acts">
+                          <button type="button" className="small" onClick={() => setDownload(i)} aria-label={`Download ${i.name}`}>
+                            Download
+                          </button>
+                        </div>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -1045,6 +1106,7 @@ export function My201Page({ me }: { me: Me }) {
           }}
         />
       ) : null}
+      {download?.documentId ? <DownloadDialog doc={{ id: download.documentId, title: download.title ?? download.name }} onClose={() => setDownload(null)} /> : null}
     </>
   );
 }
