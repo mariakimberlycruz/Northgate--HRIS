@@ -1,7 +1,13 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req, Res } from "@nestjs/common";
 import type { UploadInput } from "@northgate/platform-documents";
 import type { Services } from "../compose.js";
 import { authOf, SERVICES, type HttpRequest } from "../http.js";
+
+interface FileResponse {
+  status(code: number): unknown;
+  setHeader(name: string, value: string | number): unknown;
+  end(body: Buffer): unknown;
+}
 
 /**
  * The 201 file's document types and requirement rules (D269). Types are the company's own catalogue (seeded from Part A,
@@ -78,6 +84,21 @@ export class DocumentTypesController {
   }
 
   // --- access and deletion (Slice 3) ----------------------------------------------------------------------------------------------
+
+  // --- the printable 201 file (Slice 5) ---------------------------------------------------------------------------------------------
+
+  @Post("employees/:id/file201/export")
+  async export(@Param("id") id: string, @Body() body: { reason?: unknown; excludeSensitive?: unknown } | undefined, @Req() req: HttpRequest, @Res() res: FileResponse): Promise<void> {
+    const { principal } = authOf(req);
+    const file = await this.s.documents.export201(principal.tenantId, principal, id, body ?? {});
+    res.status(200);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Length", file.bytes.length);
+    res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "no-store");
+    res.end(Buffer.from(file.bytes));
+  }
 
   @Get("file201/settings")
   async settings(@Req() req: HttpRequest) {

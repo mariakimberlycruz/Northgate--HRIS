@@ -1,14 +1,17 @@
 import { createHash } from "node:crypto";
 import type { ScanAdapter, StorageAdapter } from "@northgate/platform-adapters";
 import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
-import { accessLevel, businessDate, loadScope, type Level } from "@northgate/platform-hr";
+import { accessLevel, businessDate, CURRENT_EMPLOYMENT, loadScope, type Level } from "@northgate/platform-hr";
+import { loadDocumentSettings } from "@northgate/platform-pdf";
+import { PDFDocument } from "pdf-lib";
 import type { Principal } from "@northgate/platform-identity";
 import type { OutboxService } from "@northgate/platform-jobs";
 import type { FieldCipher } from "@northgate/platform-tenant";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
 import { DownloadTokenError, DOWNLOAD_TTL_MS, signDownloadToken, verifyDownloadToken } from "./token.js";
 import { DocumentTypeService } from "./types201.js";
-import { manages201, sweepReminders201 } from "./file201.js";
+import { buildChecklists, manages201, sweepReminders201 } from "./file201.js";
+import { renderFile201, type ExportEntry } from "./export201.js";
 
 type Row = Record<string, any>;
 
@@ -266,6 +269,80 @@ export class DocumentService {
         after: { employeeId: emp["id"], docType: doc["doc_type"], versions: Number(doc["current_version"]) }, occurredAt: now,
       });
     });
+  }
+
+  /**
+   * The printable 201 file (D269, Slice 5): one PDF for those who manage the person's 201 file, with a reason. Only categories the
+   * exporter may open are included, and sensitive types can be left out. Every included document is logged as read; the export is
+   * audited with counts. Government numbers are only said to be on file or not; bank details are never printed.
+   */
+  async export201(tenantId: string, principal: Principal, employeeId: string, o: { reason?: unknown; excludeSensitive?: unknown }): Promise<{ bytes: Uint8Array; filename: string }> {
+    if (!this.d.storage) throw fail(503, "storage_unavailable", "Document storage is not available on this service.");
+    const now = this.d.clock.now();
+    const input = await this.d.db.withTenant(tenantId, async (tx) => {
+      const emp = await this.employee(tx, employeeId);
+      if (!(await manages201(tx, principal, emp, this.today()))) throw forbidden();
+      const reason = typeof o.reason === "string" ? o.reason.trim() : "";
+      if (reason.length === 0 || reason.length > 500) throw fail(400, "reason_required", "A reason (up to 500 characters) is required to export a 201 file.");
+      if (o.excludeSensitive !== undefined && typeof o.excludeSensitive !== "boolean") throw fail(400, "validation_error", "Invalid request: excludeSensitive must be true or false.");
+      const excludeSensitive = o.excludeSensitive === true;
+      const a = await this.access(tx, principal, emp);
+      const today = this.today();
+      const checklist = (await buildChecklists(tx, [emp], today)).get(emp["id"])!;
+      const [person] = await tx.query(
+        `SELECT e.employee_no, e.first_name, e.last_name, to_char(e.date_hired,'YYYY-MM-DD') AS hired,
+                e.sss_no_enc IS NOT NULL AS sss, e.philhealth_no_enc IS NOT NULL AS ph, e.pagibig_no_enc IS NOT NULL AS hdmf, e.tin_enc IS NOT NULL AS tin, p.title AS position
+           FROM employee e LEFT JOIN employment m ON m.employee_id = e.id AND ${CURRENT_EMPLOYMENT("m", "$2")} LEFT JOIN position p ON p.id = m.position_id
+          WHERE e.id = $1 LIMIT 1`,
+        [emp["id"], today],
+      );
+      const [me] = await tx.query(`SELECT display_name FROM app_user WHERE id = $1`, [principal.userId]);
+      const types = new Map((await tx.query(`SELECT id, category, sensitive FROM document_type`)).map((t) => [t["id"] as string, t]));
+      const entries = new Map<string, ExportEntry>();
+      const included: string[] = [];
+      for (const it of checklist.items) {
+        if (!it.documentId) continue;
+        const t = types.get(it.documentTypeId)!;
+        if (!a.can(t["category"])) {
+          entries.set(it.documentTypeId, { documentTypeId: it.documentTypeId, leftOut: "no_access", file: null });
+          continue;
+        }
+        if (excludeSensitive && t["sensitive"]) {
+          entries.set(it.documentTypeId, { documentTypeId: it.documentTypeId, leftOut: "sensitive", file: null });
+          continue;
+        }
+        const [v] = await tx.query(`SELECT storage_key, sha256, content_type FROM document_version WHERE document_id = $1 AND version = $2`, [it.documentId, it.currentVersion]);
+        const sealed = await this.d.storage!.get(v!["storage_key"]);
+        const bytes = new Uint8Array(await this.cipher().decrypt(tenantId, sealed, `document.${it.documentId}.v${it.currentVersion}`, tx));
+        if (createHash("sha256").update(bytes).digest("hex") !== v!["sha256"]) throw fail(500, "integrity_failure", "A stored file failed its integrity check.");
+        entries.set(it.documentTypeId, { documentTypeId: it.documentTypeId, leftOut: null, file: { bytes, contentType: v!["content_type"] } });
+        included.push(it.documentId);
+        await tx.query(
+          `INSERT INTO access_log (id, tenant_id, actor_user_id, actor_role, entity, entity_id, fields, reason, request_id, occurred_at) VALUES ($1,$2,$3,$4,'document',$5,$6,$7,NULL,$8)`,
+          [newId(), tenantId, principal.userId, principal.roles.join(","), it.documentId, ["document"], `201 file export: ${reason}`, now],
+        );
+      }
+      const settings = await loadDocumentSettings(tx, tenantId);
+      return {
+        reason, excludeSensitive, included, settings, checklist, entries, employeeNo: person!["employee_no"] as string,
+        employee: {
+          employeeNo: person!["employee_no"], name: `${person!["first_name"]} ${person!["last_name"]}`, dateHired: person!["hired"], position: person!["position"] ?? null,
+          govOnFile: [["SSS number", person!["sss"]], ["PhilHealth number", person!["ph"]], ["Pag-IBIG number", person!["hdmf"]], ["TIN", person!["tin"]]] as Array<[string, boolean]>,
+        },
+        exporter: String(me?.["display_name"] ?? "unknown user"),
+      };
+    });
+
+    const r = await renderFile201({ settings: input.settings, checklist: input.checklist, entries: input.entries, employee: input.employee, exporter: input.exporter, at: now });
+    const pages = (await PDFDocument.load(r.bytes)).getPageCount();
+    await this.d.db.withTenant(tenantId, (tx) =>
+      recordAudit(tx, {
+        tenantId, action: "file201.export", entity: "employee", entityId: employeeId, actorUserId: principal.userId, reason: input.reason,
+        after: { employeeId, documents: input.included.length, merged: r.merged, notMerged: r.notMerged, excludeSensitive: input.excludeSensitive, pages },
+        occurredAt: now,
+      }),
+    );
+    return { bytes: r.bytes, filename: `201-file-${safeFilename(input.employeeNo, "pdf")}.pdf` };
   }
 
   /** HR checks a document (its current version). Recorded with who and when; nobody verifies a document in their own file. */
