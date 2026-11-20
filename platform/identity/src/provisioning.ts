@@ -37,6 +37,8 @@ export class ProvisioningService {
         await seedRoles(tx, tenantId, kind);
         // the 201 file's starting catalogue of document types (D269), unconfirmed by counsel; the company edits it from there
         await tx.query(`SELECT seed_document_types_201($1)`, [tenantId]);
+        // and which roles may open which category of 201 document (D269, Slice 3)
+        await tx.query(`SELECT seed_document_category_access_201($1)`, [tenantId]);
         const invite = await this.users.inviteInTx(tx, tenantId, {
           email: input.ownerEmail,
           displayName: input.ownerName,

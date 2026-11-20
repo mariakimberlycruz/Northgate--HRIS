@@ -124,8 +124,45 @@ const requestInput = z
   })
   .strict();
 
+export const CATEGORIES_201 = ["hiring", "identity", "government_tax", "education", "medical", "family", "employment", "discipline", "separation", "other"] as const;
+
 export class File201Service {
   constructor(private readonly d: { db: Db; clock: Clock }) {}
+
+  // -------------------------------------------------------------------------------------------------------------------------------
+  // Category access (Slice 3): which roles open which category. Seen by those who manage the 201 file; changed by the owner only.
+  // -------------------------------------------------------------------------------------------------------------------------------
+
+  async categoryAccess(tenantId: string, principal: Principal): Promise<{ categories: Array<{ category: string; roles: string[] }> }> {
+    if (!authorize(principal, MANAGE, { tenantId }).allowed) throw forbidden();
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const rows = await tx.query(`SELECT category, role_key FROM document_category_access ORDER BY category, role_key`);
+      return { categories: CATEGORIES_201.map((c) => ({ category: c, roles: rows.filter((r) => r["category"] === c).map((r) => r["role_key"] as string) })) };
+    });
+  }
+
+  async setCategoryAccess(tenantId: string, principal: Principal, input: unknown): Promise<{ category: string; roles: string[] }> {
+    // who opens medical and discipline files is the owner's call: a tenant-wide grant, not HR's company-wide one
+    if (principal.tenantId !== tenantId || !principal.grants.some((g) => g.permission === MANAGE && g.scope === "tenant")) throw forbidden();
+    const r = z.object({ category: z.enum(CATEGORIES_201), roles: z.array(z.string().regex(/^[a-z0-9_]{1,64}$/)).max(50) }).strict().safeParse(input ?? {});
+    if (!r.success) throw fail(400, "validation_error", `Invalid request: ${r.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; ")}`);
+    const roles = [...new Set(r.data.roles)].sort();
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const known = new Set((await tx.query(`SELECT key FROM role WHERE deleted_at IS NULL`)).map((x) => x["key"] as string));
+      const unknown = roles.filter((k) => !known.has(k));
+      if (unknown.length > 0) throw fail(400, "validation_error", `Invalid request: unknown role ${unknown.join(", ")}.`);
+      const before = (await tx.query(`SELECT role_key FROM document_category_access WHERE category = $1 ORDER BY role_key`, [r.data.category])).map((x) => x["role_key"] as string);
+      await tx.query(`DELETE FROM document_category_access WHERE category = $1`, [r.data.category]);
+      for (const k of roles) {
+        await tx.query(`INSERT INTO document_category_access (id, tenant_id, category, role_key, created_by) VALUES ($1,$2,$3,$4,$5)`, [newId(), tenantId, r.data.category, k, principal.userId]);
+      }
+      await recordAudit(tx, {
+        tenantId, action: "file201.category_access", entity: "document_category_access", entityId: null, actorUserId: principal.userId,
+        before: { category: r.data.category, roles: before }, after: { category: r.data.category, roles }, occurredAt: this.d.clock.now(),
+      });
+      return { category: r.data.category, roles };
+    });
+  }
 
   private today(): string {
     return businessDate(this.d.clock.now());

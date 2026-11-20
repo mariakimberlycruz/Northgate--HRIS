@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import type { UploadInput } from "@northgate/platform-documents";
 import type { Services } from "../compose.js";
 import { authOf, SERVICES, type HttpRequest } from "../http.js";
@@ -75,6 +75,27 @@ export class DocumentTypesController {
   async verify(@Param("id") id: string, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
     return this.s.documents.verify(principal.tenantId, principal, id);
+  }
+
+  // --- access and deletion (Slice 3) ----------------------------------------------------------------------------------------------
+
+  @Get("file201/category-access")
+  async categoryAccess(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.file201.categoryAccess(principal.tenantId, principal);
+  }
+
+  @Put("file201/category-access")
+  async setCategoryAccess(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.file201.setCategoryAccess(principal.tenantId, principal, body);
+  }
+
+  @Delete("documents/:id")
+  @HttpCode(204)
+  async remove(@Param("id") id: string, @Body() body: { reason?: unknown } | undefined, @Req() req: HttpRequest): Promise<void> {
+    const { principal } = authOf(req);
+    await this.s.documents.remove(principal.tenantId, principal, id, body ?? {});
   }
 
   @Get("employees/:id/document-requests")

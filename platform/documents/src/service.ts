@@ -84,6 +84,33 @@ export class DocumentService {
     return e;
   }
 
+  /**
+   * Which categories of this employee's 201 documents the principal may open (D269, Slice 3). The employee themself: all of their
+   * own. Anyone else: they must reach the record (employee.read, full) and one of their roles must be listed for the category in
+   * document_category_access. No category at all is a refusal.
+   */
+  private async access(tx: Tx, principal: Principal, emp: Row): Promise<{ self: boolean; can: (category: string) => boolean }> {
+    if (emp["user_id"] !== null && emp["user_id"] === principal.userId) return { self: true, can: () => true };
+    if ((await this.level(tx, principal, emp, "employee.read")) !== "full") throw forbidden();
+    const rows = await tx.query(`SELECT DISTINCT category FROM document_category_access WHERE role_key = ANY($1)`, [principal.roles]);
+    const allowed = new Set(rows.map((r) => r["category"] as string));
+    if (allowed.size === 0) throw forbidden();
+    return { self: false, can: (c) => allowed.has(c) };
+  }
+
+  private async categoryOf(tx: Tx, code: string): Promise<string> {
+    const [t] = await tx.query(`SELECT category FROM document_type WHERE code = $1`, [code]);
+    return (t?.["category"] as string | undefined) ?? "other";
+  }
+
+  /** The document and its employee, when the principal may open that document's category; otherwise refused. */
+  private async openable(tx: Tx, principal: Principal, documentId: string, forUpdate = false): Promise<{ doc: Row; emp: Row; self: boolean }> {
+    const { doc, emp } = await this.documentWithEmployee(tx, documentId, forUpdate);
+    const a = await this.access(tx, principal, emp);
+    if (!a.can(await this.categoryOf(tx, doc["doc_type"]))) throw forbidden();
+    return { doc, emp, self: a.self };
+  }
+
   private async documentWithEmployee(tx: Tx, documentId: string, forUpdate = false): Promise<{ doc: Row; emp: Row }> {
     if (!isUuid(documentId)) throw notFound("Document");
     const [doc] = await tx.query(`SELECT *, to_char(expires_on,'YYYY-MM-DD') AS exp_s FROM document WHERE id = $1 AND deleted_at IS NULL ${forUpdate ? "FOR UPDATE" : ""}`, [documentId]);
@@ -162,8 +189,12 @@ export class DocumentService {
     });
     const p = this.prepare(input, true);
     // an active type of this company, checked before the file is scanned
-    const known = await this.d.db.withTenant(tenantId, (tx) => DocumentTypeService.activeCode(tx, p.docType));
-    if (!known) throw fail(400, "validation_error", "Invalid request: docType is not one of the company's active document types.");
+    await this.d.db.withTenant(tenantId, async (tx) => {
+      const known = await DocumentTypeService.activeCode(tx, p.docType);
+      if (!known) throw fail(400, "validation_error", "Invalid request: docType is not one of the company's active document types.");
+      // filing into a category is opening it: the uploader must be allowed that category
+      if (!(await this.access(tx, principal, emp)).can(await this.categoryOf(tx, known))) throw forbidden();
+    });
     const scanStatus = await this.scan(tenantId, principal, emp["id"], p.bytes);
 
     return this.d.db.withTenant(tenantId, (tx) => this.insertDocument(tx, tenantId, principal, emp, p, scanStatus, {}));
@@ -216,12 +247,34 @@ export class DocumentService {
     });
   }
 
+  /**
+   * HR removes a document from the file, with a reason (D269, Slice 3). The row is marked deleted and the stored versions stay: the
+   * bytes go only through the existing erasure and retention purge. Nobody deletes a document in their own file.
+   */
+  async remove(tenantId: string, principal: Principal, documentId: string, o: { reason?: unknown }): Promise<void> {
+    await this.d.db.withTenant(tenantId, async (tx) => {
+      const { doc, emp } = await this.documentWithEmployee(tx, documentId, true);
+      if (!(await manages201(tx, principal, emp, this.today()))) throw forbidden();
+      if (emp["user_id"] !== null && emp["user_id"] === principal.userId) throw forbidden();
+      if (!(await this.access(tx, principal, emp)).can(await this.categoryOf(tx, doc["doc_type"]))) throw forbidden();
+      const reason = typeof o.reason === "string" ? o.reason.trim() : "";
+      if (reason.length === 0 || reason.length > 500) throw fail(400, "reason_required", "A reason (up to 500 characters) is required to delete a document.");
+      const now = this.d.clock.now();
+      await tx.query(`UPDATE document SET deleted_at = $2, updated_by = $3 WHERE id = $1`, [documentId, now, principal.userId]);
+      await recordAudit(tx, {
+        tenantId, action: "document.delete", entity: "document", entityId: documentId, actorUserId: principal.userId, reason,
+        after: { employeeId: emp["id"], docType: doc["doc_type"], versions: Number(doc["current_version"]) }, occurredAt: now,
+      });
+    });
+  }
+
   /** HR checks a document (its current version). Recorded with who and when; nobody verifies a document in their own file. */
   async verify(tenantId: string, principal: Principal, documentId: string): Promise<{ id: string; verifiedVersion: number; verifiedAt: string }> {
     return this.d.db.withTenant(tenantId, async (tx) => {
       const { doc, emp } = await this.documentWithEmployee(tx, documentId, true);
       if (!(await manages201(tx, principal, emp, this.today()))) throw forbidden();
       if (emp["user_id"] !== null && emp["user_id"] === principal.userId) throw forbidden();
+      if (!(await this.access(tx, principal, emp)).can(await this.categoryOf(tx, doc["doc_type"]))) throw forbidden();
       const now = this.d.clock.now();
       const version = Number(doc["current_version"]);
       await tx.query(`UPDATE document SET verified_version = $2, verified_at = $3, verified_by = $4, updated_by = $4 WHERE id = $1`, [documentId, version, now, principal.userId]);
@@ -236,7 +289,7 @@ export class DocumentService {
   async addVersion(tenantId: string, principal: Principal, documentId: string, input: UploadInput): Promise<{ id: string; version: number; scanStatus: string }> {
     if (!this.d.storage) throw fail(503, "storage_unavailable", "Document storage is not available on this service.");
     const emp = await this.d.db.withTenant(tenantId, async (tx) => {
-      const { emp: e } = await this.documentWithEmployee(tx, documentId);
+      const { emp: e } = await this.openable(tx, principal, documentId);
       if ((await this.level(tx, principal, e, "employee.manage")) !== "full") throw forbidden();
       return e;
     });
@@ -275,19 +328,28 @@ export class DocumentService {
   async list(tenantId: string, principal: Principal, employeeId: string): Promise<Array<Record<string, unknown>>> {
     return this.d.db.withTenant(tenantId, async (tx) => {
       const e = await this.employee(tx, employeeId);
-      if ((await this.level(tx, principal, e, "employee.read")) !== "full") throw forbidden();
-      const rows = await tx.query(
-        `SELECT id, doc_type, title, current_version, status, to_char(expires_on,'YYYY-MM-DD') AS exp_s, created_at FROM document WHERE employee_id = $1 AND deleted_at IS NULL ORDER BY created_at, id`,
+      const a = await this.access(tx, principal, e);
+      const all = await tx.query(
+        `SELECT d.id, d.doc_type, d.title, d.current_version, d.status, to_char(d.expires_on,'YYYY-MM-DD') AS exp_s, d.created_at, d.verified_version, d.verified_at,
+                COALESCE(t.category, 'other') AS category
+           FROM document d LEFT JOIN document_type t ON t.code = d.doc_type
+          WHERE d.employee_id = $1 AND d.deleted_at IS NULL ORDER BY d.created_at, d.id`,
         [employeeId],
       );
-      return rows.map((r) => ({ id: r["id"], docType: r["doc_type"], title: r["title"], currentVersion: r["current_version"], status: r["status"], expiresOn: r["exp_s"], createdAt: r["created_at"].toISOString() }));
+      // categories the principal may not open are left out, not shown as locked
+      const rows = all.filter((r) => a.can(r["category"]));
+      await recordAudit(tx, { tenantId, action: "document.list", entity: "employee", entityId: e["id"], actorUserId: principal.userId, after: { employeeId: e["id"], count: rows.length, self: a.self }, occurredAt: this.d.clock.now() });
+      return rows.map((r) => ({
+        id: r["id"], docType: r["doc_type"], category: r["category"], title: r["title"], currentVersion: r["current_version"], status: r["status"], expiresOn: r["exp_s"], createdAt: r["created_at"].toISOString(),
+        verified: r["verified_version"] !== null && r["verified_version"] === r["current_version"], verifiedAt: r["verified_at"] ? (r["verified_at"] as Date).toISOString() : null,
+      }));
     });
   }
 
   async get(tenantId: string, principal: Principal, documentId: string): Promise<Record<string, unknown>> {
     return this.d.db.withTenant(tenantId, async (tx) => {
-      const { doc, emp } = await this.documentWithEmployee(tx, documentId);
-      if ((await this.level(tx, principal, emp, "employee.read")) !== "full") throw forbidden();
+      const { doc, emp } = await this.openable(tx, principal, documentId);
+      await recordAudit(tx, { tenantId, action: "document.view", entity: "document", entityId: documentId, actorUserId: principal.userId, after: { employeeId: emp["id"], docType: doc["doc_type"] }, occurredAt: this.d.clock.now() });
       const versions = await tx.query(`SELECT version, size_bytes, content_type, original_name, scan_status, created_at FROM document_version WHERE document_id = $1 ORDER BY version`, [documentId]);
       return {
         id: doc["id"], employeeId: doc["employee_id"], docType: doc["doc_type"], title: doc["title"], currentVersion: doc["current_version"], status: doc["status"], expiresOn: doc["exp_s"],
@@ -302,10 +364,10 @@ export class DocumentService {
 
   async createDownloadLink(tenantId: string, principal: Principal, documentId: string, o: { reason?: unknown; version?: unknown }): Promise<{ url: string; expiresAt: string }> {
     return this.d.db.withTenant(tenantId, async (tx) => {
-      const { doc, emp } = await this.documentWithEmployee(tx, documentId);
-      if ((await this.level(tx, principal, emp, "employee.read")) !== "full") throw forbidden();
+      const { doc, emp } = await this.openable(tx, principal, documentId);
       const reason = typeof o.reason === "string" ? o.reason.trim() : "";
       if (reason.length === 0 || reason.length > 500) throw fail(400, "reason_required", "A reason (up to 500 characters) is required to download a document.");
+      await recordAudit(tx, { tenantId, action: "document.download_link", entity: "document", entityId: documentId, actorUserId: principal.userId, reason, after: { employeeId: emp["id"], docType: doc["doc_type"] }, occurredAt: this.d.clock.now() });
       const version = o.version === undefined ? Number(doc["current_version"]) : o.version;
       if (typeof version !== "number" || !Number.isInteger(version) || version < 1) throw fail(400, "validation_error", "Invalid request: version must be a whole number.");
       if ((await tx.query(`SELECT 1 FROM document_version WHERE document_id = $1 AND version = $2`, [documentId, version])).length === 0) throw notFound("Document version");
