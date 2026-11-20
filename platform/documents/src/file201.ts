@@ -1,0 +1,235 @@
+import { z } from "zod";
+import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
+import { businessDate, loadScope } from "@northgate/platform-hr";
+import { authorize, type Principal } from "@northgate/platform-identity";
+import { DomainError, forbidden, notFound } from "@northgate/validation";
+import { decideRequirement } from "./types201.js";
+
+// The 201 file's per-employee checklist (decision D269, Slice 2): for each type the person must have, what is on file and whether HR
+// has verified it; completion; HR's requests for documents; and the list HR uses to find incomplete files.
+
+type Row = Record<string, any>;
+export type ChecklistStatus = "missing" | "uploaded" | "verified" | "expiring" | "expired";
+/** A verified document expiring within this many days is 'expiring' (it still counts as complete until the day it expires). */
+export const EXPIRING_DAYS = 30;
+const MANAGE = "file201.manage";
+
+const fail = (status: number, code: string, message: string) => new DomainError(status, code, message);
+const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+
+export interface ChecklistItem {
+  documentTypeId: string;
+  code: string;
+  name: string;
+  category: string;
+  required: boolean;
+  sensitive: boolean;
+  hasExpiry: boolean;
+  status: ChecklistStatus;
+  documentId: string | null;
+  title: string | null;
+  currentVersion: number | null;
+  expiresOn: string | null;
+  verifiedAt: string | null;
+  verifiedByName: string | null;
+  /** An open request HR made for this type, if any. */
+  requestId: string | null;
+}
+export interface Checklist {
+  employeeId: string;
+  required: number;
+  complete: number;
+  percent: number;
+  items: ChecklistItem[];
+}
+
+const addDays = (iso: string, n: number): string => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** One document's place on the checklist. Expired wins; then unverified; then expiring; otherwise verified. */
+export function documentStatus(d: { expiresOn: string | null; verified: boolean }, today: string): ChecklistStatus {
+  if (d.expiresOn !== null && d.expiresOn < today) return "expired";
+  if (!d.verified) return "uploaded";
+  if (d.expiresOn !== null && d.expiresOn <= addDays(today, EXPIRING_DAYS)) return "expiring";
+  return "verified";
+}
+const counts = (s: ChecklistStatus) => s === "verified" || s === "expiring";
+
+/** Whether the principal manages the 201 file of this employee (their company). */
+export async function manages201(tx: Tx, principal: Principal, emp: Row, today: string): Promise<boolean> {
+  const scope = await loadScope(tx, principal, today);
+  return authorize(principal, MANAGE, { tenantId: emp["tenant_id"], companyId: emp["company_id"], subjectId: emp["id"] }, { isInCompany: scope.isInCompany! }).allowed;
+}
+
+/** Builds the checklists of several employees at once, inside the caller's tenant transaction. */
+export async function buildChecklists(tx: Tx, emps: Row[], today: string): Promise<Map<string, Checklist>> {
+  const out = new Map<string, Checklist>();
+  if (emps.length === 0) return out;
+  const ids = emps.map((e) => e["id"] as string);
+  const types = await tx.query(`SELECT * FROM document_type WHERE active AND in_checklist AND deleted_at IS NULL ORDER BY sort_order, name, id`);
+  const rules = await tx.query(`SELECT * FROM document_requirement_rule WHERE deleted_at IS NULL`);
+  const jobs = await tx.query(
+    `SELECT DISTINCT ON (employee_id) employee_id, employment_type, position_id FROM employment WHERE employee_id = ANY($1) AND deleted_at IS NULL
+      ORDER BY employee_id, (effective_from <= $2::date) DESC, CASE WHEN effective_from <= $2::date THEN effective_from END DESC NULLS LAST, effective_from ASC`,
+    [ids, today],
+  );
+  // the most recent active document of each type, per person
+  const docs = await tx.query(
+    `SELECT DISTINCT ON (d.employee_id, d.doc_type) d.id, d.employee_id, d.doc_type, d.title, d.current_version, d.verified_version, d.verified_at,
+            to_char(d.expires_on,'YYYY-MM-DD') AS exp_s, u.display_name AS verifier
+       FROM document d LEFT JOIN app_user u ON u.id = d.verified_by
+      WHERE d.employee_id = ANY($1) AND d.deleted_at IS NULL AND d.status = 'active'
+      ORDER BY d.employee_id, d.doc_type, d.created_at DESC, d.id DESC`,
+    [ids],
+  );
+  const requests = await tx.query(`SELECT id, employee_id, document_type_id FROM document_request WHERE employee_id = ANY($1) AND status = 'open' AND deleted_at IS NULL`, [ids]);
+
+  const rulesByType = new Map<string, Array<{ id: string; companyId: string | null; employmentType: string | null; positionId: string | null; requirement: "required" | "not_required" }>>();
+  for (const r of rules) {
+    const l = rulesByType.get(r["document_type_id"]) ?? [];
+    l.push({ id: r["id"], companyId: r["company_id"], employmentType: r["employment_type"], positionId: r["position_id"], requirement: r["requirement"] });
+    rulesByType.set(r["document_type_id"], l);
+  }
+  const jobOf = new Map(jobs.map((j) => [j["employee_id"] as string, j]));
+  const docOf = new Map(docs.map((d) => [`${d["employee_id"]}:${d["doc_type"]}`, d]));
+  const reqOf = new Map(requests.map((r) => [`${r["employee_id"]}:${r["document_type_id"]}`, r["id"] as string]));
+
+  for (const e of emps) {
+    const job = jobOf.get(e["id"]);
+    const person = { companyId: e["company_id"] ?? null, employmentType: job?.["employment_type"] ?? null, positionId: job?.["position_id"] ?? null };
+    const items: ChecklistItem[] = [];
+    for (const t of types) {
+      const required = decideRequirement(t["required_level"], rulesByType.get(t["id"]) ?? [], person).required;
+      const d = docOf.get(`${e["id"]}:${t["code"]}`);
+      const requestId = reqOf.get(`${e["id"]}:${t["id"]}`) ?? null;
+      if (!required && !d && !requestId) continue;
+      const status: ChecklistStatus = d ? documentStatus({ expiresOn: d["exp_s"], verified: d["verified_version"] !== null && d["verified_version"] === d["current_version"] }, today) : "missing";
+      items.push({
+        documentTypeId: t["id"], code: t["code"], name: t["name"], category: t["category"], required, sensitive: t["sensitive"], hasExpiry: t["has_expiry"], status,
+        documentId: d?.["id"] ?? null, title: d?.["title"] ?? null, currentVersion: d?.["current_version"] ?? null, expiresOn: d?.["exp_s"] ?? null,
+        verifiedAt: d?.["verified_at"] ? (d["verified_at"] as Date).toISOString() : null, verifiedByName: d?.["verifier"] ?? null, requestId,
+      });
+    }
+    const req = items.filter((i) => i.required);
+    const complete = req.filter((i) => counts(i.status)).length;
+    out.set(e["id"], { employeeId: e["id"], required: req.length, complete, percent: req.length === 0 ? 100 : Math.floor((complete * 100) / req.length), items });
+  }
+  return out;
+}
+
+const requestInput = z
+  .object({
+    documentTypeId: z.string().refine(isUuid, "must be an id"),
+    note: z.string().trim().max(500).optional(),
+    dueOn: z.string().refine(isDate, "a date like 2027-01-31").optional(),
+  })
+  .strict();
+
+export class File201Service {
+  constructor(private readonly d: { db: Db; clock: Clock }) {}
+
+  private today(): string {
+    return businessDate(this.d.clock.now());
+  }
+
+  private async employee(tx: Tx, id: string): Promise<Row> {
+    if (!isUuid(id)) throw notFound("Employee");
+    const [e] = await tx.query(`SELECT id, tenant_id, user_id, company_id, employee_no, first_name, last_name, status, to_char(date_hired,'YYYY-MM-DD') AS hired FROM employee WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    if (!e) throw notFound("Employee");
+    return e;
+  }
+
+  /** The person themself, or someone who manages their 201 file. Anyone else (their manager included) is refused. */
+  private async selfOrManager(tx: Tx, principal: Principal, emp: Row): Promise<"self" | "manage"> {
+    if (await manages201(tx, principal, emp, this.today())) return "manage";
+    if (emp["user_id"] !== null && emp["user_id"] === principal.userId) return "self";
+    throw forbidden();
+  }
+
+  async checklist(tenantId: string, principal: Principal, employeeId: string): Promise<Checklist> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const emp = await this.employee(tx, employeeId);
+      await this.selfOrManager(tx, principal, emp);
+      return (await buildChecklists(tx, [emp], this.today())).get(emp["id"])!;
+    });
+  }
+
+  /** Every current employee HR manages, with their completion; `incomplete` keeps only files below 100%. */
+  async employees(tenantId: string, principal: Principal, o: { incomplete?: boolean } = {}): Promise<{ items: Array<Record<string, unknown>> }> {
+    if (!authorize(principal, MANAGE, { tenantId }).allowed) throw forbidden();
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const today = this.today();
+      const scope = await loadScope(tx, principal, today);
+      const all = await tx.query(
+        `SELECT id, tenant_id, user_id, company_id, employee_no, first_name, last_name, status, to_char(date_hired,'YYYY-MM-DD') AS hired FROM employee
+          WHERE deleted_at IS NULL AND status <> 'separated' ORDER BY last_name, first_name, id`,
+      );
+      const emps = all.filter((e) => authorize(principal, MANAGE, { tenantId, companyId: e["company_id"], subjectId: e["id"] }, { isInCompany: scope.isInCompany! }).allowed);
+      const lists = await buildChecklists(tx, emps, today);
+      const items = emps
+        .map((e) => {
+          const c = lists.get(e["id"])!;
+          return { employeeId: e["id"], employeeNo: e["employee_no"], firstName: e["first_name"], lastName: e["last_name"], companyId: e["company_id"], dateHired: e["hired"], required: c.required, complete: c.complete, percent: c.percent };
+        })
+        .filter((x) => !o.incomplete || x.percent < 100);
+      return { items };
+    });
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------------------
+  // Requests
+  // -------------------------------------------------------------------------------------------------------------------------------
+
+  async createRequest(tenantId: string, principal: Principal, employeeId: string, input: unknown): Promise<{ id: string }> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const emp = await this.employee(tx, employeeId);
+      if (!(await manages201(tx, principal, emp, this.today()))) throw forbidden();
+      const r = requestInput.safeParse(input ?? {});
+      if (!r.success) throw fail(400, "validation_error", `Invalid request: ${r.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; ")}`);
+      const v = r.data;
+      const [t] = await tx.query(`SELECT id, code FROM document_type WHERE id = $1 AND active AND deleted_at IS NULL`, [v.documentTypeId]);
+      if (!t) throw notFound("Document type");
+      if ((await tx.query(`SELECT 1 FROM document_request WHERE employee_id = $1 AND document_type_id = $2 AND status = 'open' AND deleted_at IS NULL`, [emp["id"], t["id"]])).length > 0) {
+        throw fail(409, "already_requested", "There is already an open request for this document.");
+      }
+      const id = newId();
+      await tx.query(
+        `INSERT INTO document_request (id, tenant_id, employee_id, document_type_id, note, due_on, requested_by, created_by) VALUES ($1,$2,$3,$4,$5,$6::date,$7,$7)`,
+        [id, tenantId, emp["id"], t["id"], v.note ?? null, v.dueOn ?? null, principal.userId],
+      );
+      await recordAudit(tx, { tenantId, action: "document_request.create", entity: "document_request", entityId: id, actorUserId: principal.userId, after: { employeeId: emp["id"], docType: t["code"], due: v.dueOn ?? null }, occurredAt: this.d.clock.now() });
+      return { id };
+    });
+  }
+
+  async listRequests(tenantId: string, principal: Principal, employeeId: string): Promise<{ requests: Array<Record<string, unknown>> }> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const emp = await this.employee(tx, employeeId);
+      await this.selfOrManager(tx, principal, emp);
+      const rows = await tx.query(
+        `SELECT r.*, to_char(r.due_on,'YYYY-MM-DD') AS due_s, t.code, t.name FROM document_request r JOIN document_type t ON t.id = r.document_type_id
+          WHERE r.employee_id = $1 AND r.deleted_at IS NULL ORDER BY (r.status = 'open') DESC, r.created_at DESC, r.id`,
+        [emp["id"]],
+      );
+      return {
+        requests: rows.map((r) => ({
+          id: r["id"], documentTypeId: r["document_type_id"], documentTypeCode: r["code"], documentTypeName: r["name"], note: r["note"], dueOn: r["due_s"], status: r["status"],
+          documentId: r["document_id"], createdAt: (r["created_at"] as Date).toISOString(),
+        })),
+      };
+    });
+  }
+
+  async cancelRequest(tenantId: string, principal: Principal, requestId: string): Promise<{ id: string; status: string }> {
+    if (!isUuid(requestId)) throw notFound("Request");
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const [r] = await tx.query(`SELECT * FROM document_request WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [requestId]);
+      if (!r) throw notFound("Request");
+      const emp = await this.employee(tx, r["employee_id"]);
+      if (!(await manages201(tx, principal, emp, this.today()))) throw forbidden();
+      if (r["status"] !== "open") throw fail(409, "request_closed", "This request is no longer open.");
+      await tx.query(`UPDATE document_request SET status = 'cancelled', closed_at = $2, updated_by = $3 WHERE id = $1`, [requestId, this.d.clock.now(), principal.userId]);
+      await recordAudit(tx, { tenantId, action: "document_request.cancel", entity: "document_request", entityId: requestId, actorUserId: principal.userId, after: { employeeId: emp["id"] }, occurredAt: this.d.clock.now() });
+      return { id: requestId, status: "cancelled" };
+    });
+  }
+}

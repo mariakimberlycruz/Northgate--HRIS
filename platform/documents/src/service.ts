@@ -8,6 +8,7 @@ import type { FieldCipher } from "@northgate/platform-tenant";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
 import { DownloadTokenError, DOWNLOAD_TTL_MS, signDownloadToken, verifyDownloadToken } from "./token.js";
 import { DocumentTypeService } from "./types201.js";
+import { manages201 } from "./file201.js";
 
 type Row = Record<string, any>;
 
@@ -165,18 +166,70 @@ export class DocumentService {
     if (!known) throw fail(400, "validation_error", "Invalid request: docType is not one of the company's active document types.");
     const scanStatus = await this.scan(tenantId, principal, emp["id"], p.bytes);
 
-    return this.d.db.withTenant(tenantId, async (tx) => {
-      const docId = newId();
-      await tx.query(
-        `INSERT INTO document (id, tenant_id, employee_id, doc_type, title, expires_on, current_version, created_by) VALUES ($1,$2,$3,$4,$5,$6::date,1,$7)`,
-        [docId, tenantId, emp["id"], p.docType, p.title, p.expiresOn, principal.userId],
+    return this.d.db.withTenant(tenantId, (tx) => this.insertDocument(tx, tenantId, principal, emp, p, scanStatus, {}));
+  }
+
+  private async insertDocument(
+    tx: Tx, tenantId: string, principal: Principal, emp: Row, p: ReturnType<DocumentService["prepare"]>, scanStatus: string, extra: { requestId?: string },
+  ): Promise<{ id: string; version: number; docType: string; title: string; scanStatus: string }> {
+    const docId = newId();
+    await tx.query(
+      `INSERT INTO document (id, tenant_id, employee_id, doc_type, title, expires_on, current_version, created_by) VALUES ($1,$2,$3,$4,$5,$6::date,1,$7)`,
+      [docId, tenantId, emp["id"], p.docType, p.title, p.expiresOn, principal.userId],
+    );
+    await this.storeVersion(tx, tenantId, principal, docId, 1, p, scanStatus);
+    await recordAudit(tx, {
+      tenantId, action: "document.upload", entity: "document", entityId: docId, actorUserId: principal.userId,
+      after: { employeeId: emp["id"], docType: p.docType, version: 1, sizeBytes: p.bytes.length, scanStatus, expires: p.expiresOn !== null, ...(extra.requestId ? { requestId: extra.requestId, selfUpload: true } : {}) },
+      occurredAt: this.d.clock.now(),
+    });
+    return { id: docId, version: 1, docType: p.docType!, title: p.title!, scanStatus };
+  }
+
+  /**
+   * The employee's own upload, for a document HR asked them for (D269). Only the person themself, only while the request is open;
+   * the upload fulfils the request and waits for HR's verification like any other document.
+   */
+  async uploadForRequest(tenantId: string, principal: Principal, requestId: string, input: UploadInput): Promise<{ id: string; version: number; docType: string; title: string; scanStatus: string }> {
+    if (!this.d.storage) throw fail(503, "storage_unavailable", "Document storage is not available on this service.");
+    if (!isUuid(requestId)) throw notFound("Request");
+    const { emp, code, typeName } = await this.d.db.withTenant(tenantId, async (tx) => {
+      const [r] = await tx.query(
+        `SELECT r.status, r.employee_id, t.code, t.name FROM document_request r JOIN document_type t ON t.id = r.document_type_id WHERE r.id = $1 AND r.deleted_at IS NULL`,
+        [requestId],
       );
-      await this.storeVersion(tx, tenantId, principal, docId, 1, p, scanStatus);
+      if (!r) throw notFound("Request");
+      const e = await this.employee(tx, r["employee_id"]);
+      if (e["user_id"] === null || e["user_id"] !== principal.userId) throw forbidden();
+      if (r["status"] !== "open") throw fail(409, "request_closed", "This request is no longer open.");
+      return { emp: e, code: r["code"] as string, typeName: r["name"] as string };
+    });
+    const title = typeof input.title === "string" && input.title.trim().length > 0 ? input.title : typeName;
+    const p = this.prepare({ ...input, docType: code, title }, true);
+    const scanStatus = await this.scan(tenantId, principal, emp["id"], p.bytes);
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const [r] = await tx.query(`SELECT status FROM document_request WHERE id = $1 FOR UPDATE`, [requestId]);
+      if (!r || r["status"] !== "open") throw fail(409, "request_closed", "This request is no longer open.");
+      const out = await this.insertDocument(tx, tenantId, principal, emp, p, scanStatus, { requestId });
+      await tx.query(`UPDATE document_request SET status = 'fulfilled', document_id = $2, closed_at = $3, updated_by = $4 WHERE id = $1`, [requestId, out.id, this.d.clock.now(), principal.userId]);
+      return out;
+    });
+  }
+
+  /** HR checks a document (its current version). Recorded with who and when; nobody verifies a document in their own file. */
+  async verify(tenantId: string, principal: Principal, documentId: string): Promise<{ id: string; verifiedVersion: number; verifiedAt: string }> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const { doc, emp } = await this.documentWithEmployee(tx, documentId, true);
+      if (!(await manages201(tx, principal, emp, this.today()))) throw forbidden();
+      if (emp["user_id"] !== null && emp["user_id"] === principal.userId) throw forbidden();
+      const now = this.d.clock.now();
+      const version = Number(doc["current_version"]);
+      await tx.query(`UPDATE document SET verified_version = $2, verified_at = $3, verified_by = $4, updated_by = $4 WHERE id = $1`, [documentId, version, now, principal.userId]);
       await recordAudit(tx, {
-        tenantId, action: "document.upload", entity: "document", entityId: docId, actorUserId: principal.userId,
-        after: { employeeId: emp["id"], docType: p.docType, version: 1, sizeBytes: p.bytes.length, scanStatus, expires: p.expiresOn !== null }, occurredAt: this.d.clock.now(),
+        tenantId, action: "document.verify", entity: "document", entityId: documentId, actorUserId: principal.userId,
+        after: { employeeId: emp["id"], docType: doc["doc_type"], version }, occurredAt: now,
       });
-      return { id: docId, version: 1, docType: p.docType!, title: p.title!, scanStatus };
+      return { id: documentId, verifiedVersion: version, verifiedAt: now.toISOString() };
     });
   }
 

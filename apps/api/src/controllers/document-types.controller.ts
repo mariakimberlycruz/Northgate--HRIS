@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import type { UploadInput } from "@northgate/platform-documents";
 import type { Services } from "../compose.js";
 import { authOf, SERVICES, type HttpRequest } from "../http.js";
 
@@ -53,5 +54,53 @@ export class DocumentTypesController {
   async requirements(@Param("id") id: string, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
     return this.s.documentTypes.requirementsFor(principal.tenantId, principal, id);
+  }
+
+  // --- the checklist, verification and requests (Slice 2) ----------------------------------------------------------------------
+
+  @Get("employees/:id/file201")
+  async checklist(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.file201.checklist(principal.tenantId, principal, id);
+  }
+
+  @Get("file201/employees")
+  async employees(@Req() req: HttpRequest, @Query("incomplete") incomplete?: string) {
+    const { principal } = authOf(req);
+    return this.s.file201.employees(principal.tenantId, principal, { incomplete: incomplete === "true" });
+  }
+
+  @Post("documents/:id/verify")
+  @HttpCode(200)
+  async verify(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.documents.verify(principal.tenantId, principal, id);
+  }
+
+  @Get("employees/:id/document-requests")
+  async requests(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.file201.listRequests(principal.tenantId, principal, id);
+  }
+
+  @Post("employees/:id/document-requests")
+  @HttpCode(201)
+  async createRequest(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.file201.createRequest(principal.tenantId, principal, id, body);
+  }
+
+  @Post("document-requests/:id/cancel")
+  @HttpCode(200)
+  async cancelRequest(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.file201.cancelRequest(principal.tenantId, principal, id);
+  }
+
+  @Post("document-requests/:id/upload")
+  @HttpCode(201)
+  async uploadForRequest(@Param("id") id: string, @Body() body: UploadInput | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.documents.uploadForRequest(principal.tenantId, principal, id, body ?? {});
   }
 }
