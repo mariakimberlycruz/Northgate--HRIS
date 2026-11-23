@@ -43,7 +43,14 @@ export interface Employee {
   govIds?: Record<string, string | null>;
   /** Whether the person clocks in and out (D194); missing means yes. */
   clocksInOut?: boolean;
+  /** Overtime paid, taken as offset hours, or their choice per request (D270); missing means paid. */
+  overtimeHandling?: "paid" | "offset" | "choice";
 }
+const OT_HANDLING: Record<string, string> = {
+  paid: "Paid",
+  offset: "Offset hours only, never paid",
+  choice: "Their choice each time (pay or offset)",
+};
 interface CompRow {
   id: string;
   payBasis: string;
@@ -537,6 +544,7 @@ function PersonalTab({ me, emp, org, reload, onOrgChanged }: { me: Me; emp: Empl
               ["Work email", emp.emailWork],
               ["Mobile", emp.mobile],
               ["Clocks in and out", emp.clocksInOut === false ? "No, does not use the time clock" : "Yes"],
+              ["Overtime", OT_HANDLING[emp.overtimeHandling ?? "paid"] ?? "Paid"],
             ]}
           />
           {canManage ? (
@@ -663,10 +671,12 @@ function EditPersonalDialog({ emp, onClose, onSaved }: { emp: Employee; onClose:
   const [f, setF] = useState({ firstName: emp.firstName, middleName: emp.middleName ?? "", lastName: emp.lastName, emailWork: emp.emailWork, mobile: emp.mobile ?? "", civilStatus: emp.civilStatus ?? "" });
   const [gov, setGov] = useState({ sssNo: "", philhealthNo: "", pagibigNo: "", tin: "" });
   const [clocks, setClocks] = useState(emp.clocksInOut !== false);
+  const [otHandling, setOtHandling] = useState<string>(emp.overtimeHandling ?? "paid");
   const act = useAction();
   async function save() {
     const body: Record<string, unknown> = {};
     if (clocks !== (emp.clocksInOut !== false)) body["clocksInOut"] = clocks;
+    if (otHandling !== (emp.overtimeHandling ?? "paid")) body["overtimeHandling"] = otHandling;
     if (f.firstName.trim() !== emp.firstName) body["firstName"] = f.firstName.trim();
     if (f.lastName.trim() !== emp.lastName) body["lastName"] = f.lastName.trim();
     if (f.emailWork.trim() !== emp.emailWork) body["emailWork"] = f.emailWork.trim();
@@ -714,6 +724,13 @@ function EditPersonalDialog({ emp, onClose, onSaved }: { emp: Employee; onClose:
                 <span className="muted sm">Turn off for people who do not keep time. Their clock is hidden and a punch is refused; leave, overtime and fixes still work.</span>
               </span>
             </label>
+            <SelectField
+              label="Overtime"
+              value={otHandling}
+              onChange={setOtHandling}
+              options={Object.entries(OT_HANDLING).map(([value, label]) => ({ value, label }))}
+              hint="Offset: approved overtime is added to their offset hours to take as time off, and is not paid. Needs a leave type marked as offset in Leave setup."
+            />
           </section>
           <section className="chg-sec" aria-labelledby="epd-gov">
             <h3 id="epd-gov">Replace a government number</h3>

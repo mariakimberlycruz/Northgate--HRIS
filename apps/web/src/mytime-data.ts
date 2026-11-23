@@ -75,7 +75,9 @@ export const mondayOf = (isoDate: string): string => {
 };
 
 /** Is this leave type the company's offset (time off in exchange for extra hours worked)? Matched by name or code. */
-export const isOffsetType = (t: { name: string; code?: string }): boolean => /\boffset\b|\bcto\b|compensatory|time off in lieu|\btoil\b/i.test(`${t.name} ${t.code ?? ""}`);
+export const isOffsetType = (t: { name: string; code?: string; earnedFromOvertime?: boolean }): boolean =>
+  // the type HR marked as earned from overtime (D270); servers before it only have the name to go by
+  t.earnedFromOvertime !== undefined && t.earnedFromOvertime ? true : /\boffset\b|\bcto\b|compensatory|time off in lieu|\btoil\b/i.test(`${t.name} ${t.code ?? ""}`);
 
 export const hm = (n: number): string => `${Math.floor(n / 60)}h ${String(n % 60).padStart(2, "0")}m`;
 

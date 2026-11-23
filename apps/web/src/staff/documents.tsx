@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { download, openPosted, request, qs, type Me } from "../api";
-import { Confirm, Form, SelectField, SubNav, TextField, useAction, StatusPill } from "../kit";
+import { Confirm, Form, SelectField, SubNav, TextField, useAction, StatusPill, IconAction } from "../kit";
 import { DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
+import { ACCEPT, AttachmentLinks, type CoeAttachment } from "../certificates";
+import { CertificateTypesPanel, RequirementsEditor } from "./certificate-types";
 import { readBase64 } from "./shared";
 
 // Documents and branding (D180): the letterhead on every payslip, certificate and report PDF, and the layout of each. Saved as data per
@@ -31,6 +33,7 @@ interface CoeLayout {
   showDetails: boolean;
   referencePrefix: string;
   paper: "A4" | "Letter";
+  requirements: Array<{ key?: string; label: string; hint: string; required: boolean }>;
 }
 interface ReportLayout {
   orientation: "landscape" | "portrait";
@@ -72,7 +75,7 @@ export function DocumentSettingsPage({ me }: { me: Me }) {
   const canManage = me.permissions.includes("document.manage");
   const loaded = useLoad(() => request<Settings>("GET", "/v1/document-settings"), []);
   const [s, setS] = useState<Settings | null>(null);
-  const [tab, setTab] = useState<"brand" | "payslip" | "coe" | "report">("brand");
+  const [tab, setTab] = useState<"brand" | "payslip" | "coe" | "types" | "report">("brand");
   const [done, setDone] = useState<string | null>(null);
   const save = useAction();
   const logo = useAction();
@@ -121,6 +124,7 @@ export function DocumentSettingsPage({ me }: { me: Me }) {
           { key: "brand", href: "#/admin/documents", label: "Letterhead and logo" },
           { key: "payslip", href: "#/admin/documents", label: "Payslip" },
           { key: "coe", href: "#/admin/documents", label: "Certificate of employment" },
+          { key: "types", href: "#/admin/documents", label: "Other certificates" },
           { key: "report", href: "#/admin/documents", label: "Reports" },
         ].map((i) => ({ ...i, href: `#/admin/documents?tab=${i.key}` }))}
       />
@@ -207,11 +211,14 @@ export function DocumentSettingsPage({ me }: { me: Me }) {
                 <Toggle label="Show a details box" checked={s.coe.showDetails} onChange={(v) => C({ showDetails: v })} hint="Employee no., position, department, status, date hired and length of service, under the first paragraph." />
               </div>
               <TextField label="Reference number prefix" value={s.coe.referencePrefix} onChange={(v) => C({ referencePrefix: v.toUpperCase() })} maxLength={12} hint="Capital letters, digits and dashes" />
-              <SelectField label="Paper" value={s.coe.paper} onChange={(v) => C({ paper: v as CoeLayout["paper"] })} options={paperOptions} />
+              <SelectField label="Paper" value={s.coe.paper} onChange={(v) => C({ paper: v as CoeLayout["paper"] })} options={paperOptions} hint="Used for every certificate drawn from wording" />
+              <RequirementsEditor idPrefix="coe" value={s.coe.requirements ?? []} onChange={(requirements) => C({ requirements })} />
               <SaveRow busy={save.busy} error={save.error} />
             </Form>
           </section>
         ) : null}
+
+        {tab === "types" ? <CertificateTypesPanel canManage={canManage} /> : null}
 
         {tab === "report" ? (
           <section className="card" aria-labelledby="doc-report">
@@ -265,11 +272,11 @@ function SaveRow({ busy, error }: { busy: boolean; error: string | null }) {
 }
 
 /** Reads ?tab= from the address so each tab can be linked and the back button works. */
-function TabFromHash({ onTab }: { onTab: (t: "brand" | "payslip" | "coe" | "report") => void }) {
+function TabFromHash({ onTab }: { onTab: (t: "brand" | "payslip" | "coe" | "types" | "report") => void }) {
   useEffect(() => {
     const read = () => {
       const t = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab");
-      onTab(t === "payslip" || t === "coe" || t === "report" ? t : "brand");
+      onTab(t === "payslip" || t === "coe" || t === "types" || t === "report" ? t : "brand");
     };
     read();
     window.addEventListener("hashchange", read);
@@ -279,7 +286,7 @@ function TabFromHash({ onTab }: { onTab: (t: "brand" | "payslip" | "coe" | "repo
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Certificates of employment: the HR queue
+// Certificates: the HR queue (D182, D284)
 // ---------------------------------------------------------------------------------------------------------------------
 
 interface Coe {
@@ -287,6 +294,9 @@ interface Coe {
   employeeId: string;
   employeeName: string;
   employeeNo: string;
+  certificateTypeId: string;
+  certificateName: string;
+  delivery: "generated" | "uploaded" | "template";
   purpose: string;
   includeSalary: boolean;
   status: string;
@@ -294,25 +304,44 @@ interface Coe {
   decisionNote: string | null;
   requestedAt: string;
   decidedAt: string | null;
+  attachments: CoeAttachment[];
+  downloadName: string | null;
 }
 
 export function CoeQueuePage() {
   const [status, setStatus] = useState("pending");
   const list = useLoad(() => request<{ items: Coe[] }>("GET", `/v1/coe${qs({ status: status || undefined })}`), [status]);
   const [decline, setDecline] = useState<Coe | null>(null);
+  const [upload, setUpload] = useState<Coe | null>(null);
+  const [file, setFile] = useState<File | null>(null);
   const [note, setNote] = useState("");
   const [done, setDone] = useState<string | null>(null);
   const act = useAction();
+  const issued = (r: Coe, c: Coe) => {
+    setDone(`Issued ${r.certificateName} ${r.referenceNo ?? ""} for ${c.employeeName}. They can download it now.`);
+    list.reload();
+  };
   const issue = async (c: Coe) => {
-    const r = await act.run(() => request<Coe>("POST", `/v1/coe/${c.id}/issue`, {}));
-    if (r) {
-      setDone(`Issued ${r.referenceNo} for ${c.employeeName}. They can download it now.`);
-      list.reload();
+    if (c.delivery === "uploaded") {
+      setFile(null);
+      setUpload(c);
+      return;
     }
+    const r = await act.run(() => request<Coe>("POST", `/v1/coe/${c.id}/issue`, {}));
+    if (r) issued(r, c);
   };
   return (
     <>
-      <PageHeading info={<p>Requests from employees. Issuing fills in the wording from Documents and branding with the person's record as it is today, and freezes it.</p>}>Certificates of employment</PageHeading>
+      <PageHeading
+        info={
+          <p>
+            Requests from employees for any certificate your company offers. A certificate drawn from your wording is filled in with the person's record as it is today and frozen when you issue it; for
+            one HR uploads, you attach the finished file. Open the documents the employee attached before you decide.
+          </p>
+        }
+      >
+        Certificate requests
+      </PageHeading>
       <SelectField label="Show" value={status} onChange={setStatus} options={[{ value: "pending", label: "Waiting" }, { value: "issued", label: "Issued" }, { value: "rejected", label: "Declined" }, { value: "cancelled", label: "Cancelled" }, { value: "", label: "All" }]} />
       <Status message={done} />
       <ErrorNote error={act.error} />
@@ -322,8 +351,9 @@ export function CoeQueuePage() {
           <thead>
             <tr>
               <th scope="col">Employee</th>
+              <th scope="col">Certificate</th>
               <th scope="col">Purpose</th>
-              <th scope="col">Salary stated</th>
+              <th scope="col">Attached</th>
               <th scope="col">Asked on</th>
               <th scope="col">Status</th>
               <th scope="col">Actions</th>
@@ -332,7 +362,7 @@ export function CoeQueuePage() {
           <tbody>
             {list.data.items.length === 0 ? (
               <tr>
-                <td colSpan={6}>Nothing here.</td>
+                <td colSpan={7}>Nothing here.</td>
               </tr>
             ) : (
               list.data.items.map((c) => (
@@ -340,8 +370,17 @@ export function CoeQueuePage() {
                   <th scope="row">
                     {c.employeeName} <span className="muted">({c.employeeNo})</span>
                   </th>
-                  <td>{c.purpose}</td>
-                  <td>{c.includeSalary ? "Yes" : "No"}</td>
+                  <td>
+                    {c.certificateName}
+                    {c.delivery === "uploaded" ? <div className="muted">HR uploads the file</div> : c.delivery === "template" ? <div className="muted">Filled in from your Word file</div> : null}
+                  </td>
+                  <td>
+                    {c.purpose}
+                    {c.includeSalary ? <div className="muted">Salary stated</div> : null}
+                  </td>
+                  <td>
+                    <AttachmentLinks items={c.attachments} run={(fn) => void act.run(fn)} />
+                  </td>
                   <td>{fmtDate(c.requestedAt.slice(0, 10))}</td>
                   <td>
                     <StatusPill status={c.status} />
@@ -351,17 +390,23 @@ export function CoeQueuePage() {
                   <td>
                     {c.status === "pending" ? (
                       <div className="file-actions">
-                        <button type="button" className="small primary" disabled={act.busy} onClick={() => void issue(c)} aria-label={`Issue certificate for ${c.employeeName}`}>
-                          Issue
+                        <button type="button" className="small primary" disabled={act.busy} onClick={() => void issue(c)} aria-label={`Issue ${c.certificateName} for ${c.employeeName}`}>
+                          {c.delivery === "uploaded" ? "Upload and issue" : "Issue"}
                         </button>
-                        <button type="button" className="small" onClick={() => { setNote(""); setDecline(c); }} aria-label={`Decline certificate for ${c.employeeName}`}>
+                        <button
+                          type="button"
+                          className="small"
+                          onClick={() => {
+                            setNote("");
+                            setDecline(c);
+                          }}
+                          aria-label={`Decline ${c.certificateName} for ${c.employeeName}`}
+                        >
                           Decline
                         </button>
                       </div>
                     ) : c.status === "issued" ? (
-                      <button type="button" className="small" onClick={() => void act.run(() => download(`/v1/coe/${c.id}/pdf`, `${c.referenceNo ?? "certificate"}.pdf`))} aria-label={`Download certificate ${c.referenceNo ?? ""}`}>
-                        Download
-                      </button>
+                      <IconAction icon="download" tip="Download" label={`Download ${c.certificateName} ${c.referenceNo ?? ""}`} onClick={() => void act.run(() => download(`/v1/coe/${c.id}/pdf`, c.downloadName ?? `${c.referenceNo ?? "certificate"}.pdf`))} />
                     ) : null}
                   </td>
                 </tr>
@@ -369,6 +414,32 @@ export function CoeQueuePage() {
             )}
           </tbody>
         </DataTable>
+      ) : null}
+      {upload ? (
+        <Confirm
+          title={`Issue ${upload.certificateName} for ${upload.employeeName}`}
+          confirmLabel={act.busy ? "Uploading…" : "Upload and issue"}
+          busy={act.busy || !file}
+          error={act.error}
+          onCancel={() => setUpload(null)}
+          onConfirm={async () => {
+            if (!file) return;
+            const r = await act.run(async () => request<Coe>("POST", `/v1/coe/${upload.id}/issue`, { file: { filename: file.name, contentType: file.type, contentBase64: await readBase64(file) } }));
+            if (r) {
+              setUpload(null);
+              issued(r, upload);
+            }
+          }}
+        >
+          <p className="muted">Attach the finished, signed certificate. The employee downloads exactly this file. PDF, PNG, JPEG or Word, up to 10 MB.</p>
+          <Field label="Certificate file">{(p) => <input {...p} type="file" accept={ACCEPT} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />}</Field>
+          {upload.attachments.length > 0 ? (
+            <div>
+              <p className="hint">Documents the employee attached:</p>
+              <AttachmentLinks items={upload.attachments} run={(fn) => void act.run(fn)} />
+            </div>
+          ) : null}
+        </Confirm>
       ) : null}
       {decline ? (
         <Confirm
@@ -386,7 +457,7 @@ export function CoeQueuePage() {
             }
           }}
         >
-          <TextField label="Reason (the employee sees it)" value={note} onChange={setNote} required maxLength={500} />
+          <TextField label="Reason (the employee sees it)" value={note} onChange={setNote} required maxLength={500} hint="For example: please attach a clearer copy of your clearance form" />
         </Confirm>
       ) : null}
     </>

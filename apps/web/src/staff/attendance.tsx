@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { request, qs, saveText, type Me } from "../api";
-import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill } from "../kit";
+import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill, IconAction } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { EmployeePicker, SpreadsheetField, usePeople } from "./shared";
+import { TeamScheduleCard } from "./team-schedule";
 import { clock12, hhmm } from "../ops";
 import { MyScheduleCard, scheduleWhat, type ScheduleChange, type ShiftLite } from "../schedule";
 
@@ -86,6 +87,7 @@ export function ShiftsPage({ me }: { me: Me }) {
   const [emp, setEmp] = useState("");
   const assigns = useLoad(() => (emp ? request<{ items: Assignment[] }>("GET", `/v1/attendance/employees/${emp}/assignments`) : Promise.resolve(null)), [emp]);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Shift | null>(null);
   const [a, setA] = useState({ shiftId: "", from: todayIso() });
   const [r, setR] = useState({ date: todayIso(), shiftId: "" });
   const [nd, setNd] = useState<{ start: string; end: string } | null>(null);
@@ -115,18 +117,22 @@ export function ShiftsPage({ me }: { me: Me }) {
                 <th scope="col">Break</th>
                 <th scope="col">Grace</th>
                 <th scope="col">Rest days</th>
+                {canManage ? <th scope="col"><span className="sr-only">Actions</span></th> : null}
               </tr>
             </thead>
             <tbody>
               {shifts.data.items.length === 0 ? (
                 <tr>
-                  <td colSpan={7}>No shifts yet.</td>
+                  <td colSpan={canManage ? 8 : 7}>No shifts yet.</td>
                 </tr>
               ) : (
                 shifts.data.items.map((s) => (
                   <tr key={s.id}>
                     <td>{s.code}</td>
-                    <th scope="row">{s.name}</th>
+                    <th scope="row">
+                      {s.name}
+                      {s.active ? "" : " (not in use)"}
+                    </th>
                     <td>{statusLabel(s.kind)}</td>
                     <td>
                       {clock12(s.start)} to {clock12(s.end)}
@@ -135,6 +141,11 @@ export function ShiftsPage({ me }: { me: Me }) {
                     <td>{s.breakMinutes} min</td>
                     <td>{s.graceMinutes} min</td>
                     <td>{s.restDays?.map((d) => WEEKDAYS[d]).join(", ") ?? "Company default"}</td>
+                    {canManage ? (
+                      <td>
+                        <IconAction icon="edit" tip="Edit" label={`Edit ${s.name}`} onClick={() => setEditing(s)} />
+                      </td>
+                    ) : null}
                   </tr>
                 ))
               )}
@@ -150,7 +161,9 @@ export function ShiftsPage({ me }: { me: Me }) {
 
       <Card title="Who works which shift">
         {people.loading ? <Loading what="employees" /> : <ErrorNote error={people.error} />}
-        <EmployeePicker value={emp} onChange={setEmp} people={people.list} />
+        <div className="picker-narrow">
+          <EmployeePicker value={emp} onChange={setEmp} people={people.list} />
+        </div>
         {emp && assigns.data ? (
           <DataTable caption="Shift assignments for this employee">
             <thead>
@@ -178,7 +191,8 @@ export function ShiftsPage({ me }: { me: Me }) {
           </DataTable>
         ) : null}
         {emp && canManage ? (
-          <>
+          <div className="two-col even">
+            <div className="subpanel">
             <Form
               label="Assign a shift"
               onSubmit={async () => {
@@ -190,30 +204,40 @@ export function ShiftsPage({ me }: { me: Me }) {
               }}
             >
               <h3>Assign a shift</h3>
-              <SelectField label="Shift" value={a.shiftId} onChange={(v) => setA({ ...a, shiftId: v })} options={options} empty="Choose a shift" />
-              <TextField label="Effective from" type="date" value={a.from} onChange={(v) => setA({ ...a, from: v })} required />
+              <p className="muted">Their regular shift from this date on. The current one ends the day before.</p>
+              <div className="row toolbar">
+                <SelectField label="Shift" value={a.shiftId} onChange={(v) => setA({ ...a, shiftId: v })} options={options} empty="Choose a shift" />
+                <TextField label="Effective from" type="date" value={a.from} onChange={(v) => setA({ ...a, from: v })} required />
+              </div>
               <ErrorNote error={assignAct.error} />
               <Status message={assignAct.done} />
               <button type="submit" className="primary" disabled={assignAct.busy || !a.shiftId}>
                 Assign shift
               </button>
             </Form>
+            </div>
+            <div className="subpanel">
             <Form label="One-day roster change" onSubmit={async () => { const ok = await rosterAct.run(() => request("PUT", `/v1/attendance/employees/${emp}/roster`, { workDate: r.date, shiftId: r.shiftId || null }), "Roster change saved."); if (ok) setTick((n) => n + 1); }}>
               <h3>One-day roster change</h3>
-              <p className="muted">Use this to give one person a different shift, or a rest day, on a single date.</p>
-              <TextField label="Date" type="date" value={r.date} onChange={(v) => setR({ ...r, date: v })} required />
-              <SelectField label="Shift for that day" value={r.shiftId} onChange={(v) => setR({ ...r, shiftId: v })} options={options} empty="Rest day (no shift)" />
+              <p className="muted">A different shift, or a rest day, on a single date.</p>
+              <div className="row toolbar">
+                <TextField label="Date" type="date" value={r.date} onChange={(v) => setR({ ...r, date: v })} required />
+                <SelectField label="Shift for that day" value={r.shiftId} onChange={(v) => setR({ ...r, shiftId: v })} options={options} empty="Rest day (no shift)" />
+              </div>
               <ErrorNote error={rosterAct.error} />
               <Status message={rosterAct.done} />
               <button type="submit" className="primary" disabled={rosterAct.busy}>
                 Save roster change
               </button>
             </Form>
-          </>
+            </div>
+          </div>
         ) : null}
       </Card>
       {emp ? <MyScheduleCard employeeId={emp} days={14} title={`Schedule of ${people.nameOf(emp) || "this person"}`} reloadKey={tick} /> : null}
+      {canManage && shifts.data ? <TeamScheduleCard shifts={shifts.data.items} onDone={() => setTick((n) => n + 1)} /> : null}
       {canManage ? <BulkShiftsCard onDone={() => setTick((n) => n + 1)} /> : null}
+      <div className="pair">
       {canManage ? <ScheduleRequestsSetupCard /> : null}
 
       <Card title="Night differential hours">
@@ -229,13 +253,15 @@ export function ShiftsPage({ me }: { me: Me }) {
                   if (ok) settings.reload();
                 }}
               >
-                <TextField label="Starts at" type="time" value={ndStart} onChange={(v) => setNd({ start: v, end: ndEnd })} required />
-                <TextField label="Ends at" type="time" value={ndEnd} onChange={(v) => setNd({ start: ndStart, end: v })} required />
+                <div className="row toolbar">
+                  <TextField label="Starts at" type="time" value={ndStart} onChange={(v) => setNd({ start: v, end: ndEnd })} required />
+                  <TextField label="Ends at" type="time" value={ndEnd} onChange={(v) => setNd({ start: ndStart, end: v })} required />
+                  <button type="submit" className="primary" disabled={ndAct.busy}>
+                    Save night differential hours
+                  </button>
+                </div>
                 <ErrorNote error={ndAct.error} />
                 <Status message={ndAct.done} />
-                <button type="submit" className="primary" disabled={ndAct.busy}>
-                  Save night differential hours
-                </button>
               </Form>
             ) : (
               <p>
@@ -245,7 +271,9 @@ export function ShiftsPage({ me }: { me: Me }) {
           </>
         ) : null}
       </Card>
+      </div>
       {adding ? <ShiftDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); shifts.reload(); }} /> : null}
+      {editing ? <ShiftDialog shift={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); shifts.reload(); setTick((n) => n + 1); }} /> : null}
     </>
   );
 }
@@ -293,13 +321,16 @@ function BulkShiftsCard({ onDone }: { onDone: () => void }) {
         </>
       }
     >
-      <div className="row">
-        <button type="button" onClick={() => saveText("shifts-template.csv", BULK_SHIFTS_TEMPLATE)}>
+      <p className="muted card-lead">
+        Upload a spreadsheet of employee_no, shift_code and effective_from, or paste it as CSV.{" "}
+        <button type="button" className="linkish" onClick={() => saveText("shifts-template.csv", BULK_SHIFTS_TEMPLATE)}>
           Download a template
         </button>
+      </p>
+      <div className="two-col">
+        <SpreadsheetField label="Shifts file" onText={(text) => reset(text)} />
+        <Field label="Or paste the shifts CSV text">{(p) => <textarea {...p} rows={3} value={csv} onChange={(e) => reset(e.target.value)} placeholder="employee_no,shift_code,effective_from" />}</Field>
       </div>
-      <SpreadsheetField label="Shifts file" onText={(text) => reset(text)} />
-      <Field label="Or paste the shifts CSV text">{(p) => <textarea {...p} rows={4} value={csv} onChange={(e) => reset(e.target.value)} />}</Field>
       <div className="row">
         <button type="button" onClick={() => void run(true)} disabled={!csv.trim() || act.busy}>
           Check the file (dry run)
@@ -353,40 +384,55 @@ function ScheduleRequestsSetupCard() {
         </p>
       }
     >
+      <div className="row between setting-row">
+        <p className="muted">Lets employees ask for a new regular shift or different days. Their manager decides first, then HR.</p>
+        <button
+          type="button"
+          onClick={() =>
+            void act.run(async () => {
+              const r = await request<{ created: string[] }>("POST", "/v1/attendance/setup", {});
+              return r;
+            }, "Time requests are on: overtime, punch fixes and schedule changes all have their approval.")
+          }
+          disabled={act.busy}
+        >
+          Turn on schedule change requests
+        </button>
+      </div>
       <ErrorNote error={act.error} />
       <Status message={act.done} />
-      <button
-        type="button"
-        onClick={() =>
-          void act.run(async () => {
-            const r = await request<{ created: string[] }>("POST", "/v1/attendance/setup", {});
-            return r;
-          }, "Time requests are on: overtime, punch fixes and schedule changes all have their approval.")
-        }
-        disabled={act.busy}
-      >
-        Turn on schedule change requests
-      </button>
     </Card>
   );
 }
 
-function ShiftDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ code: "", name: "", kind: "fixed", start: "08:00", end: "17:00", brk: "60", grace: "0", req: "" });
-  const [rest, setRest] = useState<number[]>([]);
+/** Add a shift, or edit one (D277): everything but its code. */
+function ShiftDialog({ shift, onClose, onSaved }: { shift?: Shift; onClose: () => void; onSaved: () => void }) {
+  const editing = shift !== undefined;
+  const [f, setF] = useState(
+    shift
+      ? { code: shift.code, name: shift.name, kind: shift.kind, start: shift.start, end: shift.end, brk: String(shift.breakMinutes), grace: String(shift.graceMinutes), req: shift.requiredMinutes === null ? "" : String(shift.requiredMinutes) }
+      : { code: "", name: "", kind: "fixed", start: "08:00", end: "17:00", brk: "60", grace: "0", req: "" },
+  );
+  const [rest, setRest] = useState<number[]>(shift?.restDays ?? []);
+  const [inUse, setInUse] = useState(shift?.active ?? true);
   const act = useAction();
   async function save() {
-    const body: Record<string, unknown> = { code: f.code.trim().toUpperCase(), name: f.name.trim(), kind: f.kind, start: f.start, end: f.end, breakMinutes: Number(f.brk || 0), graceMinutes: Number(f.grace || 0) };
-    if (f.req.trim()) body["requiredMinutes"] = Number(f.req);
-    if (rest.length > 0) body["restDays"] = rest;
-    const r = await act.run(() => request("POST", "/v1/attendance/shifts", body));
+    const common: Record<string, unknown> = { name: f.name.trim(), kind: f.kind, start: f.start, end: f.end, breakMinutes: Number(f.brk || 0), graceMinutes: Number(f.grace || 0) };
+    if (f.req.trim()) common["requiredMinutes"] = Number(f.req);
+    const r = editing
+      ? await act.run(() => request("PATCH", `/v1/attendance/shifts/${shift.id}`, { ...common, requiredMinutes: f.req.trim() ? Number(f.req) : null, restDays: rest.length > 0 ? rest : null, active: inUse }))
+      : await act.run(() => request("POST", "/v1/attendance/shifts", { code: f.code.trim().toUpperCase(), ...common, ...(rest.length > 0 ? { restDays: rest } : {}) }));
     if (r !== undefined) onSaved();
   }
   const set = (k: keyof typeof f) => (v: string) => setF((s) => ({ ...s, [k]: v }));
   return (
-    <Dialog title="Add shift" onClose={onClose}>
-      <Form label="Add shift" onSubmit={save}>
-        <TextField label="Code" value={f.code} onChange={set("code")} required hint="Capital letters and digits, like DAY" autoComplete="off" />
+    <Dialog title={editing ? `Edit shift ${shift.code}` : "Add shift"} onClose={onClose}>
+      <Form label={editing ? "Edit shift" : "Add shift"} onSubmit={save}>
+        {editing ? (
+          <p className="muted">The change applies to everyone on this shift. Days already worked keep their figures unless they are recomputed; days locked by payroll never change. To change hours for only some people or a period, add a new shift and assign it instead. The code ({shift.code}) cannot be changed.</p>
+        ) : (
+          <TextField label="Code" value={f.code} onChange={set("code")} required hint="Capital letters and digits, like DAY" autoComplete="off" />
+        )}
         <TextField label="Name" value={f.name} onChange={set("name")} required autoComplete="off" />
         <SelectField label="Kind" value={f.kind} onChange={set("kind")} options={[{ value: "fixed", label: "Fixed hours" }, { value: "flexible", label: "Flexible hours" }]} />
         <TextField label="Starts" type="time" value={f.start} onChange={set("start")} required />
@@ -403,10 +449,16 @@ function ShiftDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () =>
             </label>
           ))}
         </fieldset>
+        {editing ? (
+          <label className="check">
+            <input type="checkbox" checked={inUse} onChange={(e) => setInUse(e.target.checked)} />
+            In use (when off, it is no longer offered for new assignments; people already on it stay on it)
+          </label>
+        ) : null}
         <ErrorNote error={act.error} />
         <div className="row">
           <button type="submit" className="primary" disabled={act.busy || !f.code.trim() || !f.name.trim()}>
-            {act.busy ? "Saving…" : "Add shift"}
+            {act.busy ? "Saving…" : editing ? "Save changes" : "Add shift"}
           </button>
           <button type="button" onClick={onClose}>
             Cancel
@@ -582,9 +634,7 @@ export function RequestsPage({ me }: { me: Me }) {
                     <td><StatusPill status={o.status} /></td>
                     <td>
                       {o.status === "pending" ? (
-                        <button type="button" onClick={() => setCancel({ kind: "overtime", id: o.id, what: `the overtime request for ${fmtDate(o.workDate)}` })} aria-label={`Cancel the overtime request for ${people.nameOf(o.employeeId)} on ${fmtDate(o.workDate)}`}>
-                          Cancel
-                        </button>
+                        <IconAction icon="x" tip="Cancel" label={`Cancel the overtime request for ${people.nameOf(o.employeeId)} on ${fmtDate(o.workDate)}`} onClick={() => setCancel({ kind: "overtime", id: o.id, what: `the overtime request for ${fmtDate(o.workDate)}` })} />
                       ) : null}
                     </td>
                   </tr>
@@ -625,9 +675,7 @@ export function RequestsPage({ me }: { me: Me }) {
                     <td><StatusPill status={c.status} /></td>
                     <td>
                       {c.status === "pending" ? (
-                        <button type="button" onClick={() => setCancel({ kind: "corrections", id: c.id, what: `the correction for ${fmtDate(c.workDate)}` })} aria-label={`Cancel the correction for ${people.nameOf(c.employeeId)} on ${fmtDate(c.workDate)}`}>
-                          Cancel
-                        </button>
+                        <IconAction icon="x" tip="Cancel" label={`Cancel the correction for ${people.nameOf(c.employeeId)} on ${fmtDate(c.workDate)}`} onClick={() => setCancel({ kind: "corrections", id: c.id, what: `the correction for ${fmtDate(c.workDate)}` })} />
                       ) : null}
                     </td>
                   </tr>
@@ -667,9 +715,7 @@ export function RequestsPage({ me }: { me: Me }) {
                     </td>
                     <td>
                       {c.status === "pending" ? (
-                        <button type="button" onClick={() => setCancel({ kind: "schedule-changes", id: c.id, what: "this schedule change" })} aria-label={`Cancel the schedule change of ${people.nameOf(c.employeeId)}`}>
-                          Cancel
-                        </button>
+                        <IconAction icon="x" tip="Cancel" label={`Cancel the schedule change of ${people.nameOf(c.employeeId)}`} onClick={() => setCancel({ kind: "schedule-changes", id: c.id, what: "this schedule change" })} />
                       ) : null}
                     </td>
                   </tr>

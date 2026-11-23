@@ -51,6 +51,9 @@ export interface WorkPayInput {
   daysLeave: number;
   /** Minutes worked within the schedule, over the period (hourly pay). */
   regularMinutes: number;
+  /** Hourly pay with part-day leave (D270): the whole days of leave, and the paid minutes of part-day leave. Absent: every leave day is whole. */
+  wholeLeaveDays?: number;
+  partLeaveMinutes?: number;
 }
 export interface WorkPay {
   basic: Decimal;
@@ -76,7 +79,8 @@ export function workPay(i: WorkPayInput): WorkPay {
   } else {
     hourly = rate;
     daily = hourly.times(hpd);
-    basic = hourly.times(new Decimal(i.regularMinutes).div(60).plus(hpd.times(i.daysLeave)));
+    const leaveHours = hpd.times(i.wholeLeaveDays ?? i.daysLeave).plus(new Decimal(i.partLeaveMinutes ?? 0).div(60));
+    basic = hourly.times(new Decimal(i.regularMinutes).div(60).plus(leaveHours));
   }
   return { basic, dailyRate: daily, hourlyRate: hourly, minuteRate: hourly.div(60) };
 }

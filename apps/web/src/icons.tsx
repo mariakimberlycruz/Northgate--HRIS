@@ -37,6 +37,11 @@ const P: Record<string, string> = {
   award: "M12 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM8.5 13.5 7 22l5-3 5 3-1.5-8.5",
   "file-add": "M6 3h8l4 4v14H6zM14 3v4h4M12 11v6M9 14h6",
   edit: "M4 20l4-1 10-10-3-3L5 16zM14 7l3 3",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
+  x: "M6 6l12 12M18 6L6 18",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  mail: "M3 5h18v14H3zM3 6l9 7 9-7",
+  info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8v.01",
   expand: "M4 4h16v16H4zM9 4v16M13 9l3 3-3 3",
   collapse: "M4 4h16v16H4zM9 4v16M16 9l-3 3 3 3",
 };

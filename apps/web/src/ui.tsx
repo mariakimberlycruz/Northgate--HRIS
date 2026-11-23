@@ -119,6 +119,35 @@ function scanTable(table: HTMLTableElement): TableScan {
   return { rows: rows.length, picks, key: `${rows.length}|${picks.map((p) => `${p.col}:${p.values.join("\u0001")}`).join("\u0002")}` };
 }
 
+/** Puts each column's header text on its cells (data-label) and sets explicit table roles; cells under an empty or "Actions" header are
+ *  marked as the row's actions. Only attributes change, so the observer that calls it does not call it again. */
+function labelCells(table: HTMLTableElement): void {
+  const setAttr = (el: Element, k: string, v: string) => { if (el.getAttribute(k) !== v) el.setAttribute(k, v); };
+  setAttr(table, "role", "table");
+  const head = table.tHead?.rows[table.tHead.rows.length - 1];
+  const names: string[] = [];
+  if (head) for (const th of Array.from(head.cells)) for (let i = 0; i < th.colSpan; i++) names.push((th.textContent ?? "").replace(/\s+/g, " ").trim());
+  for (const group of [table.tHead, ...Array.from(table.tBodies)]) {
+    if (!group) continue;
+    setAttr(group, "role", "rowgroup");
+    for (const tr of Array.from(group.rows)) {
+      setAttr(tr, "role", "row");
+      let col = 0;
+      for (const cell of Array.from(tr.cells)) {
+        const inHead = group === table.tHead;
+        setAttr(cell, "role", inHead ? "columnheader" : cell.tagName === "TH" ? "rowheader" : "cell");
+        if (!inHead) {
+          const name = cell.colSpan > 1 ? "" : (names[col] ?? "");
+          setAttr(cell, "data-label", name);
+          if (name === "" || /^actions?$/i.test(name)) setAttr(cell, "data-actions", "");
+          else if (cell.hasAttribute("data-actions")) cell.removeAttribute("data-actions");
+        }
+        col += cell.colSpan;
+      }
+    }
+  }
+}
+
 /**
  * A wide table that scrolls sideways on a phone without breaking the page, and can be reached and scrolled by keyboard. A table with
  * more than a few rows also gets a filter: a search over every column, a drop-down for each column of a few repeated values (Status,
@@ -128,13 +157,14 @@ function scanTable(table: HTMLTableElement): TableScan {
  * A table with a search box and column pickers once it has a few rows. `limit` (D221) shows only the first rows on dashboards with a
  * "Show all n rows" button, so a long list does not take over the page; a filter always searches and shows every row.
  */
-export function DataTable({ caption, children, filter = true, limit }: { caption: string; children: ReactNode; filter?: boolean; limit?: number }) {
+export function DataTable({ caption, children, filter = true, limit, cards = true }: { caption: string; children: ReactNode; filter?: boolean; limit?: number; cards?: boolean }) {
   const tableRef = useRef<HTMLTableElement>(null);
   const [scan, setScan] = useState<TableScan>({ rows: 0, picks: [], key: "" });
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<Record<number, string>>({});
   const [shown, setShown] = useState(0);
   const [all, setAll] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const id = useId();
 
   // Read the rows after each render and whenever the table's rows change (a reload, a new page of data).
@@ -150,6 +180,18 @@ export function DataTable({ caption, children, filter = true, limit }: { caption
     mo.observe(table, { childList: true, subtree: true, characterData: true });
     return () => mo.disconnect();
   }, [filter]);
+
+  // On a phone each row is shown as a small card (D283): every cell carries its column's name for the stylesheet to print beside the
+  // value, and the table keeps explicit table roles, because showing rows as blocks makes some browsers drop the table semantics.
+  useEffect(() => {
+    const table = tableRef.current;
+    if (!table || !cards) return;
+    const label = () => labelCells(table);
+    label();
+    const mo = new MutationObserver(label);
+    mo.observe(table, { childList: true, subtree: true, characterData: true });
+    return () => mo.disconnect();
+  }, [cards]);
 
   // Hide the rows that do not match. Runs after every render, so rows React re-creates are filtered too.
   useEffect(() => {
@@ -171,19 +213,31 @@ export function DataTable({ caption, children, filter = true, limit }: { caption
 
   const active = query.trim() !== "" || Object.values(picked).some(Boolean);
   const showBar = filter && (scan.rows >= FILTER_MIN_ROWS || active);
+  const pickedCount = Object.values(picked).filter(Boolean).length;
   return (
     <>
       {showBar ? (
-        <div className="table-filter" role="search" aria-label={`Filter: ${caption}`}>
-          <div className="field">
-            <label htmlFor={`${id}-q`}>Search</label>
-            <input id={`${id}-q`} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Type to filter rows" />
+        // one compact row (D287): the labels are for screen readers, the controls say what they are; on a phone the column pickers
+        // fold behind a "Filters" button so the rows come first
+        <div className={`table-filter${filtersOpen ? " tf-open" : ""}`} role="search" aria-label={`Filter: ${caption}`}>
+          <div className="field tf-q">
+            <label htmlFor={`${id}-q`} className="sr-only">
+              Search
+            </label>
+            <input id={`${id}-q`} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" />
           </div>
+          {scan.picks.length > 0 ? (
+            <button type="button" className="small tf-toggle" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((x) => !x)}>
+              Filters{pickedCount > 0 ? ` (${pickedCount})` : ""}
+            </button>
+          ) : null}
           {scan.picks.map((p) => (
-            <div className="field" key={p.col}>
-              <label htmlFor={`${id}-c${p.col}`}>{p.label}</label>
+            <div className="field tf-pick" key={p.col}>
+              <label htmlFor={`${id}-c${p.col}`} className="sr-only">
+                {p.label}
+              </label>
               <select id={`${id}-c${p.col}`} value={picked[p.col] ?? ""} onChange={(e) => setPicked((s) => ({ ...s, [p.col]: e.target.value }))}>
-                <option value="">All</option>
+                <option value="">{`${p.label}: all`}</option>
                 {p.values.map((v) => (
                   <option key={v} value={v}>
                     {v}
@@ -202,7 +256,7 @@ export function DataTable({ caption, children, filter = true, limit }: { caption
           ) : null}
         </div>
       ) : null}
-      <div className="table-wrap" role="region" aria-label={caption} tabIndex={0}>
+      <div className={cards ? "table-wrap dt-cards" : "table-wrap"} role="region" aria-label={caption} tabIndex={0}>
         <table ref={tableRef}>
           <caption className="sr-only">{caption}</caption>
           {children}

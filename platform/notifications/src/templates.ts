@@ -19,6 +19,7 @@ const t = (key: string, urgent: boolean, subject: string, body: string): Templat
 const STEP_VARS = ["requesterName", "entityType", "approverName", "nextNames"] as const;
 const DOC_VARS =["employeeName", "docType", "expiresOn", "whenLine"] as const;
 const ANNOUNCEMENT_VARS = ["title", "body", "posterName"] as const;
+const PAYSLIP_VARS = ["periodLabel", "payDate"] as const;
 
 /** Built-in wording. A tenant may override subject and body per template; the variables cannot change. */
 export const TEMPLATES: Record<string, TemplateDef> = Object.fromEntries(
@@ -43,6 +44,10 @@ export const TEMPLATES: Record<string, TemplateDef> = Object.fromEntries(
     // a company announcement, sent to everyone it is for when it goes live (D198)
     { key: "announcement.published", category: "hr" as const, urgent: false, subject: "Announcement: {{title}}",
       body: "{{body}}\n\nPosted by {{posterName}}.", variables: ANNOUNCEMENT_VARS },
+    // a payslip is out (D285): no figure and no file; how the PDF password is made (D201), never the person's own password
+    { key: "payslip.released", category: "hr" as const, urgent: false, subject: "Your payslip for {{periodLabel}} is ready",
+      body: "Hello,\n\nYour payslip for {{periodLabel}} (pay date {{payDate}}) is ready. Sign in to Northgate and open My payslips to view or download it.\n\nThe PDF is protected with a password: your employee number, a dash, then your birth month and day (MMDD). For example, employee number EMP-000123 born on 14 July would use EMP-000123-0714.\n\nFor your privacy the payslip is not attached to this e-mail.",
+      variables: PAYSLIP_VARS },
   ].map((d) => [d.key, d]),
 );
 
@@ -78,6 +83,8 @@ export interface EmailExtras {
   facts?: Array<[string, string]>;
   /** On a decision: who decided, when, their comment. */
   decision?: Array<[string, string]>;
+  /** D268: every approver in order, with what they did and when. */
+  approvers?: Array<[string, string]>;
   /** One button; the URL is built by the caller from the web app's address and is checked to be http(s) here. */
   action?: { label: string; url: string } | null;
   /** Shown under the footer: why the person got this e-mail. */
@@ -115,6 +122,7 @@ export function buildEmailHtml(o: { brand: Brand; title: string; body: string } 
     `<p style="font-size:15px;line-height:1.6;margin:0 0 18px;color:#374151">${bodyHtml}</p></td></tr>`,
     rows("Request details", o.facts),
     rows("Decision", o.decision),
+    rows("Approvers", o.approvers),
     url
       ? `<tr><td style="padding:4px 32px 26px"><table role="presentation" cellspacing="0" cellpadding="0"><tr><td style="border-radius:6px;background:${color}"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 26px;font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px">${escapeHtml(o.action!.label)}</a></td></tr></table>` +
         `<p style="font-size:12px;line-height:1.5;color:#6b7280;margin:12px 0 0">Or copy this link into your browser:<br><a href="${escapeHtml(url)}" style="color:${color};word-break:break-all">${escapeHtml(url)}</a></p></td></tr>`
@@ -130,7 +138,7 @@ export function buildEmailHtml(o: { brand: Brand; title: string; body: string } 
 export function buildEmailText(o: { body: string } & EmailExtras, footer: string): string {
   const block = (title: string, list?: Array<[string, string]>) => (list && list.length > 0 ? `\n\n${title}\n${list.map(([k, v]) => `  ${k}: ${v}`).join("\n")}` : "");
   const link = o.action && /^https?:\/\//i.test(o.action.url) ? `\n\n${o.action.label}: ${o.action.url}` : "";
-  return `${o.body}${block("Request details", o.facts)}${block("Decision", o.decision)}${link}\n\n${footer}`;
+  return `${o.body}${block("Request details", o.facts)}${block("Decision", o.decision)}${block("Approvers", o.approvers)}${link}\n\n${footer}`;
 }
 
 const bad = (message: string) => new DomainError(400, "invalid_template", `Invalid template: ${message}`);

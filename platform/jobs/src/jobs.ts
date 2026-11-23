@@ -17,6 +17,8 @@ export interface JobDeps {
   integration: { sweepAll(): Promise<unknown> };
   /** Birthday greetings for people who opted in (D209). */
   portal: { sweepBirthdaysAll(): Promise<unknown> };
+  /** Payslip release notices (D285). */
+  payslips: { sweepAll(): Promise<unknown> };
   /** The weekly retention check (a dry run only) and the retry of stored-file removals; no purge is ever run by a job. */
   privacy: { weeklyDryRunAll(): Promise<unknown>; retryFileRemovalsAll(): Promise<unknown>; flushLedgerAll(): Promise<unknown> };
 }
@@ -42,6 +44,8 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   { name: "document.expiry", cron: "30 6 * * *", tz: "Asia/Manila" },
   // birthday greetings for people who opted in, posted and e-mailed at 07:00 Manila time; one per person per year (D209)
   { name: "portal.birthdays", cron: "0 7 * * *", tz: "Asia/Manila" },
+  // payslip release notices: people whose payslip came out (run paid or posted, pay date come) are told once, in the app and by e-mail (D285)
+  { name: "payroll.payslip_release", everyMs: 15 * 60_000 },
   { name: "roles.sync_defaults", cron: "0 3 * * *", tz: "Asia/Manila" },
   // leave accrual, year-end expiry and expiry of carried days (01:30 Manila time); every entry has a period key, so a re-run adds nothing
   { name: "leave.daily", cron: "30 1 * * *", tz: "Asia/Manila" },
@@ -75,6 +79,7 @@ const HANDLERS: Record<string, (d: JobDeps) => Promise<unknown>> = {
   "reports.scheduled": (d) => d.reporting.sweepAll(),
   "webhooks.sweep": (d) => d.integration.sweepAll(),
   "portal.birthdays": (d) => d.portal.sweepBirthdaysAll(),
+  "payroll.payslip_release": (d) => d.payslips.sweepAll(),
   "privacy.weekly_dry_run": (d) => d.privacy.weeklyDryRunAll(),
   "privacy.file_removals": (d) => d.privacy.retryFileRemovalsAll(),
   "privacy.ledger_flush": (d) => d.privacy.flushLedgerAll(),

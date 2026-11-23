@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query, Req } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import type { Services } from "../compose.js";
 import { authOf, SERVICES, type HttpRequest } from "../http.js";
 
@@ -44,6 +44,13 @@ export class AttendanceController {
     return this.s.attendance.createShift(principal.tenantId, principal, body);
   }
 
+  /** Edit a shift (D277): name, kind, start, end, breakMinutes, graceMinutes, requiredMinutes, restDays, active. The code stays. */
+  @Patch("shifts/:id")
+  async updateShift(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.attendance.updateShift(principal.tenantId, principal, id, body);
+  }
+
   @Get("employees/:id/assignments")
   async assignments(@Param("id") id: string, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
@@ -63,6 +70,17 @@ export class AttendanceController {
   async importAssignments(@Body() body: Obj, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
     return this.s.attendance.importAssignments(principal.tenantId, principal, body ?? {});
+  }
+
+  /**
+   * A whole team's schedule at once (D276): { team: { by: department|branch|manager, id }, mode: "from", shiftId, effectiveFrom } or
+   * { team, mode: "days", days: [{ date, shiftId|null }], replaceExisting? }; exclude? and dryRun? on both.
+   */
+  @Post("team-schedule")
+  @HttpCode(200)
+  async teamSchedule(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.attendance.teamSchedule(principal.tenantId, principal, body);
   }
 
   /** A person's schedule day by day (D225): the shift with its time in and out, or a rest day. */

@@ -6,7 +6,7 @@ import { fmtDate, fmtRange, peso, statusLabel, sumMoney } from "../lib/format";
 import { go } from "../lib/nav";
 import { PIPELINE, pipelineIndex, runCode } from "../lib/ops";
 import { Pipeline } from "../ui/charts";
-import { Badge, Banner, Body, Button, Card, Confirm, DateField, ErrorNote, Facts, FormSheet, Item, List, LoadState, Note, RowWrap, Segments, SelectField, Sheet, statusTone, T, TextField, useAction, useLoad } from "../ui/kit";
+import { Badge, Banner, Body, Button, Card, Confirm, DateField, ErrorNote, Facts, FormSheet, Item, Link, List, LoadState, Note, RowWrap, Segments, SelectField, Sheet, statusTone, T, TextField, useAction, useLoad, IconButton } from "../ui/kit";
 import { usePeople, useRulesStatus } from "../ui/shared";
 import { NUM, useLayout, useTheme } from "../ui/theme";
 
@@ -28,10 +28,22 @@ const STATUS_NOTE: Record<string, string> = {
 /** The standing warning whenever a Country Pack rule in use has not been verified by a payroll specialist. */
 export function PayrollBanner() {
   const rules = useRulesStatus(true);
+  const [open, setOpen] = useState(false);
   if (rules.data === undefined || rules.loading) return null;
   if (rules.data === null) return <Banner>Could not check whether the Country Pack rules in use are verified. Treat everything on these screens as development only until a payroll specialist has verified them.</Banner>;
   if (rules.data.length === 0) return null;
-  return <Banner>{`Country Pack rules in use are unverified (${rules.data.length} ${rules.data.length === 1 ? "rule has" : "rules have"} not been checked by a payroll specialist: ${rules.data.join(", ")}). Development use only: do not use these figures to pay anyone.`}</Banner>;
+  // one short warning on every payroll screen (D287); the list of rules opens on request, so the screen's work comes first
+  return (
+    <View style={{ gap: 2 }}>
+      <Banner>{`Country Pack rules in use are unverified (${rules.data.length} not yet checked by a payroll specialist). Development use only: do not use these figures to pay anyone.`}</Banner>
+      <Link label={open ? "Hide the rules" : `Show the ${rules.data.length} ${rules.data.length === 1 ? "rule" : "rules"}`} onPress={() => setOpen((o) => !o)} />
+      {open ? (
+        <T v="small" selectable>
+          {rules.data.join("\n")}
+        </T>
+      ) : null}
+    </View>
+  );
 }
 export const PayBody = ({ children }: { children: ReactNode }) => (
   <Body>
@@ -386,7 +398,7 @@ function RunOutputs({ me, id }: { me: Me; id: string }) {
         <LoadState l={outs} what="the files" empty="Nothing has been generated for this run yet." isEmpty={(d) => d.items.length === 0} />
         <List>
           {outs.data?.items.map((o) => (
-            <Item key={o.id} title={o.label} sub={`${statusLabel(o.kind)} · ${Math.max(1, Math.round(o.sizeBytes / 1024))} KB · ${fmtDate(o.generatedAt)}`} right={<Button small icon="download-outline" label="Get" a11y={`Download ${o.label}`} onPress={() => void act.run(() => download(`/v1/payroll/outputs/${o.id}/download`, `${o.label}${extOf(o.contentType)}`))} />} />
+            <Item key={o.id} title={o.label} sub={`${statusLabel(o.kind)} · ${Math.max(1, Math.round(o.sizeBytes / 1024))} KB · ${fmtDate(o.generatedAt)}`} right={<IconButton icon="download-outline" label={`Download ${o.label}`} onPress={() => void act.run(() => download(`/v1/payroll/outputs/${o.id}/download`, `${o.label}${extOf(o.contentType)}`))} />} />
           ))}
         </List>
       </Card>

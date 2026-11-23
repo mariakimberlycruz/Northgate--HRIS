@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { download, request, type Me } from "../api";
-import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction } from "../kit";
-import { Card, DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
+import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, IconAction } from "../kit";
+import { DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
 import { Icon } from "../icons";
 
 // 13b-4: reports and the dashboard, over the reporting layer. What a person sees is decided by the API from their role: rows they may not
@@ -77,6 +77,7 @@ export function ReportsPage({ me }: { me: Me }) {
   const [saving, setSaving] = useState<ReportDef | null>(null);
   const [scheduling, setScheduling] = useState<Saved | null>(null);
   const [deleting, setDeleting] = useState<Saved | null>(null);
+  const [panel, setPanel] = useState<"saved" | "schedules" | "downloads" | null>(null);
   const act = useAction();
   const titleOf = (key: string) => cat.data?.items.find((r) => r.key === key)?.title ?? key;
   const paramsOf = (r: ReportDef): Record<string, string | boolean> =>
@@ -86,17 +87,39 @@ export function ReportsPage({ me }: { me: Me }) {
     const out = await act.run(() => request<Result>("POST", `/v1/reports/${r.key}/run`, { params: paramsOf(r) }));
     if (out) setResult(out);
   }
-  async function exportIt(r: ReportDef, format: "csv" | "pdf") {
+  /** Downloads the result on screen, with the very options it was run with (a tile's or a saved report's). */
+  async function exportIt(res: Result, format: "csv" | "pdf") {
     await act.run(async () => {
-      const e = await request<ExportRow>("POST", `/v1/reports/${r.key}/export`, { format, params: paramsOf(r) });
-      await download(`/v1/reports/exports/${e.id}/download`, `${r.key}.${format}`);
+      const e = await request<ExportRow>("POST", `/v1/reports/${res.key}/export`, { format, params: res.params });
+      await download(`/v1/reports/exports/${e.id}/download`, `${res.key}.${format}`);
       exports_.reload();
     });
   }
 
   return (
     <>
-      <PageHeading info={<p>Each report shows only what your role may see. A column you may not see is masked, and the report says so.</p>}>Reports</PageHeading>
+      <div className="rp-top">
+        <PageHeading info={<p>Each report shows only what your role may see. A column you may not see is masked, and the report says so.</p>}>Reports</PageHeading>
+        {/* saved reports, schedules and stored downloads sit behind icons beside the title and open in a window, so the page is the reports */}
+        <div className="rp-tools" role="toolbar" aria-label="Report lists">
+          {(
+            [
+              ["saved", "Saved reports", "inbox", saved.data?.items.length],
+              ["schedules", "Schedules", "calendar", schedules.data?.items.length],
+              ["downloads", "Recent downloads", "download", exports_.data?.items.length],
+            ] as const
+          ).map(([key, label, icon, count]) => (
+            <button key={key} type="button" className="rp-tool" onClick={() => setPanel(key)} aria-label={label} title={label}>
+              <Icon name={icon} />
+              {count ? (
+                <span className="rp-count" aria-hidden="true">
+                  {count > 99 ? "99+" : count}
+                </span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+      </div>
       <ErrorNote error={act.error} />
       {cat.loading ? <Loading what="reports" /> : <ErrorNote error={cat.error} />}
       <ul className="plain rp-grid">
@@ -143,15 +166,6 @@ export function ReportsPage({ me }: { me: Me }) {
                   <Icon name="chart" />
                   Run report
                 </button>
-                <div className="rp-dl" role="group" aria-label={`Download ${r.title}`}>
-                  <Icon name="download" />
-                  <button type="button" onClick={() => void exportIt(r, "csv")} disabled={act.busy} aria-label={`Export ${r.title} as CSV`}>
-                    CSV
-                  </button>
-                  <button type="button" onClick={() => void exportIt(r, "pdf")} disabled={act.busy} aria-label={`Export ${r.title} as PDF`}>
-                    PDF
-                  </button>
-                </div>
                 {canManage ? (
                   <button type="button" className="ghost rp-save" onClick={() => setSaving(r)} aria-label={`Save ${r.title}…`}>
                     Save…
@@ -163,166 +177,213 @@ export function ReportsPage({ me }: { me: Me }) {
         })}
       </ul>
 
+      {/* the result opens in a window over the tiles instead of below them, so it is seen without scrolling down */}
       {result ? (
-        <Card title={`Result: ${result.title}`}>
-          <p>
-            {result.rowCount} rows, made {fmtDate(result.generatedAt)}.{result.masked.length > 0 ? ` Masked for your role: ${result.masked.join(", ")}.` : ""}
-          </p>
-          <DataTable caption={`${result.title} rows`}>
-            <thead>
-              <tr>
-                {result.columns.map((c) => (
-                  <th key={c.key} scope="col">
-                    {c.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {result.rows.length === 0 ? (
+        <Dialog title={`Result: ${result.title}`} onClose={() => setResult(null)}>
+          <div className="rp-result">
+            <p className="muted">
+              {result.rowCount} rows, made {fmtDate(result.generatedAt)}.{result.masked.length > 0 ? ` Masked for your role: ${result.masked.join(", ")}.` : ""}
+            </p>
+            <DataTable caption={`${result.title} rows`}>
+              <thead>
                 <tr>
-                  <td colSpan={Math.max(1, result.columns.length)}>No rows.</td>
+                  {result.columns.map((c) => (
+                    <th key={c.key} scope="col">
+                      {c.label}
+                    </th>
+                  ))}
                 </tr>
-              ) : (
-                result.rows.map((row, i) => (
-                  <tr key={i}>
-                    {result.columns.map((c, j) => (j === 0 ? <th key={c.key} scope="row">{cellText(row[c.key])}</th> : <td key={c.key}>{cellText(row[c.key])}</td>))}
+              </thead>
+              <tbody>
+                {result.rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={Math.max(1, result.columns.length)}>No rows.</td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </DataTable>
-        </Card>
+                ) : (
+                  result.rows.map((row, i) => (
+                    <tr key={i}>
+                      {result.columns.map((c, j) => (j === 0 ? <th key={c.key} scope="row">{cellText(row[c.key])}</th> : <td key={c.key}>{cellText(row[c.key])}</td>))}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </DataTable>
+          </div>
+          <ErrorNote error={act.error} />
+          <div className="row rp-foot">
+            <div className="rp-dl" role="group" aria-label={`Download ${result.title}`}>
+              <Icon name="download" />
+              <button type="button" onClick={() => void exportIt(result, "csv")} disabled={act.busy} aria-label={`Export ${result.title} as CSV`}>
+                CSV
+              </button>
+              <button type="button" onClick={() => void exportIt(result, "pdf")} disabled={act.busy} aria-label={`Export ${result.title} as PDF`}>
+                PDF
+              </button>
+            </div>
+            <button type="button" onClick={() => setResult(null)}>
+              Close
+            </button>
+          </div>
+        </Dialog>
       ) : null}
 
-      <Card title="Saved reports">
-        {saved.loading ? <Loading what="saved reports" /> : <ErrorNote error={saved.error} />}
-        {saved.data ? (
-          <DataTable caption="Saved reports you may run">
-            <thead>
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Report</th>
-                <th scope="col">Shared</th>
-                <th scope="col">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {saved.data.items.length === 0 ? (
-                <tr>
-                  <td colSpan={4}>Nothing saved yet.</td>
-                </tr>
-              ) : (
-                saved.data.items.map((s) => (
-                  <tr key={s.id}>
-                    <th scope="row">{s.name}</th>
-                    <td>{titleOf(s.reportKey)}</td>
-                    <td>{s.shared ? "Yes" : "No"}</td>
-                    <td>
-                      <div className="row">
-                        <button
-                          type="button"
-                          aria-label={`Run saved report: ${s.name}`}
-                          onClick={async () => {
-                            const out = await act.run(() => request<Result>("POST", `/v1/reports/saved/${s.id}/run`, {}));
-                            if (out) setResult(out);
-                          }}
-                        >
-                          Run
-                        </button>
-                        {canManage ? (
-                          <>
-                            <button type="button" onClick={() => setScheduling(s)} aria-label={`Schedule ${s.name}`}>
-                              Schedule…
+      {panel === "saved" ? (
+        <Dialog title="Saved reports" onClose={() => setPanel(null)}>
+          <div className="rp-panel">
+            <p className="muted">Reports saved with their options, ready to run again.</p>
+            {saved.loading ? <Loading what="saved reports" /> : <ErrorNote error={saved.error} />}
+            {saved.data ? (
+              <DataTable caption="Saved reports you may run">
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Report</th>
+                    <th scope="col">Shared</th>
+                    <th scope="col">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {saved.data.items.length === 0 ? (
+                    <tr>
+                      <td colSpan={4}>Nothing saved yet.</td>
+                    </tr>
+                  ) : (
+                    saved.data.items.map((s) => (
+                      <tr key={s.id}>
+                        <th scope="row">{s.name}</th>
+                        <td>{titleOf(s.reportKey)}</td>
+                        <td>{s.shared ? "Yes" : "No"}</td>
+                        <td>
+                          <div className="row">
+                            <button
+                              type="button"
+                              aria-label={`Run saved report: ${s.name}`}
+                              onClick={async () => {
+                                setPanel(null);
+                                const out = await act.run(() => request<Result>("POST", `/v1/reports/saved/${s.id}/run`, {}));
+                                if (out) setResult(out);
+                              }}
+                            >
+                              Run
                             </button>
-                            <button type="button" onClick={() => setDeleting(s)} aria-label={`Delete saved report: ${s.name}`}>
-                              Delete
-                            </button>
-                          </>
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </DataTable>
-        ) : null}
-      </Card>
+                            {canManage ? (
+                              <>
+                                <button type="button" onClick={() => { setPanel(null); setScheduling(s); }} aria-label={`Schedule ${s.name}`}>
+                                  Schedule…
+                                </button>
+                                <button type="button" onClick={() => { setPanel(null); setDeleting(s); }} aria-label={`Delete saved report: ${s.name}`}>
+                                  Delete
+                                </button>
+                              </>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </DataTable>
+            ) : null}
+          </div>
+          <div className="row">
+            <button type="button" onClick={() => setPanel(null)}>
+              Close
+            </button>
+          </div>
+        </Dialog>
+      ) : null}
 
-      <Card title="Schedules" info={<p>A scheduled report is run for you on its own and a stored copy appears under Recent downloads.</p>}>
-        {schedules.data ? (
-          <DataTable caption="Report schedules">
-            <thead>
-              <tr>
-                <th scope="col">Report</th>
-                <th scope="col">How often</th>
-              </tr>
-            </thead>
-            <tbody>
-              {schedules.data.items.length === 0 ? (
-                <tr>
-                  <td colSpan={2}>Nothing is scheduled.</td>
-                </tr>
-              ) : (
-                schedules.data.items.map((s) => (
-                  <tr key={s.id}>
-                    <th scope="row">{saved.data?.items.find((x) => x.id === s.savedReportId)?.name ?? "Saved report"}</th>
-                    <td>{statusLabel(s.frequency)}</td>
+      {panel === "schedules" ? (
+        <Dialog title="Schedules" onClose={() => setPanel(null)}>
+          <div className="rp-panel">
+            <p className="muted">A scheduled report is run for you on its own and a stored copy appears under Recent downloads.</p>
+            {schedules.data ? (
+              <DataTable caption="Report schedules">
+                <thead>
+                  <tr>
+                    <th scope="col">Report</th>
+                    <th scope="col">How often</th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </DataTable>
-        ) : null}
-      </Card>
+                </thead>
+                <tbody>
+                  {schedules.data.items.length === 0 ? (
+                    <tr>
+                      <td colSpan={2}>Nothing is scheduled.</td>
+                    </tr>
+                  ) : (
+                    schedules.data.items.map((s) => (
+                      <tr key={s.id}>
+                        <th scope="row">{saved.data?.items.find((x) => x.id === s.savedReportId)?.name ?? "Saved report"}</th>
+                        <td>{statusLabel(s.frequency)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </DataTable>
+            ) : null}
+          </div>
+          <div className="row">
+            <button type="button" onClick={() => setPanel(null)}>
+              Close
+            </button>
+          </div>
+        </Dialog>
+      ) : null}
 
-      <Card title="Recent downloads">
-        {exports_.data ? (
-          <DataTable caption="Stored copies of reports you exported">
-            <thead>
-              <tr>
-                <th scope="col">Report</th>
-                <th scope="col">Format</th>
-                <th scope="col">Rows</th>
-                <th scope="col">Made</th>
-                <th scope="col">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {exports_.data.items.length === 0 ? (
-                <tr>
-                  <td colSpan={5}>No downloads yet.</td>
-                </tr>
-              ) : (
-                exports_.data.items.map((e) => (
-                  <tr key={e.id}>
-                    <th scope="row">{titleOf(e.reportKey)}</th>
-                    <td>{e.format.toUpperCase()}</td>
-                    <td>{e.rowCount}</td>
-                    <td>{fmtDate(e.generatedAt)}</td>
-                    <td>
-                      <button type="button" aria-label={`Download the stored ${e.format.toUpperCase()} of ${titleOf(e.reportKey)}`} onClick={() => void act.run(() => download(`/v1/reports/exports/${e.id}/download`, `${e.reportKey}.${e.format}`))}>
-                        Download
-                      </button>
-                    </td>
+      {panel === "downloads" ? (
+        <Dialog title="Recent downloads" onClose={() => setPanel(null)}>
+          <div className="rp-panel">
+            <p className="muted">Stored copies of the reports you exported, kept encrypted.</p>
+            {exports_.data ? (
+              <DataTable caption="Stored copies of reports you exported">
+                <thead>
+                  <tr>
+                    <th scope="col">Report</th>
+                    <th scope="col">Format</th>
+                    <th scope="col">Rows</th>
+                    <th scope="col">Made</th>
+                    <th scope="col">Actions</th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </DataTable>
-        ) : null}
-      </Card>
+                </thead>
+                <tbody>
+                  {exports_.data.items.length === 0 ? (
+                    <tr>
+                      <td colSpan={5}>No downloads yet.</td>
+                    </tr>
+                  ) : (
+                    exports_.data.items.map((e) => (
+                      <tr key={e.id}>
+                        <th scope="row">{titleOf(e.reportKey)}</th>
+                        <td>{e.format.toUpperCase()}</td>
+                        <td>{e.rowCount}</td>
+                        <td>{fmtDate(e.generatedAt)}</td>
+                        <td>
+                          <IconAction icon="download" tip="Download" label={`Download the stored ${e.format.toUpperCase()} of ${titleOf(e.reportKey)}`} onClick={() => void act.run(() => download(`/v1/reports/exports/${e.id}/download`, `${e.reportKey}.${e.format}`))} />
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </DataTable>
+            ) : null}
+          </div>
+          <div className="row">
+            <button type="button" onClick={() => setPanel(null)}>
+              Close
+            </button>
+          </div>
+        </Dialog>
+      ) : null}
 
-      {saving ? <SaveDialog def={saving} params={paramsOf(saving)} onClose={() => setSaving(null)} onDone={() => { setSaving(null); saved.reload(); }} /> : null}
-      {scheduling ? <ScheduleDialog saved={scheduling} onClose={() => setScheduling(null)} onDone={() => { setScheduling(null); schedules.reload(); }} /> : null}
+      {saving ? <SaveDialog def={saving} params={paramsOf(saving)} onClose={() => setSaving(null)} onDone={() => { setSaving(null); saved.reload(); setPanel("saved"); }} /> : null}
+      {scheduling ? <ScheduleDialog saved={scheduling} onClose={() => { setScheduling(null); setPanel("saved"); }} onDone={() => { setScheduling(null); schedules.reload(); setPanel("schedules"); }} /> : null}
       {deleting ? (
         <Confirm
           title="Delete this saved report?"
           confirmLabel="Delete saved report"
           busy={act.busy}
           error={act.error}
-          onCancel={() => setDeleting(null)}
+          onCancel={() => { setDeleting(null); setPanel("saved"); }}
           onConfirm={async () => {
             const ok = await act.run(async () => {
               await request("DELETE", `/v1/reports/saved/${deleting.id}`);
@@ -332,6 +393,7 @@ export function ReportsPage({ me }: { me: Me }) {
               setDeleting(null);
               saved.reload();
               schedules.reload();
+              setPanel("saved");
             }
           }}
         >

@@ -5,7 +5,7 @@ import { newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/pla
 import { authorize, type Principal } from "@northgate/platform-identity";
 import { payslipSpec } from "@northgate/platform-payroll";
 import {
-  brandingOf, coeLayout, fillTemplate, imageTypeOf, loadDocumentSettings, payslipLayout, renderPdf, reportLayout, type DocumentSettings,
+  brandingOf, coeLayout, fillTemplate, imageTypeOf, loadDocumentSettings, normalizeRequirements, payslipLayout, renderPdf, reportLayout, type DocumentSettings,
 } from "@northgate/platform-pdf";
 import { DomainError, forbidden } from "@northgate/validation";
 import { coeEmphasis, coeSpec } from "./coe.js";
@@ -94,6 +94,8 @@ export class DocumentSettingsService {
         if (val !== undefined) put(col, val);
       }
       if (v.primaryColor) put("primary_color", v.primaryColor.toUpperCase());
+      // a document line added without a key gets one from its label, so files attached to it can be told apart (D284)
+      if (v.coe) v.coe = { ...v.coe, requirements: normalizeRequirements(v.coe.requirements) };
       for (const k of ["payslip", "coe", "report"] as const) if (v[k]) put(k, JSON.stringify(v[k]));
       if (sets.length > 0) {
         put("updated_by", principal.userId);
@@ -199,10 +201,10 @@ const SAMPLE_PAYSLIP = {
   ],
   deferred: [], ytd: { gross: "290000.00", tax: "11400.00", net: "258000.00" }, unverified: true,
 };
-const SAMPLE_COE_DETAILS: Array<[string, string]> = [
+export const SAMPLE_COE_DETAILS: Array<[string, string]> = [
   ["Employee no.", "E-0000"], ["Position", "Operations Associate"], ["Department", "Operations"], ["Employment status", "Regular"], ["Date hired", "6 January 2023"], ["Length of service", "3 yrs, 9 mos"],
 ];
-const SAMPLE_COE = {
+export const SAMPLE_COE = {
   employee_name: "Juan Dela Cruz (sample)", employee_no: "E-0000", position: "Operations Associate", department: "Operations", department_phrase: " in the Operations department",
   employment_type: "regular", date_hired: "6 January 2023", date_separated: "", employment_period: "from 6 January 2023 to the present", purpose: "a visa application",
   issue_date: "20 October 2026", reference_no: "COE-SAMPLE", salary_monthly: "28,000.00",

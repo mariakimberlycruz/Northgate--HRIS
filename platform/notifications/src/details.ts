@@ -10,7 +10,29 @@ export type Fact = [label: string, value: string];
 export interface NoticeDetails {
   facts: Fact[];
   decision: Fact[];
+  /** D268: every approver in order, with what they did and when (absent on notices made before it). */
+  approvers?: Fact[];
   action: { label: string; path: string } | null;
+}
+
+/** The approvers the workflow attached to the event (D268), one line per step: "Step 1", "Ben Aquino - approved Fri, 20 November 2026, 10:20 am". */
+function approverLines(list: unknown): Fact[] {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 20).map((s: Row, i) => {
+    const names = (Array.isArray(s?.["names"]) ? s["names"] : []).map((n: unknown) => clip(n, 80)).filter(Boolean);
+    const who = names.length === 0 ? "" : names.length <= 3 ? names.join(" or ") : `${names.slice(0, 3).join(", ")} or ${names.length - 3} more`;
+    const at = typeof s?.["decidedAt"] === "string" && !Number.isNaN(Date.parse(s["decidedAt"])) ? new Date(s["decidedAt"]) : null;
+    const when = at ? ` ${day(at)}, ${time(at)}` : "";
+    const status = String(s?.["status"] ?? "");
+    const what =
+      status === "approved" ? `approved${when}`
+      : status === "rejected" ? `declined${when}`
+      : status === "active" ? "waiting for a decision"
+      : status === "waiting" ? "next"
+      : status === "cancelled" ? "not needed"
+      : status.replace(/_/g, " ");
+    return [`Step ${i + 1}`, who ? `${who} - ${what}` : status === "waiting" ? "next, approver chosen when it gets there" : what] as Fact;
+  });
 }
 
 const APPROVER_TOPICS = new Set(["workflow.task_assigned", "workflow.reminder", "workflow.escalated"]);
@@ -126,5 +148,7 @@ export async function noticeDetails(tx: Tx, topic: string, p: Row): Promise<Noti
     }
   }
   if (out.facts.length === 0 && !out.action && forApprover && isUuid(instanceId)) out.action = { label: "Review and approve", path: `/approvals?instance=${instanceId}` };
+  const approvers = approverLines(p["approvers"]);
+  if (approvers.length > 0) out.approvers = approvers;
   return out;
 }

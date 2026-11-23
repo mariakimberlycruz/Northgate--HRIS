@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { request, type Me } from "../api";
-import { Confirm, SelectField, SubNav, TextField, statusLabel, useAction, StatusPill } from "../kit";
+import { Confirm, SelectField, SubNav, TextField, statusLabel, useAction, StatusPill, IconAction } from "../kit";
 import { Card, DataTable, ErrorNote, Loading, PageHeading, Status, useLoad } from "../ui";
 import { EmployeePicker, usePeople } from "./shared";
 
@@ -466,9 +466,7 @@ export function ApproversPage() {
                         >
                           Change
                         </button>
-                        <button type="button" className="small" onClick={() => setRemove(c)} aria-label={`Remove the approvers of ${people.nameOf(c.employeeId)}`}>
-                          Remove
-                        </button>
+                        <IconAction icon="trash" tip="Remove" label={`Remove the approvers of ${people.nameOf(c.employeeId)}`} onClick={() => setRemove(c)} danger />
                       </div>
                     </td>
                   </tr>

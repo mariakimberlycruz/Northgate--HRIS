@@ -1,11 +1,10 @@
 import { useEffect, useId, useState } from "react";
 import { request, qs, type LeaveRequest, type Me } from "./api";
-import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill } from "./kit";
+import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill, IconAction } from "./kit";
 import { Icon } from "./icons";
 import { InfoTip } from "./staff/infotip";
 import { flagsOf, hhmm, type Day } from "./ops";
 import { can, clocksInOut } from "./routes";
-import { LateCard } from "./lates";
 import { TeamTimeCard } from "./teamtime";
 import { RequestApprovers } from "./approvers";
 import { MyScheduleCard, MyScheduleChangesCard, ScheduleChangeDialog } from "./schedule";
@@ -205,8 +204,8 @@ export function TimeClockPage({ me }: { me: Me }) {
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const rangeError = from && to && from > to ? "The start date is after the end date." : null;
   const days = useLoad(
-    () => (emp && from && to && !rangeError ? request<{ days: Day[] }>("GET", `/v1/attendance/employees/${emp.id}/days${qs({ from, to })}`) : Promise.resolve({ days: [] as Day[] })),
-    [emp?.id, from, to, rangeError],
+    () => (emp && clocksInOut(me) && from && to && !rangeError ? request<{ days: Day[] }>("GET", `/v1/attendance/employees/${emp.id}/days${qs({ from, to })}`) : Promise.resolve({ days: [] as Day[] })),
+    [emp?.id, from, to, rangeError, clocksInOut(me)],
   );
   const ot = useLoad(() => (emp ? request<{ items: Overtime[] }>("GET", `/v1/attendance/overtime${qs({ employeeId: emp.id })}`) : Promise.resolve({ items: [] as Overtime[] })), [emp?.id]);
   const corr = useLoad(() => (emp ? request<{ items: Correction[] }>("GET", `/v1/attendance/corrections${qs({ employeeId: emp.id })}`) : Promise.resolve({ items: [] as Correction[] })), [emp?.id]);
@@ -264,7 +263,7 @@ export function TimeClockPage({ me }: { me: Me }) {
                   <Icon name="clock" />
                 </span>
                 <span>
-                  <b>File overtime…</b>
+                  <b>File overtime</b>
                   <span>Hours past your shift</span>
                 </span>
               </button>
@@ -273,7 +272,7 @@ export function TimeClockPage({ me }: { me: Me }) {
                   <Icon name="edit" />
                 </span>
                 <span>
-                  <b>Fix a punch…</b>
+                  <b>Fix a punch</b>
                   <span>Missed or wrong</span>
                 </span>
               </button>
@@ -282,7 +281,7 @@ export function TimeClockPage({ me }: { me: Me }) {
                   <Icon name="time" />
                 </span>
                 <span>
-                  <b>Change schedule…</b>
+                  <b>Change schedule</b>
                   <span>Shift or day off</span>
                 </span>
               </button>
@@ -292,7 +291,7 @@ export function TimeClockPage({ me }: { me: Me }) {
                     <Icon name="leave" />
                   </span>
                   <span>
-                    <b>File leave…</b>
+                    <b>File leave</b>
                     <span>Vacation or sick</span>
                   </span>
                 </a>
@@ -311,14 +310,15 @@ export function TimeClockPage({ me }: { me: Me }) {
                   <b>{leave.data ? pendingLeave : "…"}</b> leave waiting
                 </li>
               ) : null}
-              <li className="tcc tcc-flag">
-                <b>{days.data ? flaggedDays : "…"}</b> days with flags in these dates
-              </li>
+              {canPunch ? (
+                <li className="tcc tcc-flag">
+                  <b>{days.data ? flaggedDays : "…"}</b> days with flags in these dates
+                </li>
+              ) : null}
             </ul>
           </section>
         ) : null}
       </div>
-      <LateCard employeeId={emp.id} />
       {/* a manager's team time in / out sits here, not on Home (D205) */}
       {me.isManager ? <TeamTimeCard me={me} /> : null}
       <section className="card tc-filter" aria-labelledby="tc-filter-h">
@@ -342,14 +342,18 @@ export function TimeClockPage({ me }: { me: Me }) {
         <div className="tc-filters" role="group" aria-label="Filter my attendance and requests">
           <TextField label="From" type="date" value={from} onChange={setFrom} error={rangeError} />
           <TextField label="To" type="date" value={to} onChange={setTo} />
-          <SelectField label="Day status" value={dayStatus} onChange={setDayStatus} empty="All days" options={dayStatuses.map((v) => ({ value: v, label: statusLabel(v) }))} />
+          {canPunch ? <SelectField label="Day status" value={dayStatus} onChange={setDayStatus} empty="All days" options={dayStatuses.map((v) => ({ value: v, label: statusLabel(v) }))} /> : null}
           <SelectField label="Request status" value={reqStatus} onChange={setReqStatus} empty="All requests" options={reqStatuses.map((v) => ({ value: v, label: statusLabel(v) }))} />
-          <label className="check tc-flag">
-            <input type="checkbox" checked={flaggedOnly} onChange={(e) => setFlaggedOnly(e.target.checked)} /> Only days with flags
-          </label>
+          {canPunch ? (
+            <label className="check tc-flag">
+              <input type="checkbox" checked={flaggedOnly} onChange={(e) => setFlaggedOnly(e.target.checked)} /> Only days with flags
+            </label>
+          ) : null}
         </div>
       </section>
-      <div className="mt-split tc-split">
+      {/* a person who does not clock in and out has no attendance days: no My attendance card, the schedule cards take the row (D273) */}
+      <div className={canPunch ? "mt-split tc-split" : "mt-split tc-split mt-solo mt-nohist"}>
+      {canPunch ? (
       <Card title="My attendance">
         {days.loading ? <Loading what="your days" /> : <ErrorNote error={days.error} />}
         {days.data ? (
@@ -375,7 +379,7 @@ export function TimeClockPage({ me }: { me: Me }) {
                     <tr key={d.workDate}>
                       <th scope="row">{fmtDate(d.workDate)}</th>
                       <td>
-                        {d.status === "restday" ? "Rest day" : statusLabel(d.status)}
+                        {d.status === "restday" ? <span className="pill pill-info">Rest day</span> : <StatusPill status={d.status} />}
                         {d.restDay && d.status !== "restday" ? ", rest day" : ""}
                         {d.locked ? " (locked)" : ""}
                       </td>
@@ -389,9 +393,14 @@ export function TimeClockPage({ me }: { me: Me }) {
           </DataTable>
         ) : null}
       </Card>
+      ) : null}
       <div className="mt-side">
         <MyScheduleCard employeeId={emp.id} />
         {canAsk ? <MyScheduleChangesCard employeeId={emp.id} reloadKey={schedTick} /> : null}
+      </div>
+      </div>
+      {/* the two request lists sit side by side under the attendance table; the schedule cards fill the right column */}
+      <div className="tc-reqs">
         <Card title="My overtime requests">
           {ot.loading ? <Loading what="overtime requests" /> : <ErrorNote error={ot.error} />}
           {ot.data ? (
@@ -420,9 +429,7 @@ export function TimeClockPage({ me }: { me: Me }) {
                       </td>
                       <td>
                         {o.status === "pending" ? (
-                          <button type="button" className="small" onClick={() => setCancel({ kind: "overtime", id: o.id, what: `the overtime request for ${fmtDate(o.workDate)}` })} aria-label={`Cancel the overtime request for ${fmtDate(o.workDate)}`}>
-                            Cancel
-                          </button>
+                          <IconAction icon="x" tip="Cancel" label={`Cancel the overtime request for ${fmtDate(o.workDate)}`} onClick={() => setCancel({ kind: "overtime", id: o.id, what: `the overtime request for ${fmtDate(o.workDate)}` })} />
                         ) : null}
                       </td>
                     </tr>
@@ -462,9 +469,7 @@ export function TimeClockPage({ me }: { me: Me }) {
                       </td>
                       <td>
                         {c.status === "pending" ? (
-                          <button type="button" className="small" onClick={() => setCancel({ kind: "corrections", id: c.id, what: `the correction for ${fmtDate(c.workDate)}` })} aria-label={`Cancel the correction for ${fmtDate(c.workDate)}`}>
-                            Cancel
-                          </button>
+                          <IconAction icon="x" tip="Cancel" label={`Cancel the correction for ${fmtDate(c.workDate)}`} onClick={() => setCancel({ kind: "corrections", id: c.id, what: `the correction for ${fmtDate(c.workDate)}` })} />
                         ) : null}
                       </td>
                     </tr>
@@ -474,7 +479,6 @@ export function TimeClockPage({ me }: { me: Me }) {
             </DataTable>
           ) : null}
         </Card>
-      </div>
       </div>
       {dialog === "ot" ? <OvertimeDialog onClose={() => setDialog(null)} onDone={() => { setDialog(null); setDone("Overtime request sent."); ot.reload(); }} /> : null}
       {dialog === "corr" ? <CorrectionDialog onClose={() => setDialog(null)} onDone={() => { setDialog(null); setDone("Correction sent."); corr.reload(); }} /> : null}
@@ -491,17 +495,36 @@ export function TimeClockPage({ me }: { me: Me }) {
 /** `initial` fills the form for one day picked on the time chart (the date, and the minutes past the shift when there are any). */
 export function OvertimeDialog({ onClose, onDone, initial }: { onClose: () => void; onDone: () => void; initial?: { date?: string; minutes?: number } }) {
   const m0 = initial?.minutes && initial.minutes > 0 ? Math.min(720, initial.minutes) : 60;
-  const [f, setF] = useState({ date: initial?.date ?? todayIso(), hours: String(Math.floor(m0 / 60)), minutes: String(m0 % 60), reason: "" });
+  const [f, setF] = useState({ date: initial?.date ?? todayIso(), hours: String(Math.floor(m0 / 60)), minutes: String(m0 % 60), reason: "", creditAs: "pay" });
   const act = useAction();
   const total = Number(f.hours || 0) * 60 + Number(f.minutes || 0);
+  // paid, offset, or the person's choice, set by HR per employee (D270)
+  const me = useLoad(() => request<Me>("GET", "/v1/me"), []);
+  const handling = me.data?.employee?.overtimeHandling ?? "paid";
+  const body = () => ({ workDate: f.date, minutes: total, ...(f.reason.trim() ? { reason: f.reason.trim() } : {}), ...(handling === "choice" ? { creditAs: f.creditAs } : {}) });
   return (
     <Dialog title="Request overtime" onClose={onClose}>
-      <Form label="Request overtime" onSubmit={async () => { const ok = await act.run(async () => { await request("POST", "/v1/attendance/overtime", { workDate: f.date, minutes: total, ...(f.reason.trim() ? { reason: f.reason.trim() } : {}) }); return true; }); if (ok) onDone(); }}>
+      <Form label="Request overtime" onSubmit={async () => { const ok = await act.run(async () => { await request("POST", "/v1/attendance/overtime", body()); return true; }); if (ok) onDone(); }}>
         <TextField label="Date" type="date" value={f.date} onChange={(v) => setF({ ...f, date: v })} required hint="Up to 31 days ahead" />
         <div className="row top">
           <TextField label="Hours" value={f.hours} onChange={(v) => setF({ ...f, hours: v.replace(/\D/g, "") })} inputMode="numeric" />
           <TextField label="Minutes" value={f.minutes} onChange={(v) => setF({ ...f, minutes: v.replace(/\D/g, "") })} inputMode="numeric" />
         </div>
+        {handling === "choice" ? (
+          <fieldset>
+            <legend>Take this overtime as</legend>
+            <label className="check">
+              <input type="radio" name="ot-credit" checked={f.creditAs === "pay"} onChange={() => setF({ ...f, creditAs: "pay" })} />
+              Pay
+            </label>
+            <label className="check">
+              <input type="radio" name="ot-credit" checked={f.creditAs === "offset"} onChange={() => setF({ ...f, creditAs: "offset" })} />
+              Offset hours (time off to use later)
+            </label>
+          </fieldset>
+        ) : handling === "offset" ? (
+          <p className="muted">Your overtime is not paid: once approved, these hours are added to your offset, to take as time off.</p>
+        ) : null}
         <Field label="Reason (optional)">{(p) => <textarea {...p} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} rows={2} maxLength={500} />}</Field>
         <ErrorNote error={act.error} />
         <div className="row">

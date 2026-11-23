@@ -3,7 +3,7 @@ import { useId } from "react";
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { can, type Me } from "../lib/access";
-import { request, type Announcement, type BalanceLine, type Correction, type LeaveRequest, type Overtime } from "../lib/api";
+import { leaveAmount, request, type Announcement, type BalanceLine, type Correction, type LeaveRequest, type Overtime } from "../lib/api";
 import { addDays, fmtDate, mins, qs, todayIso } from "../lib/format";
 import { go } from "../lib/nav";
 import { Card, RowWrap, T, toneColors, useLoad, type Tone } from "../ui/kit";
@@ -16,7 +16,8 @@ import { NUM, useLayout, useTheme } from "../ui/theme";
 type Icon = keyof typeof Ionicons.glyphMap;
 type WebState = PressableStateCallbackType & { hovered?: boolean };
 
-export const isOffsetType = (t: { name: string; code?: string }): boolean => /\boffset\b|\bcto\b|compensatory|time off in lieu|\btoil\b/i.test(`${t.name} ${t.code ?? ""}`);
+// the type HR marked as earned from overtime (D270); servers before it only have the name to go by
+export const isOffsetType = (t: { name: string; code?: string; earnedFromOvertime?: boolean }): boolean => t.earnedFromOvertime === true || /\boffset\b|\bcto\b|compensatory|time off in lieu|\btoil\b/i.test(`${t.name} ${t.code ?? ""}`);
 const isPending = (s: string) => s === "pending" || s === "submitted";
 const trimNum = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0+$/, "").replace(/\.$/, ""));
 const mondayOf = (iso: string) => addDays(iso, -((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7));
@@ -144,19 +145,19 @@ export function FileTiles({ me, balances, onOvertime, onFix, onSchedule, leaveHe
   return (
     <Card title={title} right={<T v="small">Goes to your manager's approvals</T>}>
       <RowWrap gap={10}>
-        {canRequest ? <Tile icon="time-outline" tone="warn" title="File overtime…" sub="Hours past your shift" onPress={onOvertime} /> : null}
+        {canRequest ? <Tile icon="time-outline" tone="warn" title="File overtime" sub="Hours past your shift" onPress={onOvertime} /> : null}
         {canLeave ? (
           offset ? (
-            <Tile icon="swap-horizontal" tone="ok" title="File offset…" sub={`${trimNum(Number(offset.available || 0))} days to use`} onPress={() => go(`/leave?type=${encodeURIComponent(offset.leaveTypeId)}`)} />
+            <Tile icon="swap-horizontal" tone="ok" title="File offset" sub={`${leaveAmount(offset.available || 0, offset.unit)} to use`} onPress={() => go(`/leave?type=${encodeURIComponent(offset.leaveTypeId)}`)} />
           ) : (
-            <Tile icon="swap-horizontal" tone="ok" title="File offset…" sub="Not set up yet" disabled />
+            <Tile icon="swap-horizontal" tone="ok" title="File offset" sub="Not set up yet" disabled />
           )
         ) : null}
-        {canLeave ? <Tile icon="airplane-outline" tone="info" title="File leave…" sub="Vacation or sick" onPress={leaveHere ?? (() => go("/leave"))} /> : null}
-        {canRequest ? <Tile icon="create-outline" tone="danger" title="Fix a punch…" sub="Missed or wrong" onPress={onFix} /> : null}
-        {canRequest && onSchedule ? <Tile icon="calendar-outline" tone="ok" title="Change schedule…" sub="Shift or day off" onPress={onSchedule} /> : null}
+        {canLeave ? <Tile icon="airplane-outline" tone="info" title="File leave" sub="Vacation or sick" onPress={leaveHere ?? (() => go("/leave"))} /> : null}
+        {canRequest ? <Tile icon="create-outline" tone="danger" title="Fix a punch" sub="Missed or wrong" onPress={onFix} /> : null}
+        {canRequest && onSchedule ? <Tile icon="calendar-outline" tone="ok" title="Change schedule" sub="Shift or day off" onPress={onSchedule} /> : null}
       </RowWrap>
-      {canLeave && balances && !offset ? <T v="small">Offset is not set up for your company yet. HR can add a leave type named “Offset”.</T> : null}
+      {canLeave && balances && !offset ? <T v="small">Offset is not set up for your company yet. HR marks a leave type as offset (earned from overtime) in Leave setup.</T> : null}
     </Card>
   );
 }
@@ -170,17 +171,18 @@ function Tile({ icon, tone, title, sub, onPress, disabled }: { icon: Icon; tone:
       disabled={disabled}
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
-      accessibilityLabel={`${title.replace("…", "")}. ${sub}`}
-      style={(s: WebState) => ({ flexGrow: 1, flexBasis: "45%", minWidth: 205, flexDirection: "row", alignItems: "center", gap: 11, padding: 12, minHeight: 64, borderRadius: 12, borderWidth: 1, borderColor: s.hovered ? c.faint : c.border, backgroundColor: s.pressed ? c.surface2 : c.bg, opacity: disabled ? 0.55 : 1 })}
+      accessibilityLabel={`${title}. ${sub}`}
+      style={(s: WebState) => ({ flexGrow: 1, flexBasis: "45%", minWidth: 160, flexDirection: "row", alignItems: "center", gap: 11, padding: 12, minHeight: 64, borderRadius: 12, borderWidth: 1, borderColor: s.hovered ? c.faint : c.border, backgroundColor: s.pressed ? c.surface2 : c.bg, opacity: disabled ? 0.55 : 1 })}
     >
       <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: t.bg, alignItems: "center", justifyContent: "center" }}>
         <Ionicons name={icon} size={19} color={t.fg} />
       </View>
-      <View style={{ flex: 1 }}>
-        <Text numberOfLines={1} style={{ color: c.text, fontSize: 14.5, fontWeight: "700" }}>
+      {/* minWidth 0 lets the words shrink to the tile instead of spilling past its edge; they wrap rather than cut off */}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={2} style={{ color: c.text, fontSize: 14.5, fontWeight: "700" }}>
           {title}
         </Text>
-        <Text numberOfLines={1} style={{ color: c.muted, fontSize: 12.5 }}>
+        <Text numberOfLines={2} style={{ color: c.muted, fontSize: 12.5 }}>
           {sub}
         </Text>
       </View>
@@ -231,7 +233,10 @@ export function GlanceTiles({ t, toApprove, tracksTime = true }: { t: MyTime; to
   const weekMinutes = weekDays.reduce((n, d) => n + d.workedMinutes, 0);
   const lines = t.balances.data?.balances ?? [];
   const offset = lines.find((b) => isOffsetType(b));
-  const totalLeft = lines.filter((b) => !isOffsetType(b)).reduce((n, b) => n + Number(b.available || 0), 0);
+  // days and hours are not added together (D270): the big number is the days left; types counted in hours are named in the line under it
+  const totalLeft = lines.filter((b) => !isOffsetType(b) && b.unit !== "hours").reduce((n, b) => n + Number(b.available || 0), 0);
+  const hourParts = lines.filter((b) => b.unit === "hours").map((b) => `${isOffsetType(b) ? "offset" : b.code} ${trimNum(Number(b.available || 0))} h`);
+  const leaveSub = [`days${offset && offset.unit !== "hours" ? ` · offset ${trimNum(Number(offset.available || 0))}` : ""}`, ...hourParts].join(" · ");
   const pLeave = (t.leave.data?.items ?? []).filter((r) => isPending(r.status)).length;
   const pOt = (t.ot.data?.items ?? []).filter((r) => isPending(r.status)).length;
   const pFix = (t.corr.data?.items ?? []).filter((r) => isPending(r.status)).length;
@@ -248,16 +253,16 @@ export function GlanceTiles({ t, toApprove, tracksTime = true }: { t: MyTime; to
         </Kpi>
       ) : null}
       {t.canLeave ? (
-        <Kpi label="Leave left" value={t.balances.data ? trimNum(totalLeft) : "…"} tone="accent" sub={offset ? `days · offset ${trimNum(Number(offset.available || 0))}` : "days available"} onPress={() => go("/leave")}>
+        <Kpi label="Leave left" value={t.balances.data ? trimNum(totalLeft) : "…"} tone="accent" sub={hourParts.length || offset ? leaveSub : "days available"} onPress={() => go("/leave")}>
           {lines.length ? (
             <>
               <SplitBar parts={lines.map((b, i) => ({ value: Number(b.available || 0), color: toneColors(c, LEAVE_TONES[i % LEAVE_TONES.length]!).fg }))} />
               <RowWrap gap={10}>
                 {lines.map((b, i) => (
-                  <View key={b.leaveTypeId} accessibilityLabel={`${b.name} ${b.available}`} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <View key={b.leaveTypeId} accessibilityLabel={`${b.name} ${leaveAmount(b.available, b.unit)}`} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                     <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: toneColors(c, LEAVE_TONES[i % LEAVE_TONES.length]!).fg }} />
                     <Text style={{ color: c.muted, fontSize: 11.5 }}>{b.code}</Text>
-                    <Text style={{ color: c.text, fontSize: 11.5, fontWeight: "700", ...NUM }}>{trimNum(Number(b.available || 0))}</Text>
+                    <Text style={{ color: c.text, fontSize: 11.5, fontWeight: "700", ...NUM }}>{trimNum(Number(b.available || 0))}{b.unit === "hours" ? " h" : ""}</Text>
                   </View>
                 ))}
               </RowWrap>

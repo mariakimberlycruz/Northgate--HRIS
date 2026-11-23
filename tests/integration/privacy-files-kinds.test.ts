@@ -136,6 +136,31 @@ describe("an erasure removes the person's payslip files and the exports run from
   });
 });
 
+describe("an erasure removes the files on the person's certificate requests (D284)", () => {
+  it("their attached documents and an issued file go from storage; the names go from the records; someone else's stay", async () => {
+    const type = await ctx.services.coe.createType(T(), W.hr, { name: "Clearance (fk test)", delivery: "uploaded", requirements: [{ label: "Clearance form" }] });
+    const ask = async (p: { userId: string }) =>
+      ctx.services.coe.request(T(), await principalOf(ctx, W.T, p.userId), {
+        certificateTypeId: type.id, purpose: "fk test", attachments: [{ requirementKey: type.requirements[0]!.key, filename: "my-clearance.pdf", contentType: "application/pdf", contentBase64: Buffer.from("%PDF-1.4 fk").toString("base64") }],
+      });
+    const p = await leaver("cert");
+    const other = await leaver("cert2");
+    const mine = await ask(p);
+    await ctx.services.coe.issue(T(), W.hr, mine.id, { file: { filename: "issued.pdf", contentType: "application/pdf", contentBase64: Buffer.from("%PDF-1.4 issued").toString("base64") } });
+    const theirs = await ask(other);
+    const keys = async (requestId: string) => (await q(`SELECT id, storage_key FROM certificate_attachment WHERE request_id = $1`, [requestId])) as Array<{ id: string; storage_key: string }>;
+    const myFiles = await keys(mine.id);
+    expect(myFiles).toHaveLength(2); // the attached form and the issued file
+
+    await erase(p);
+    for (const f of myFiles) expect(has(f.storage_key), "removed").toBe(false);
+    for (const f of await keys(theirs.id)) expect(has(f.storage_key), "kept").toBe(true);
+    expect((await removalRows("certificate_file", myFiles.map((f) => f.id))).every((r) => r.status === "removed")).toBe(true);
+    expect((await q(`SELECT DISTINCT original_name FROM certificate_attachment WHERE request_id = $1`, [mine.id])).map((r) => r.original_name)).toEqual(["[erased]"]);
+    await expect(ctx.services.coe.downloadAttachment(T(), W.hr, myFiles[0]!.id)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
 describe("payslips under a payroll hold are never touched", () => {
   it("a real payslip of a person with payroll inside its period survives an erasure request, which is refused", async () => {
     const real = (await ctx.services.payrollOutputs.listOutputs(T(), W.officer, runId, { kind: "payslip" })).items.find((o) => o.employeeId === W.emp.empId)!;

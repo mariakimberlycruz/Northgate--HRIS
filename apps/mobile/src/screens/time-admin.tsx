@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import type { Me } from "../lib/access";
-import { request, type Correction, type Overtime } from "../lib/api";
+import { leaveAmount, request, type Correction, type Overtime } from "../lib/api";
 import { clock12, fmtDate, fmtRange, fmtTime, mins, monthRange, qs, statusLabel, todayIso } from "../lib/format";
 import { go } from "../lib/nav";
 import { flagsOf, type Day } from "../lib/ops";
-import { Badge, Body, Button, Card, Check, Confirm, DateField, ErrorNote, FormSheet, Item, List, LoadState, MultiCheck, Note, RowWrap, Segments, SelectField, statusTone, T, TextField, useAction, useLoad } from "../ui/kit";
+import { Badge, Body, Button, Card, Check, Confirm, DateField, ErrorNote, FormSheet, Item, List, LoadState, MultiCheck, Note, RowWrap, Segments, SelectField, statusTone, T, TextField, useAction, useLoad, IconButton } from "../ui/kit";
 import { EmployeePicker, usePeople } from "../ui/shared";
 
 // Time and leave administration: leave types, policies, holidays and rest days; balances, the ledger and adjustments; the leave calendar;
@@ -16,6 +16,10 @@ interface LeaveType {
   code: string;
   name: string;
   dayCount: string;
+  /** Days or hours (D270). */
+  unit?: "days" | "hours";
+  /** The company's offset type, earned from approved overtime (D270). */
+  earnedFromOvertime?: boolean;
   allowHalfDay: boolean;
   requiresDocument: boolean;
   active: boolean;
@@ -65,6 +69,7 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
   }, [restNow.data]);
   const [dialog, setDialog] = useState<"type" | "policy" | "holiday" | null>(null);
   const [removing, setRemoving] = useState<Holiday | null>(null);
+  const [converting, setConverting] = useState<LeaveType | null>(null);
   const [view, setView] = useState<"types" | "policies" | "holidays" | "rest">("types");
   const restAct = useAction();
   const removeAct = useAction();
@@ -76,7 +81,7 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
           <LoadState l={types} what="leave types" empty="No leave types yet." isEmpty={(d) => d.items.length === 0} />
           <List>
             {types.data?.items.map((t) => (
-              <Item key={t.id} title={`${t.name} (${t.code})`} sub={`${t.dayCount === "working" ? "Working days" : "Calendar days"} · half days ${t.allowHalfDay ? "allowed" : "no"} · document ${t.requiresDocument ? "needed" : "not needed"}`} />
+              <Item key={t.id} title={`${t.name} (${t.code})`} sub={`${t.unit === "hours" ? "In hours" : "In days"}${t.earnedFromOvertime ? " · offset, earned from overtime" : ""} · ${t.dayCount === "working" ? "Working days" : "Calendar days"} · half days ${t.allowHalfDay ? "allowed" : "no"} · document ${t.requiresDocument ? "needed" : "not needed"}`} right={canManage ? <Button small label={t.unit === "hours" ? "Use days" : "Use hours"} a11y={`Count ${t.name} in ${t.unit === "hours" ? "days" : "hours"}`} onPress={() => setConverting(t)} /> : null} />
             ))}
           </List>
         </Card>
@@ -87,7 +92,7 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
           <LoadState l={policies} what="policies" empty="No policies yet." isEmpty={(d) => d.items.length === 0} />
           <List>
             {policies.data?.items.map((p) => (
-              <Item key={p.id} title={p.name} sub={`${types.data?.items.find((t) => t.id === p.leaveTypeId)?.name ?? ""} · ${SCHEDULES.find((s) => s.value === p.schedule)?.label ?? statusLabel(p.schedule)}`} lines={[`${p.daysPerPeriod ?? "From a rule"} days · from ${fmtDate(p.accrueFrom)} · carry-over ${p.carryOverMaxDays ?? "none set"}`]} />
+              <Item key={p.id} title={p.name} sub={`${types.data?.items.find((t) => t.id === p.leaveTypeId)?.name ?? ""} · ${SCHEDULES.find((s) => s.value === p.schedule)?.label ?? statusLabel(p.schedule)}`} lines={[`${p.daysPerPeriod !== null ? leaveAmount(p.daysPerPeriod, types.data?.items.find((t) => t.id === p.leaveTypeId)?.unit) : "From a rule"} · from ${fmtDate(p.accrueFrom)} · carry-over ${p.carryOverMaxDays ?? "none set"}`]} />
             ))}
           </List>
         </Card>
@@ -98,7 +103,7 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
           <LoadState l={holidays} what="holidays" empty={`No holidays recorded for ${year}.`} isEmpty={(d) => d.items.length === 0} />
           <List>
             {holidays.data?.items.map((h) => (
-              <Item key={h.id} title={h.name} sub={`${fmtDate(h.date)} · ${DAY_KINDS.find((k) => k.value === h.dayType)?.label ?? h.dayType}`} right={canManage ? <Button small label="Remove" a11y={`Remove ${h.name}`} onPress={() => setRemoving(h)} /> : null} />
+              <Item key={h.id} title={h.name} sub={`${fmtDate(h.date)} · ${DAY_KINDS.find((k) => k.value === h.dayType)?.label ?? h.dayType}`} right={canManage ? <IconButton icon="trash-outline" label={`Remove ${h.name}`} onPress={() => setRemoving(h)} danger /> : null} />
             ))}
           </List>
         </Card>
@@ -113,6 +118,7 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
         </Card>
       ) : null}
       {dialog === "type" ? <TypeSheet onClose={() => setDialog(null)} onSaved={() => { setDialog(null); types.reload(); }} /> : null}
+      {converting ? <UnitSheet type={converting} onClose={() => setConverting(null)} onSaved={() => { setConverting(null); types.reload(); policies.reload(); }} /> : null}
       {dialog === "policy" && types.data ? <PolicySheet types={types.data.items} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); policies.reload(); }} /> : null}
       {dialog === "holiday" ? <HolidaySheet onClose={() => setDialog(null)} onSaved={() => { setDialog(null); holidays.reload(); }} /> : null}
       {removing ? (
@@ -125,15 +131,31 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
 }
 
 function TypeSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ code: "", name: "", dayCount: "working", half: false, doc: false });
+  const [f, setF] = useState({ code: "", name: "", dayCount: "working", unit: "days", half: false, doc: false, offset: false });
   const act = useAction();
   return (
-    <FormSheet title="Add leave type" submit="Add leave type" busy={act.busy} error={act.error} disabled={!f.code.trim() || !f.name.trim()} onClose={onClose} onSubmit={async () => { if (await act.run(() => request("POST", "/v1/leave/types", { code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, allowHalfDay: f.half, requiresDocument: f.doc }))) onSaved(); }}>
+    <FormSheet title="Add leave type" submit="Add leave type" busy={act.busy} error={act.error} disabled={!f.code.trim() || !f.name.trim()} onClose={onClose} onSubmit={async () => { if (await act.run(() => request("POST", "/v1/leave/types", { code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, unit: f.unit, allowHalfDay: f.half, requiresDocument: f.doc, ...(f.offset ? { earnedFromOvertime: true } : {}) }))) onSaved(); }}>
       <TextField label="Code" hint="Capital letters and digits, like VL" value={f.code} onChange={(v) => setF({ ...f, code: v })} autoCapitalize="characters" />
       <TextField label="Name" value={f.name} onChange={(v) => setF({ ...f, name: v })} />
+      <SelectField label="Counted in" value={f.unit} onChange={(v) => setF({ ...f, unit: v })} options={[{ value: "days", label: "Days" }, { value: "hours", label: "Hours (can be filed for part of a day)" }]} />
       <SelectField label="Count days as" value={f.dayCount} onChange={(v) => setF({ ...f, dayCount: v })} options={[{ value: "working", label: "Working days" }, { value: "calendar", label: "Calendar days" }]} />
       <Check label="Allow half days" value={f.half} onChange={(v) => setF({ ...f, half: v })} />
+      <Check label="Offset: earned from approved overtime" value={f.offset} onChange={(v) => setF({ ...f, offset: v, ...(v ? { unit: "hours" } : {}) })} />
       <Check label="Requires a document" value={f.doc} onChange={(v) => setF({ ...f, doc: v })} />
+    </FormSheet>
+  );
+}
+
+/** Switch a type between days and hours; every balance, policy and request of it is converted at the hours a day given (D270). */
+function UnitSheet({ type, onClose, onSaved }: { type: LeaveType; onClose: () => void; onSaved: () => void }) {
+  const to = type.unit === "hours" ? "days" : "hours";
+  const [f, setF] = useState({ hoursPerDay: "8", reason: "" });
+  const act = useAction();
+  return (
+    <FormSheet title={`Count ${type.name} in ${to}`} submit={`Count in ${to}`} busy={act.busy} error={act.error} disabled={!f.reason.trim() || !(Number(f.hoursPerDay) > 0)} onClose={onClose} onSubmit={async () => { if (await act.run(() => request("POST", `/v1/leave/types/${type.id}/change-unit`, { unit: to, hoursPerDay: f.hoursPerDay.trim(), reason: f.reason.trim() }))) onSaved(); }}>
+      <T v="small">{`Everyone's balance, the policies of this type and its requests (waiting or booked ahead too) are converted at the hours a day you give, with an entry in each person's ledger.`}</T>
+      <TextField label="Hours in one day" hint={to === "hours" ? "For example 8: 2 days left become 16 hours." : "For example 8: 16 hours left become 2 days."} value={f.hoursPerDay} onChange={(v) => setF({ ...f, hoursPerDay: v })} keyboard="decimal-pad" />
+      <TextField label="Reason" value={f.reason} onChange={(v) => setF({ ...f, reason: v })} />
     </FormSheet>
   );
 }
@@ -154,7 +176,7 @@ function PolicySheet({ types, onClose, onSaved }: { types: LeaveType[]; onClose:
       <SelectField label="Leave type" value={f.leaveTypeId} onChange={set("leaveTypeId")} options={types.map((t) => ({ value: t.id, label: `${t.name} (${t.code})` }))} />
       <TextField label="Policy name" value={f.name} onChange={set("name")} />
       <SelectField label="Schedule" value={f.schedule} onChange={set("schedule")} options={SCHEDULES} />
-      <TextField label="Days per period" hint="For example 1.25 a month, or 15 for the whole year" value={f.days} onChange={set("days")} keyboard="decimal-pad" />
+      <TextField label={types.find((t) => t.id === f.leaveTypeId)?.unit === "hours" ? "Hours per period" : "Days per period"} hint={types.find((t) => t.id === f.leaveTypeId)?.unit === "hours" ? "This type is counted in hours: for example 40 for the whole year" : "For example 1.25 a month, or 15 for the whole year"} value={f.days} onChange={set("days")} keyboard="decimal-pad" />
       <DateField label="Accrue from" value={f.from} onChange={set("from")} />
       <TextField label="Minimum months of service (optional)" value={f.tenure} onChange={set("tenure")} keyboard="number-pad" />
       <TextField label="Carry-over limit in days (optional)" value={f.carry} onChange={set("carry")} keyboard="decimal-pad" />
@@ -184,7 +206,7 @@ export function BalancesScreen({ me }: { me: Me }) {
   const people = usePeople();
   const [emp, setEmp] = useState("");
   const canManage = me.permissions.includes("leave.manage");
-  const bal = useLoad(() => (emp ? request<{ balances: Array<{ leaveTypeId: string; name: string; balance: string; pending: string; available: string }> }>("GET", `/v1/leave/employees/${emp}/balance`) : Promise.resolve(null)), [emp]);
+  const bal = useLoad(() => (emp ? request<{ balances: Array<{ leaveTypeId: string; name: string; unit?: "days" | "hours"; balance: string; pending: string; available: string }> }>("GET", `/v1/leave/employees/${emp}/balance`) : Promise.resolve(null)), [emp]);
   const ledger = useLoad(() => (emp ? request<{ entries: LedgerEntry[] }>("GET", `/v1/leave/employees/${emp}/ledger`) : Promise.resolve(null)), [emp]);
   const types = useLoad(() => request<{ items: LeaveType[] }>("GET", "/v1/leave/types"), []);
   const [f, setF] = useState({ leaveTypeId: "", days: "", date: todayIso(), reason: "" });
@@ -201,7 +223,7 @@ export function BalancesScreen({ me }: { me: Me }) {
             <LoadState l={bal} what="balances" empty="No leave balances for this person yet." isEmpty={(d) => !d || d.balances.length === 0} />
             <List>
               {bal.data?.balances.map((b) => (
-                <Item key={b.leaveTypeId} title={b.name} sub={`Balance ${b.balance} · waiting ${b.pending}`} right={<T v="big" style={{ fontSize: 20 }}>{b.available}</T>} />
+                <Item key={b.leaveTypeId} title={b.name} sub={`Balance ${leaveAmount(b.balance, b.unit)} · waiting ${leaveAmount(b.pending, b.unit)}`} right={<T v="big" style={{ fontSize: 20 }}>{`${Number(b.available)}${b.unit === "hours" ? " h" : ""}`}</T>} />
               ))}
             </List>
           </Card>
@@ -210,14 +232,14 @@ export function BalancesScreen({ me }: { me: Me }) {
             <LoadState l={ledger} what="the ledger" empty="Nothing recorded yet." isEmpty={(d) => !d || d.entries.length === 0} />
             <List>
               {[...(ledger.data?.entries ?? [])].sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate) || a.id.localeCompare(b.id)).map((e) => (
-                <Item key={e.id} title={`${statusLabel(e.entryType)} · ${typeName(e.leaveTypeId)}`} sub={fmtDate(e.effectiveDate)} lines={[e.reason]} right={<T v="mono">{e.days}</T>} />
+                <Item key={e.id} title={`${e.entryType === "earned" ? "Earned from overtime" : e.entryType === "unit_change" ? "Counted in new unit" : statusLabel(e.entryType)} · ${typeName(e.leaveTypeId)}`} sub={fmtDate(e.effectiveDate)} lines={[e.reason]} right={<T v="mono">{`${e.days}${types.data?.items.find((t) => t.id === e.leaveTypeId)?.unit === "hours" ? " h" : ""}`}</T>} />
               ))}
             </List>
           </Card>
           {canManage ? (
             <Card title="Add an adjustment">
               <SelectField label="Leave type" value={f.leaveTypeId} onChange={(v) => setF({ ...f, leaveTypeId: v })} options={(types.data?.items ?? []).map((t) => ({ value: t.id, label: `${t.name} (${t.code})` }))} empty="Choose a leave type" />
-              <TextField label="Days (use a minus sign to take days away)" value={f.days} onChange={(v) => setF({ ...f, days: v })} keyboard="numbers-and-punctuation" />
+              <TextField label={types.data?.items.find((t) => t.id === f.leaveTypeId)?.unit === "hours" ? "Hours (use a minus sign to take hours away)" : "Days (use a minus sign to take days away)"} value={f.days} onChange={(v) => setF({ ...f, days: v })} keyboard="numbers-and-punctuation" />
               <DateField label="Effective date" value={f.date} onChange={(v) => setF({ ...f, date: v })} />
               <TextField label="Reason" hint="Required. It stays in the ledger." value={f.reason} onChange={(v) => setF({ ...f, reason: v })} multiline />
               <ErrorNote error={act.error} />
@@ -235,7 +257,7 @@ export function CalendarScreen() {
   const [month, setMonth] = useState(todayIso().slice(0, 7));
   const people = usePeople();
   const range = monthRange(month);
-  const cal = useLoad(() => (range ? request<{ entries: Array<{ requestId: string; employeeId: string; leaveType: string; startDate: string; endDate: string; days: string; status: string }> }>("GET", `/v1/leave/calendar${qs(range)}`) : Promise.resolve(null)), [month]);
+  const cal = useLoad(() => (range ? request<{ entries: Array<{ requestId: string; employeeId: string; leaveType: string; startDate: string; endDate: string; days: string; unit?: "days" | "hours"; startTime?: string | null; endTime?: string | null; status: string }> }>("GET", `/v1/leave/calendar${qs(range)}`) : Promise.resolve(null)), [month]);
   const shift = (n: number) => {
     const [y, m] = month.split("-").map(Number) as [number, number];
     setMonth(new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7));
@@ -252,7 +274,7 @@ export function CalendarScreen() {
         <LoadState l={cal} what="the calendar" empty="No leave in this month." isEmpty={(d) => !d || d.entries.length === 0} />
         <List>
           {cal.data?.entries.map((e) => (
-            <Item key={e.requestId} title={people.nameOf(e.employeeId) || "Employee"} sub={`${e.leaveType} · ${fmtRange(e.startDate, e.endDate)} · ${e.days} days`} right={<Badge text={e.status} tone={statusTone(e.status)} />} />
+            <Item key={e.requestId} title={people.nameOf(e.employeeId) || "Employee"} sub={`${e.leaveType} · ${fmtRange(e.startDate, e.endDate)}${e.startTime && e.endTime ? `, ${e.startTime} to ${e.endTime}` : ""} · ${leaveAmount(e.days, e.unit)}`} right={<Badge text={e.status} tone={statusTone(e.status)} />} />
           ))}
         </List>
       </Card>
@@ -466,7 +488,7 @@ export function RequestsScreen() {
         <LoadState l={ot} what="overtime requests" empty="No overtime requests." isEmpty={(d) => d.items.length === 0} />
         <List>
           {ot.data?.items.map((o) => (
-            <Item key={o.id} title={people.nameOf(o.employeeId) || "Employee"} sub={`${fmtDate(o.workDate)} · ${mins(o.minutes)}`} lines={[o.reason]} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={o.status} tone={statusTone(o.status)} />{o.status === "pending" ? <Button small label="Cancel" onPress={() => setCancel({ kind: "overtime", id: o.id, what: `the overtime request for ${fmtDate(o.workDate)}` })} /> : null}</View>} />
+            <Item key={o.id} title={people.nameOf(o.employeeId) || "Employee"} sub={`${fmtDate(o.workDate)} · ${mins(o.minutes)}`} lines={[o.reason]} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={o.status} tone={statusTone(o.status)} />{o.status === "pending" ? <IconButton icon="close-circle-outline" label={`Cancel the overtime request for ${fmtDate(o.workDate)}`} onPress={() => setCancel({ kind: "overtime", id: o.id, what: `the overtime request for ${fmtDate(o.workDate)}` })} /> : null}</View>} />
           ))}
         </List>
       </Card>
@@ -474,7 +496,7 @@ export function RequestsScreen() {
         <LoadState l={corr} what="corrections" empty="No correction requests." isEmpty={(d) => d.items.length === 0} />
         <List>
           {corr.data?.items.map((x) => (
-            <Item key={x.id} title={people.nameOf(x.employeeId) || "Employee"} sub={`${fmtDate(x.workDate)} · time ${x.direction} → ${fmtTime(x.correctedAt)}`} lines={[x.reason]} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={x.status} tone={statusTone(x.status)} />{x.status === "pending" ? <Button small label="Cancel" onPress={() => setCancel({ kind: "corrections", id: x.id, what: `the correction for ${fmtDate(x.workDate)}` })} /> : null}</View>} />
+            <Item key={x.id} title={people.nameOf(x.employeeId) || "Employee"} sub={`${fmtDate(x.workDate)} · time ${x.direction} → ${fmtTime(x.correctedAt)}`} lines={[x.reason]} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={x.status} tone={statusTone(x.status)} />{x.status === "pending" ? <IconButton icon="close-circle-outline" label={`Cancel the correction for ${fmtDate(x.workDate)}`} onPress={() => setCancel({ kind: "corrections", id: x.id, what: `the correction for ${fmtDate(x.workDate)}` })} /> : null}</View>} />
           ))}
         </List>
       </Card>

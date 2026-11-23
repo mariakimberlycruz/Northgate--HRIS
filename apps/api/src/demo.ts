@@ -7,6 +7,7 @@ import { createSecrets, createStorageFromSettings, kmsOptionsFromEnv, type Stora
 import type { Principal } from "@northgate/platform-identity";
 import { loadConfig } from "@northgate/validation";
 import { OutboxService } from "@northgate/platform-jobs";
+import { sampleTemplateDocx } from "@northgate/platform-documents";
 import { buildServices, type Services } from "./compose.js";
 
 /**
@@ -309,9 +310,16 @@ export async function seedDemo(services: Services, o: { manifest: unknown; passw
   // ---- the HR manager's desk: a team, requests waiting for her, and a full day of attendance today ----
   scenarios.push(...(await seedHrDesk(services, T, now)));
 
+  // ---- certificates the company offers, with documents to attach and its own Word format (D284, D286) ----
+  scenarios.push(...(await seedCertificates(services, T)));
+
+  // ---- payroll test data: company pay items, recurring items and loans, so the sample runs show more than salary and contributions ----
+  const extras = await seedPayrollExtras(services, { T, officer, owner, samples, period, idOf: (first) => empId[emailOf(PEOPLE.find((p) => p.first === first)!)]! });
+
   // ---- three months of finished pay runs before the walkthrough's, oldest first, so everyone has six payslips ----
   const approverP = await principal(T, emailOf(PEOPLE[2]!));
   let payslips = 0;
+  let lastSampleRun = "";
   for (const [i, sample] of samples.entries()) {
     const run = await P.createRun(T, officer, { payGroupId: group, periodStart: sample.start, periodEnd: sample.end, payDate: sample.pay });
     const r = await P.compute(T, officer, run.id, {});
@@ -322,7 +330,10 @@ export async function seedDemo(services: Services, o: { manifest: unknown; passw
     const slips = await services.payrollOutputs.generatePayslips(T, officer, run.id);
     payslips += slips.generated + slips.unchanged;
     await P.markPaid(T, approverP, run.id, { paymentReference: `DEMO-SAMPLE-PAYMENT-${i + 1}` });
+    lastSampleRun = run.id;
   }
+  // one-off adjustments waiting for the walkthrough's run (they are picked up when it is computed)
+  await seedPendingAdjustments(services, { ...extras, lastSampleRun, period });
 
   // ---- privacy: an access request waiting for the data protection officer ----
   await services.privacy.requests.create(T, dpo, { employeeId: empId[emailOf(PEOPLE.find((p) => p.first === "Jun")!)]!, requestType: "access", channel: "email", details: "Asked for a copy of the data held about them (demo data)." });
@@ -366,6 +377,58 @@ export function samplePeriods(walkthroughStart: string, n: number): Array<{ star
     start = s;
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// Payroll test data (made up, company-chosen amounts, never statutory figures): pay items the company defines (D181), recurring items,
+// company loans in three states (being repaid, paid off within the sample runs, first installment due in the walkthrough's run), and
+// one-off adjustments waiting for the walkthrough's run.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+interface PayrollExtras {
+  T: string;
+  officer: Principal;
+  idOf: (first: string) => string;
+  components: { commission: string; bonus: string };
+}
+
+async function seedPayrollExtras(
+  services: Services,
+  c: { T: string; officer: Principal; owner: Principal; samples: Array<{ start: string; end: string }>; period: { end: string }; idOf: (first: string) => string },
+): Promise<PayrollExtras> {
+  const { T, officer, owner, samples, idOf } = c;
+  const P = services.payroll;
+  const item = async (x: Record<string, unknown>) => (await P.createComponent(T, owner, { source: "item", ...x })).id;
+  const transpo = await item({ code: "TRANSPO", name: "Transportation allowance", kind: "earning", taxable: false, sortOrder: 8 });
+  const uniform = await item({ code: "UNIFORM", name: "Uniform deduction", kind: "deduction", sortOrder: 20 });
+  const commission = await item({ code: "COMM", name: "Sales commission", kind: "earning", taxable: true, sortOrder: 9 });
+  const bonus = await item({ code: "PERFBONUS", name: "Performance bonus", kind: "earning", taxable: true, sortOrder: 9 });
+
+  const from = samples[0]!.start;
+  // a transport allowance every pay for the field staff, and a uniform deduction for the warehouse staff that ends within the sample runs
+  for (const first of ["Ana", "Jun", "Ramon", "Dolores"]) {
+    await P.createPayItem(T, officer, { employeeId: idOf(first), componentId: transpo, amount: "500", startDate: from, note: "demo data" });
+  }
+  for (const first of ["Ramon", "Dolores"]) {
+    await P.createPayItem(T, officer, { employeeId: idOf(first), componentId: uniform, amount: "150", startDate: from, endDate: samples[3]!.end, note: "demo data" });
+  }
+  // company loans (monthly installments): one being repaid, one paid off during the sample runs, one whose first installment is in the walkthrough's run
+  await P.createLoan(T, officer, { employeeId: idOf("Ramon"), description: "Company salary loan (demo data)", principal: "12000", installments: 12, firstDue: samples[1]!.end });
+  await P.createLoan(T, officer, { employeeId: idOf("Dolores"), description: "Cash advance (demo data)", principal: "2000", installments: 2, firstDue: samples[1]!.end });
+  await P.createLoan(T, officer, { employeeId: idOf("Carlo"), description: "Emergency loan (demo data)", principal: "20000", periodicRate: "0.005", installments: 10, firstDue: c.period.end });
+  return { T, officer, idOf, components: { commission, bonus } };
+}
+
+async function seedPendingAdjustments(services: Services, c: PayrollExtras & { lastSampleRun: string; period: { start: string } }): Promise<void> {
+  const { T, officer, idOf } = c;
+  const P = services.payroll;
+  const eff = c.period.start;
+  await P.createAdjustment(T, officer, { employeeId: idOf("Tessa"), componentId: c.components.commission, amount: "4500", effectiveDate: eff, reason: "Commission on closed accounts (demo data)" });
+  await P.createAdjustment(T, officer, { employeeId: idOf("Carlo"), componentId: c.components.commission, amount: "3200", effectiveDate: eff, reason: "Commission on closed accounts (demo data)" });
+  await P.createAdjustment(T, officer, { employeeId: idOf("Ana"), componentId: c.components.bonus, amount: "2000", effectiveDate: eff, reason: "Quarterly performance bonus (demo data)" });
+  await P.createAdjustment(T, officer, {
+    employeeId: idOf("Nico"), description: "Overpaid hours in the last pay run", amount: "-420", taxable: true, effectiveDate: eff, correctsRunId: c.lastSampleRun, reason: "Three hours paid twice in the previous run (demo data)",
+  });
 }
 
 interface MonthContext {
@@ -547,6 +610,61 @@ async function applyOutcomes(services: Services, T: string): Promise<void> {
 // It only ADDS to the demo company, so it also runs on its own against a demo seeded before it existed (`demo hr-desk`). Made-up data.
 // ---------------------------------------------------------------------------------------------------------------------------------------
 const HR_DESK_TAG = "(demo data, HR desk)";
+
+/**
+ * Certificates the demo company offers besides the certificate of employment (D284, D286): ones drawn from its wording, one filled in from
+ * its own Word format, ones HR uploads, with documents to attach; and two requests from Ana waiting for HR. Adds only the types that are not
+ * there yet, so it can run on a demo seeded before certificates existed (`demo certificates`). Made-up wording and files only.
+ */
+export async function seedCertificates(services: Services, T: string): Promise<string[]> {
+  const q = (sql: string, params: unknown[] = []) => services.db.withTenant(T, (tx) => tx.query(sql, params));
+  const userOf = async (first: string, last: string) => {
+    const [r] = await q(`SELECT user_id FROM employee WHERE first_name = $1 AND last_name = $2 AND deleted_at IS NULL AND user_id IS NOT NULL`, [first, last]);
+    if (!r) throw new Error(`demo employee ${first} ${last} not found`);
+    return services.access.loadPrincipal(T, r["user_id"] as string);
+  };
+  const lizaP = PEOPLE[0]!;
+  const liza = await userOf(lizaP.first, lizaP.last);
+  const have = new Set((await q(`SELECT lower(name) AS n FROM certificate_type WHERE deleted_at IS NULL`)).map((r) => r["n"] as string));
+  const pdf = (what: string) => Buffer.from(`%PDF-1.4\n% ${what} (demo data, not a real document)\n%%EOF\n`).toString("base64");
+  const body = (middle: string) => `This is to certify that {{employee_name}} ${middle}\n\nThis certification is issued upon the request of {{employee_name}} for {{purpose}}.`;
+  const types: Array<Record<string, unknown> & { name: string }> = [
+    { name: "Certificate of Employment and Compensation", description: "Employment details with the monthly salary stated, for loans and visas.", delivery: "generated", sortOrder: 10,
+      layout: { title: "Certificate of Employment and Compensation", allowSalary: true, referencePrefix: "COEC", body: body("has been employed with {{company_name}} as {{position}}{{department_phrase}} {{employment_period}}.") } },
+    { name: "Certificate of Employment (our Word format)", description: "Our own certificate in the company's Word format, filled in with your details.", delivery: "template", sortOrder: 20,
+      layout: { referencePrefix: "COEW" }, template: { filename: "Acme COE format.docx", contentBase64: sampleTemplateDocx({ title: "Certificate of Employment" }).toString("base64") } },
+    { name: "Certificate of Employment for Travel", description: "For a visa or travel abroad. Attach your passport; the approved leave and itinerary help.", delivery: "generated", sortOrder: 30,
+      requirements: [{ label: "Passport (photo page)" }, { label: "Approved leave", required: false, hint: "A screenshot of the approved leave is fine" }, { label: "Flight itinerary", required: false }],
+      layout: { title: "Certificate of Employment", allowSalary: true, referencePrefix: "COET", body: body("has been employed with {{company_name}} as {{position}}{{department_phrase}} {{employment_period}}.") } },
+    { name: "Certificate of Clearance", description: "For people who have left: confirms they were cleared of accountabilities.", delivery: "generated", sortOrder: 40,
+      requirements: [{ label: "Signed clearance form", hint: "With the signatures of each department" }, { label: "Exit interview form", required: false }],
+      layout: { title: "Certificate of Clearance", referencePrefix: "CLR", body: body("formerly {{position}}{{department_phrase}} of {{company_name}} {{employment_period}}, has been cleared of all accountabilities with the company.") } },
+    { name: "BIR Form 2316", description: "Certificate of compensation and tax withheld. HR attaches the signed form.", delivery: "uploaded", sortOrder: 50, layout: { referencePrefix: "2316" } },
+    { name: "Certificate of Contributions", description: "SSS, PhilHealth or Pag-IBIG contributions; say which under \"What is it for?\". HR attaches the certificate or printout.", delivery: "uploaded", sortOrder: 60, layout: { referencePrefix: "CONT" } },
+  ];
+  const added: Record<string, { id: string; requirements: Array<{ key: string }> }> = {};
+  for (const t of types) {
+    if (have.has(t.name.toLowerCase())) continue;
+    added[t.name] = await services.coe.createType(T, liza, t);
+  }
+  const out = Object.keys(added).length > 0 ? [`Certificates on offer: ${Object.keys(added).join(", ")}`] : [];
+  // two requests from Ana waiting for HR, made only together with their types
+  const ana = await userOf("Ana", "Reyes");
+  const travel = added["Certificate of Employment for Travel"];
+  if (travel) {
+    await services.coe.request(T, ana, {
+      certificateTypeId: travel.id, purpose: "a Japan tourist visa application",
+      attachments: [{ requirementKey: travel.requirements[0]!.key, filename: "passport-photo-page.pdf", contentType: "application/pdf", contentBase64: pdf("passport photo page") }],
+    });
+    out.push("Ana asked for a Certificate of Employment for Travel, with her passport attached (waiting for HR)");
+  }
+  const word = added["Certificate of Employment (our Word format)"];
+  if (word) {
+    await services.coe.request(T, ana, { certificateTypeId: word.id, purpose: "a condominium lease" });
+    out.push("Ana asked for a Certificate of Employment in the company's Word format (waiting for HR)");
+  }
+  return out;
+}
 
 export async function seedHrDesk(services: Services, T: string, now: Date): Promise<string[]> {
   const q = (sql: string, params: unknown[] = []) => services.db.withTenant(T, (tx) => tx.query(sql, params));
@@ -814,7 +932,7 @@ export function parseCleanupArgs(args: string[]): { companyIds: string[] | undef
 
 async function main(): Promise<void> {
   const command = process.argv[2];
-  if (command !== "seed" && command !== "cleanup" && command !== "hr-desk") throw new Error("Usage: demo seed | demo cleanup | demo hr-desk");
+  if (command !== "seed" && command !== "cleanup" && command !== "hr-desk" && command !== "certificates") throw new Error("Usage: demo seed | demo cleanup | demo hr-desk | demo certificates");
   // the container image sets NODE_ENV=production for every role, so the opt-in is explicit: DEMO_ALLOWED=1, given on the command line by the walkthrough
   if (!process.env["DEMO_ALLOWED"]) {
     throw new Error("Refusing to run: the demo creates fake data and, on cleanup, removes rows the application roles cannot. Set DEMO_ALLOWED=1 only on a development or demo machine.");
@@ -845,6 +963,14 @@ async function main(): Promise<void> {
     kmsOptions: kmsOptionsFromEnv(config.kmsProvider, process.env),
   });
   try {
+    if (command === "certificates") {
+      // adds the certificate types (D284, D286) to a demo company seeded before they existed; only the ones not there yet
+      const tenant = await services.tenants.resolveBySlug(DEMO_SLUG);
+      if (!tenant) throw new Error("There is no demo company. Seed it first: ROLE=demo node dist/demo.js seed");
+      const added = await seedCertificates(services, tenant.id);
+      for (const x of added.length > 0 ? added : ["The certificate types are already there; nothing added."]) console.log(`  - ${x}`);
+      return;
+    }
     if (command === "hr-desk") {
       // adds the HR manager's desk to a demo company seeded before it existed; nothing else is touched
       const tenant = await services.tenants.resolveBySlug(DEMO_SLUG);

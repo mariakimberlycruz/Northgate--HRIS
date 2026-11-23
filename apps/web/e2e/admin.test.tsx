@@ -218,12 +218,23 @@ describe("reports, dashboard, announcements and settings", () => {
     await p.waitFor(() => p.text().includes("Headcount"), "the catalogue");
     await expectAccessible(p, "Reports");
     await p.click(p.button("Run Headcount"));
-    await p.waitFor(() => p.text().includes("rows") && p.host.querySelectorAll("table").length > 1, "the result");
+    await p.waitFor(() => p.host.querySelector('[role="dialog"] table') !== null, "the result");
+    // the result opens in a window over the report tiles; Close puts the page back
+    const resultBox = p.host.querySelector('[role="dialog"]');
+    expect(resultBox?.textContent).toMatch(/Result: Headcount/);
+    expect(resultBox?.querySelector("table")).toBeTruthy();
+    // the CSV | PDF download sits in the result window and exports what it shows
     let blob: Blob | null = null;
     URL.createObjectURL = ((b: Blob) => { blob = b; return "blob:test"; }) as typeof URL.createObjectURL;
     await p.click(p.button("Export Headcount as CSV"));
     await p.waitFor(() => blob !== null, "the downloaded file");
     expect(await blob!.text()).toContain("Headcount");
+    await p.click(p.button("Close"));
+    await p.waitFor(() => !p.host.querySelector('[role="dialog"]'), "the result window to close");
+    // saved reports, schedules and downloads open from icons beside the title
+    await p.click(p.button("Recent downloads"));
+    await p.waitFor(() => p.host.querySelector('[role="dialog"]')?.textContent?.includes("CSV") === true, "the stored download");
+    await p.click(p.button("Close"));
     await p.click(p.button("Save Headcount…"));
     await p.type(p.field("Name"), "Headcount by department (test)");
     await p.click(p.button("Save report"));
@@ -233,6 +244,8 @@ describe("reports, dashboard, announcements and settings", () => {
     await p.click(p.button("Schedule it"));
     await p.waitFor(() => /Weekly/.test(p.text()), "the schedule");
     await expectAccessible(p, "Reports");
+    await p.click(p.button("Close"));
+    await p.click(p.button("Saved reports"));
     await p.click(p.button("Delete saved report: Headcount by department (test)"));
     await p.click(p.button("Delete saved report"));
     await p.waitFor(() => !p.text().includes("Headcount by department (test)"), "the report to go");

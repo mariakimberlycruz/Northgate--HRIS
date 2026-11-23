@@ -47,7 +47,7 @@ export class PortalService {
     return this.d.db.withTenant(tenantId, async (tx) => {
       const [u] = await tx.query(`SELECT id, email, display_name FROM app_user WHERE id = $1 AND deleted_at IS NULL`, [principal.userId]);
       const [e] = await tx.query(
-        `SELECT e.id, e.employee_no, e.first_name, e.last_name, e.clocks_in_out, e.celebrate_birthday, d.name AS department, p.title AS position
+        `SELECT e.id, e.employee_no, e.first_name, e.last_name, e.clocks_in_out, e.celebrate_birthday, e.overtime_handling, d.name AS department, p.title AS position
            FROM employee e
            LEFT JOIN employment m ON m.employee_id = e.id AND ${CURRENT_EMPLOYMENT("m", "$2")}
            LEFT JOIN department d ON d.id = m.department_id LEFT JOIN position p ON p.id = m.position_id
@@ -58,7 +58,7 @@ export class PortalService {
       return {
         userId: principal.userId, email: u?.["email"] ?? null, displayName: u?.["display_name"] ?? null, roles: principal.roles,
         permissions: [...new Set(principal.grants.map((g) => g.permission))].sort(),
-        employee: e ? { id: e["id"], employeeNo: e["employee_no"], name: `${e["first_name"]} ${e["last_name"]}`, department: e["department"] ?? null, position: e["position"] ?? null, clocksInOut: e["clocks_in_out"] !== false, celebrateBirthday: e["celebrate_birthday"] === true } : null,
+        employee: e ? { id: e["id"], employeeNo: e["employee_no"], name: `${e["first_name"]} ${e["last_name"]}`, department: e["department"] ?? null, position: e["position"] ?? null, clocksInOut: e["clocks_in_out"] !== false, celebrateBirthday: e["celebrate_birthday"] === true, overtimeHandling: e["overtime_handling"] ?? "paid" } : null,
         isManager: (reports?.["n"] ?? 0) > 0,
       };
     });

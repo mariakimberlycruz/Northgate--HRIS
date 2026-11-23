@@ -306,10 +306,21 @@ export const messageOf = (e: unknown): string => (e instanceof ApiError ? e.mess
 // ---------------------------------------------------------------------------------------------------------------------
 
 export type { Me } from "./access";
+
+/** "1 day", "2.5 days", "1 hour", "20 hours": an amount of leave in its own unit (D270, same as the website). */
+export const leaveAmount = (n: number | string, unit: string | undefined): string => {
+  const v = Number(n) || 0;
+  const s = Number.isInteger(v) ? String(v) : String(Number(v.toFixed(2)));
+  return `${s} ${unit === "hours" ? "hour" : "day"}${v === 1 ? "" : "s"}`;
+};
 export interface BalanceLine {
   leaveTypeId: string;
   code: string;
   name: string;
+  /** What the amounts are counted in (D270). Older servers send nothing: days. */
+  unit?: "days" | "hours";
+  /** The company's offset type, earned from overtime (D270). */
+  earnedFromOvertime?: boolean;
   balance: string;
   pending: string;
   available: string;
@@ -322,7 +333,12 @@ export interface LeaveRequest {
   startDate: string;
   endDate: string;
   dayPart: string;
+  /** The amount, in the type's unit. */
   days: string;
+  unit?: "days" | "hours";
+  /** Hours leave filed for part of one day (D270). */
+  startTime?: string | null;
+  endTime?: string | null;
   reason: string | null;
   status: "pending" | "approved" | "rejected" | "cancelled" | "expired";
   workflowInstanceId: string;
@@ -370,6 +386,8 @@ export interface Overtime {
   employeeId: string;
   workDate: string;
   minutes: number;
+  /** Paid, or added to offset hours (D270). */
+  creditAs?: "pay" | "offset";
   reason: string | null;
   status: string;
 }

@@ -505,24 +505,7 @@ export class WorkflowService {
       [instanceId],
     );
     const actions = await c.tx.query(`SELECT * FROM workflow_action WHERE instance_id = $1 ORDER BY id`, [instanceId]);
-    // who is on each step (D264): decided, waiting now, or expected for a step that has not started
-    const requester = i["requester_user_id"] as string;
-    const open = !TERMINAL.has(i["status"]);
-    const already = new Set<string>(steps.filter((s) => s["decided_by"]).map((s) => s["decided_by"] as string));
-    const stepPeople = new Map<string, { ids: string[]; expected: boolean }>();
-    for (const s of steps) {
-      if (s["decided_by"]) stepPeople.set(s["id"], { ids: [s["decided_by"]], expected: false });
-      else if (s["status"] === "active") {
-        const ids = [...new Set(tasks.filter((t) => t["step_id"] === s["id"] && t["status"] === "pending").map((t) => t["assignee_user_id"] as string))];
-        ids.forEach((u) => already.add(u));
-        stepPeople.set(s["id"], { ids, expected: false });
-      } else if (s["status"] === "waiting" && open) {
-        const { candidates } = await this.resolve(c, s["approver"] as StepRule, requester, i["definition_key"], already);
-        const ids = candidates.filter((u) => u !== requester).slice(0, 20);
-        if (ids.length === 1) already.add(ids[0]!);
-        stepPeople.set(s["id"], { ids, expected: true });
-      }
-    }
+    const stepPeople = await this.stepPeople(c, { requesterUserId: i["requester_user_id"], definitionKey: i["definition_key"], status: i["status"] }, steps, tasks);
     const names = await this.namesOf(c.tx, [...new Set([...stepPeople.values()].flatMap((p) => p.ids))]);
     return {
       id: i["id"], status: i["status"], definitionKey: i["definition_key"], definitionVersion: i["definition_version"],
@@ -800,10 +783,58 @@ export class WorkflowService {
       topic,
       payload: {
         instanceId: inst.id, definitionKey: inst.definitionKey, definitionVersion: inst.definitionVersion,
-        entityType: inst.entityType, entityId: inst.entityId, requesterUserId: inst.requesterUserId, ...extra,
+        entityType: inst.entityType, entityId: inst.entityId, requesterUserId: inst.requesterUserId,
+        approvers: await this.approversSnapshot(c, inst), ...extra,
       },
       ...(dedupeKey ? { dedupeKey } : {}),
     });
+  }
+
+  /** Who is on each step (D264): decided, waiting now, or expected for a step that has not started. */
+  private async stepPeople(
+    c: Ctx, i: { requesterUserId: string; definitionKey: string; status: string }, steps: Row[], tasks: Row[],
+  ): Promise<Map<string, { ids: string[]; expected: boolean }>> {
+    const requester = i.requesterUserId;
+    const open = !TERMINAL.has(i.status as InstanceStatus);
+    const already = new Set<string>(steps.filter((s) => s["decided_by"]).map((s) => s["decided_by"] as string));
+    const stepPeople = new Map<string, { ids: string[]; expected: boolean }>();
+    for (const s of steps) {
+      if (s["decided_by"]) stepPeople.set(s["id"], { ids: [s["decided_by"]], expected: false });
+      else if (s["status"] === "active") {
+        const ids = [...new Set(tasks.filter((t) => t["step_id"] === s["id"] && t["status"] === "pending").map((t) => t["assignee_user_id"] as string))];
+        ids.forEach((u) => already.add(u));
+        stepPeople.set(s["id"], { ids, expected: false });
+      } else if (s["status"] === "waiting" && open) {
+        const { candidates } = await this.resolve(c, s["approver"] as StepRule, requester, i.definitionKey, already);
+        const ids = candidates.filter((u) => u !== requester).slice(0, 20);
+        if (ids.length === 1) already.add(ids[0]!);
+        stepPeople.set(s["id"], { ids, expected: true });
+      }
+    }
+    return stepPeople;
+  }
+
+  /**
+   * The approvers in order as they stand at this event (D268), kept with the event so the e-mail lists them: each step that was not
+   * skipped, with its people's names, its status and when it was decided. Never blocks the decision: on any error the list is left out.
+   */
+  private async approversSnapshot(c: Ctx, inst: Inst): Promise<Array<{ status: string; names: string[]; decidedAt: string | null; expected: boolean }> | null> {
+    // a savepoint, so a failed query here cannot abort the decision's transaction
+    await c.tx.query(`SAVEPOINT approvers_snapshot`);
+    try {
+      const steps = (await c.tx.query(`SELECT * FROM workflow_step WHERE instance_id = $1 ORDER BY position, step_key`, [inst.id])).filter((s) => s["status"] !== "skipped");
+      const tasks = await c.tx.query(`SELECT step_id, status, assignee_user_id FROM workflow_task WHERE instance_id = $1 ORDER BY id`, [inst.id]);
+      const people = await this.stepPeople(c, inst, steps, tasks);
+      const names = await this.namesOf(c.tx, [...new Set([...people.values()].flatMap((p) => p.ids))]);
+      await c.tx.query(`RELEASE SAVEPOINT approvers_snapshot`);
+      return steps.map((s) => {
+        const p = people.get(s["id"]);
+        return { status: s["status"], names: (p?.ids ?? []).map((u) => names.get(u) ?? "Someone"), decidedAt: iso(s["decided_at"]), expected: p?.expected ?? false };
+      });
+    } catch {
+      await c.tx.query(`ROLLBACK TO SAVEPOINT approvers_snapshot`);
+      return null;
+    }
   }
 
   // ---------------------------------------------------------------------------------------------------------------

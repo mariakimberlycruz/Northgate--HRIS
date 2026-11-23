@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { request, type Me } from "../api";
-import { Confirm, Dialog, Form, SelectField, TextField, useAction } from "../kit";
+import { Confirm, Dialog, Form, SelectField, TextField, useAction, IconAction } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
 
 // 13b-4: company settings (name, minimum password length), the look of outgoing messages, message templates, a person's own notification
@@ -77,6 +77,8 @@ export function SettingsPage({ me }: { me: Me }) {
   return (
     <>
       <PageHeading>Company settings</PageHeading>
+      {/* the three short forms side by side, the templates table full width under them (D279) */}
+      <div className="settings-grid">
       <Card title="Company">
         {tenant.loading ? <Loading what="the company" /> : <ErrorNote error={tenant.error} />}
         {tenant.data && co ? (
@@ -148,6 +150,33 @@ export function SettingsPage({ me }: { me: Me }) {
         ) : null}
       </Card>
 
+      <Card title="My notification settings">
+        {mine.loading ? <Loading what="your settings" /> : <ErrorNote error={mine.error} />}
+        {my ? (
+          <Form
+            label="My notification settings"
+            onSubmit={async () => {
+              const ok = await myAct.run(() => request("PUT", "/v1/notifications/settings", { quietStart: my.quietStart || null, quietEnd: my.quietEnd || null, timezone: my.timezone, digest: my.digest }), "Notification settings saved.");
+              if (ok !== undefined) mine.reload();
+            }}
+          >
+            <p className="muted">These are for you only. Urgent messages are always delivered at once.</p>
+            <div className="row settings-pair">
+              <TextField label="Quiet hours start" type="time" value={my.quietStart ?? ""} onChange={(v) => setMy({ ...my, quietStart: v })} />
+              <TextField label="Quiet hours end" type="time" value={my.quietEnd ?? ""} onChange={(v) => setMy({ ...my, quietEnd: v })} />
+            </div>
+            <TextField label="Time zone" value={my.timezone} onChange={(v) => setMy({ ...my, timezone: v })} />
+            <SelectField label="Email digest" value={my.digest} onChange={(v) => setMy({ ...my, digest: v })} options={[{ value: "off", label: "Send each email at once" }, { value: "daily", label: "One email a day" }]} />
+            <ErrorNote error={myAct.error} />
+            <Status message={myAct.done} />
+            <button type="submit" className="primary" disabled={myAct.busy}>
+              Save my notification settings
+            </button>
+          </Form>
+        ) : null}
+      </Card>
+      </div>
+
       <Card
         title="Message templates"
         info={<p>The words of the emails and notices the system sends. Words in double braces are filled in for each message. A changed template can be reset to the standard text.</p>}
@@ -175,9 +204,7 @@ export function SettingsPage({ me }: { me: Me }) {
                   {isOwner ? (
                     <td>
                       <div className="row">
-                        <button type="button" onClick={() => setEdit(t)} aria-label={`Edit template: ${t.key}`}>
-                          Edit
-                        </button>
+                        <IconAction icon="edit" tip="Edit" label={`Edit template: ${t.key}`} onClick={() => setEdit(t)} />
                         {t.overridden ? (
                           <button type="button" onClick={() => setReset(t)} aria-label={`Reset template: ${t.key}`}>
                             Reset
@@ -190,30 +217,6 @@ export function SettingsPage({ me }: { me: Me }) {
               ))}
             </tbody>
           </DataTable>
-        ) : null}
-      </Card>
-
-      <Card title="My notification settings">
-        {mine.loading ? <Loading what="your settings" /> : <ErrorNote error={mine.error} />}
-        {my ? (
-          <Form
-            label="My notification settings"
-            onSubmit={async () => {
-              const ok = await myAct.run(() => request("PUT", "/v1/notifications/settings", { quietStart: my.quietStart || null, quietEnd: my.quietEnd || null, timezone: my.timezone, digest: my.digest }), "Notification settings saved.");
-              if (ok !== undefined) mine.reload();
-            }}
-          >
-            <p className="muted">These are for you only. Urgent messages are always delivered at once.</p>
-            <TextField label="Quiet hours start" type="time" value={my.quietStart ?? ""} onChange={(v) => setMy({ ...my, quietStart: v })} />
-            <TextField label="Quiet hours end" type="time" value={my.quietEnd ?? ""} onChange={(v) => setMy({ ...my, quietEnd: v })} />
-            <TextField label="Time zone" value={my.timezone} onChange={(v) => setMy({ ...my, timezone: v })} />
-            <SelectField label="Email digest" value={my.digest} onChange={(v) => setMy({ ...my, digest: v })} options={[{ value: "off", label: "Send each email at once" }, { value: "daily", label: "One email a day" }]} />
-            <ErrorNote error={myAct.error} />
-            <Status message={myAct.done} />
-            <button type="submit" className="primary" disabled={myAct.busy}>
-              Save my notification settings
-            </button>
-          </Form>
         ) : null}
       </Card>
 
@@ -320,9 +323,7 @@ export function AnnouncementsPage() {
                   <td>{fmtDate(a.publishAt)}</td>
                   <td>{a.expiresAt ? fmtDate(a.expiresAt) : "Does not expire"}</td>
                   <td>
-                    <button type="button" onClick={() => setRemoving(a)} aria-label={`Delete announcement: ${a.title}`}>
-                      Delete
-                    </button>
+                    <IconAction icon="trash" tip="Delete" label={`Delete announcement: ${a.title}`} onClick={() => setRemoving(a)} danger />
                   </td>
                 </tr>
               ))

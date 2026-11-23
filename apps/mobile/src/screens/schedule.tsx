@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { request } from "../lib/api";
 import { RequestApprovers } from "../ui/approvers";
 import { addDays, clock12, fmtDate, qs, todayIso } from "../lib/format";
-import { Badge, Button, Card, Confirm, DateField, Empty, FormSheet, Item, List, LoadState, SelectField, statusTone, T, TextField, useAction, useLoad } from "../ui/kit";
+import { Badge, Button, Card, Confirm, DateField, Empty, FormSheet, Item, List, LoadState, SelectField, statusTone, T, TextField, useAction, useLoad, IconButton } from "../ui/kit";
 
 // The website's schedule change (D225, apps/web/src/schedule.tsx) on the phone: a person's next days (shift and hours, or a rest day),
 // asking to change them (particular days on another shift or off, or the regular shift from a date), and following those requests.
@@ -136,7 +136,7 @@ export function ScheduleChangeItem({ c, shifts, onCancel }: { c: ScheduleChange;
       right={
         <View style={{ alignItems: "flex-end", gap: 6 }}>
           <Badge text={c.status} tone={statusTone(c.status)} />
-          {c.status === "pending" ? <Button small label="Cancel" a11y={`Cancel the schedule change: ${what}`} onPress={onCancel} /> : null}
+          {c.status === "pending" ? <IconButton icon="close-circle-outline" label={`Cancel the schedule change: ${what}`} onPress={onCancel} /> : null}
         </View>
       }
     />

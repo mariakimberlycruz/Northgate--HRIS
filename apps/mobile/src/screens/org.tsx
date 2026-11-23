@@ -4,7 +4,7 @@ import { Pressable, Text, View } from "react-native";
 import type { Me } from "../lib/access";
 import { readPicked, request, saveText } from "../lib/api";
 import { go } from "../lib/nav";
-import { Body, Button, Card, Empty, ErrorNote, FormSheet, Item, List, LoadState, Note, RowWrap, Segments, SelectField, T, TextField, useAction, useLoad } from "../ui/kit";
+import { Body, Button, Card, Empty, ErrorNote, FormSheet, Item, List, LoadState, Note, RowWrap, Segments, SelectField, T, TextField, useAction, useLoad, IconButton } from "../ui/kit";
 import { orgLabel, useOrg, type OrgItem, type OrgKindPath, type OrgLists } from "../ui/shared";
 import { MONO, useTheme } from "../ui/theme";
 
@@ -65,7 +65,7 @@ export function OrgScreen({ me }: { me: Me }) {
           {org.data[k.path].length === 0 ? <Empty text="None yet." /> : null}
           <List>
             {org.data[k.path].map((i) => (
-              <Item key={i.id} title={i.title ?? i.name ?? i.code} sub={[i.code, sub(i)].filter(Boolean).join(" · ")} right={canManage && isEditable(kind) ? <Button small label="Edit" a11y={`Edit ${i.title ?? i.name}`} onPress={() => setEditing({ path: kind, item: i })} /> : null} />
+              <Item key={i.id} title={i.title ?? i.name ?? i.code} sub={[i.code, sub(i)].filter(Boolean).join(" · ")} right={canManage && isEditable(kind) ? <IconButton icon="create-outline" label={`Edit ${i.title ?? i.name}`} onPress={() => setEditing({ path: kind, item: i })} /> : null} />
             ))}
           </List>
         </Card>

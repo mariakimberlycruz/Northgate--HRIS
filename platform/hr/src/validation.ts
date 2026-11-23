@@ -181,6 +181,7 @@ const updateSchema = z
     pagibigNo: z.string().nullable().optional(),
     tin: z.string().nullable().optional(),
     clocksInOut: z.boolean().optional(),
+    overtimeHandling: z.enum(["paid", "offset", "choice"]).optional(),
   })
   .strict();
 
@@ -189,6 +190,8 @@ export interface EmployeeUpdate {
   govIds: Partial<Record<GovKey, string | null>>;
   /** Set when the patch turns clocking in and out on or off (D194). */
   clocksInOut?: boolean;
+  /** Overtime paid, taken as offset hours, or the person's choice per request (D270). */
+  overtimeHandling?: "paid" | "offset" | "choice";
 }
 
 export function validateUpdate(input: unknown, today: string): EmployeeUpdate {
@@ -198,7 +201,7 @@ export function validateUpdate(input: unknown, today: string): EmployeeUpdate {
   const govIds: Partial<Record<GovKey, string | null>> = {};
   const problems: string[] = [];
   for (const [k, v] of Object.entries(r.data)) {
-    if (v === undefined || k === "clocksInOut") continue;
+    if (v === undefined || k === "clocksInOut" || k === "overtimeHandling") continue;
     if ((GOV_KEYS as readonly string[]).includes(k)) {
       if (v === null || (v as string).trim() === "") govIds[k as GovKey] = null;
       else {
@@ -213,8 +216,9 @@ export function validateUpdate(input: unknown, today: string): EmployeeUpdate {
   if (typeof fields["birthDate"] === "string" && fields["birthDate"] > today) problems.push("birthDate: cannot be in the future");
   if (problems.length > 0) throw invalid(problems.join("; "));
   const clocksInOut = r.data.clocksInOut;
-  if (Object.keys(fields).length + Object.keys(govIds).length === 0 && clocksInOut === undefined) throw invalid("nothing to change");
-  return { fields, govIds, ...(clocksInOut !== undefined ? { clocksInOut } : {}) };
+  const overtimeHandling = r.data.overtimeHandling;
+  if (Object.keys(fields).length + Object.keys(govIds).length === 0 && clocksInOut === undefined && overtimeHandling === undefined) throw invalid("nothing to change");
+  return { fields, govIds, ...(clocksInOut !== undefined ? { clocksInOut } : {}), ...(overtimeHandling !== undefined ? { overtimeHandling } : {}) };
 }
 
 // --- employment events -------------------------------------------------------------------------------------------------

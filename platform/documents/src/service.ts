@@ -35,6 +35,25 @@ export function safeFilename(raw: string, fallbackExt: string): string {
   return cleaned.length > 0 ? cleaned : `document.${fallbackExt}`;
 }
 
+/**
+ * Reads one uploaded file sent as base64 and checks it the way employee documents are checked: not empty, not over the limit, one of the
+ * allowed types, and its first bytes match that type. Used for the files attached to certificate requests (D284).
+ */
+export function checkUploadedFile(input: { contentType?: unknown; filename?: unknown; contentBase64?: unknown }, maxBytes: number): { contentType: string; filename: string; bytes: Buffer } {
+  const b64 = input.contentBase64;
+  if (typeof b64 !== "string" || b64.length === 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw fail(400, "validation_error", "Invalid request: contentBase64 must be the file as base64 text.");
+  const bytes = Buffer.from(b64, "base64");
+  if (bytes.length === 0) throw fail(400, "validation_error", "Invalid request: the file is empty.");
+  if (bytes.length > maxBytes) throw fail(413, "too_large", `The file is larger than ${maxBytes / 1024 / 1024} MB.`);
+  const contentType = typeof input.contentType === "string" ? input.contentType.toLowerCase().trim() : "";
+  const kind = KINDS[contentType];
+  if (!kind) throw fail(400, "unsupported_type", "Only PDF, PNG, JPEG and Word (.docx) files can be uploaded.");
+  if (!kind.magic(bytes)) throw fail(400, "content_mismatch", "The file content does not match its declared type.");
+  return { contentType, filename: safeFilename(typeof input.filename === "string" ? input.filename : "", kind.ext), bytes };
+}
+/** The usual file extension of an allowed type. */
+export const extensionOf = (contentType: string): string => KINDS[contentType]?.ext ?? "bin";
+
 export interface UploadInput {
   docType?: unknown;
   title?: unknown;

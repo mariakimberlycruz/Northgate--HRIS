@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { request, qs, type Me } from "../api";
-import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill } from "../kit";
+import { leaveAmount, request, qs, type Me } from "../api";
+import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill, IconAction } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { EmployeePicker, usePeople } from "./shared";
 
@@ -11,8 +11,12 @@ interface LeaveType {
   code: string;
   name: string;
   dayCount: string;
+  /** Days or hours (D270). */
+  unit?: "days" | "hours";
   allowHalfDay: boolean;
   requiresDocument: boolean;
+  /** The company's offset type: approved overtime taken as offset is added to it (D270). */
+  earnedFromOvertime?: boolean;
   active: boolean;
 }
 interface Policy {
@@ -36,6 +40,7 @@ interface Balance {
   leaveTypeId: string;
   code: string;
   name: string;
+  unit?: "days" | "hours";
   balance: string;
   pending: string;
   available: string;
@@ -56,6 +61,9 @@ interface CalendarEntry {
   startDate: string;
   endDate: string;
   days: string;
+  unit?: "days" | "hours";
+  startTime?: string | null;
+  endTime?: string | null;
   status: string;
 }
 
@@ -82,6 +90,7 @@ export function LeaveSetupPage({ me }: { me: Me }) {
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const holidays = useLoad(() => request<{ items: Holiday[] }>("GET", `/v1/leave/holidays${qs({ year })}`), [year]);
   const [dialog, setDialog] = useState<"type" | "policy" | "holiday" | null>(null);
+  const [editing, setEditing] = useState<LeaveType | null>(null);
   const [removing, setRemoving] = useState<Holiday | null>(null);
   const restNow = useLoad(() => request<{ restDays: number[]; isDefault: boolean }>("GET", "/v1/leave/rest-days"), []);
   const [rest, setRest] = useState<number[]>([0, 6]);
@@ -96,7 +105,12 @@ export function LeaveSetupPage({ me }: { me: Me }) {
       <PageHeading>Leave setup</PageHeading>
       <Card
         title="Leave types"
-        info={<p>Working days follow each person's own schedule: their roster, else the rest days of their shift, else the company's rest days below. A night shift that ends the next morning counts as one day, on the date it starts.</p>}
+        info={
+          <>
+            <p>Working days follow each person's own schedule: their roster, else the rest days of their shift, else the company's rest days below. A night shift that ends the next morning counts as one day, on the date it starts.</p>
+            <p>A type counted in hours can be filed for part of a day (from a time to a time) or for whole days, each worth that day's shift hours. The offset type is the one approved overtime is added to, for people whose overtime is taken as offset instead of pay.</p>
+          </>
+        }
       >
         {types.loading ? <Loading what="leave types" /> : <ErrorNote error={types.error} />}
         {types.data ? (
@@ -105,24 +119,36 @@ export function LeaveSetupPage({ me }: { me: Me }) {
               <tr>
                 <th scope="col">Code</th>
                 <th scope="col">Name</th>
+                <th scope="col">Counted in</th>
                 <th scope="col">Counts</th>
                 <th scope="col">Half days</th>
                 <th scope="col">Document needed</th>
+                {canManage ? <th scope="col">Actions</th> : null}
               </tr>
             </thead>
             <tbody>
               {types.data.items.length === 0 ? (
                 <tr>
-                  <td colSpan={5}>No leave types yet.</td>
+                  <td colSpan={canManage ? 7 : 6}>No leave types yet.</td>
                 </tr>
               ) : (
                 types.data.items.map((t) => (
                   <tr key={t.id}>
                     <td>{t.code}</td>
-                    <th scope="row">{t.name}</th>
+                    <th scope="row">
+                      {t.name}
+                      {t.earnedFromOvertime ? <> <span className="badge badge-info">Offset · earned from overtime</span></> : null}
+                      {t.active === false ? <> <span className="badge">Not in use</span></> : null}
+                    </th>
+                    <td>{t.unit === "hours" ? "Hours" : "Days"}</td>
                     <td>{t.dayCount === "working" ? "Working days (by schedule)" : "Calendar days"}</td>
                     <td>{t.allowHalfDay ? "Allowed" : "No"}</td>
                     <td>{t.requiresDocument ? "Yes" : "No"}</td>
+                    {canManage ? (
+                      <td>
+                        <IconAction icon="edit" tip="Change" label={`Change ${t.name}`} onClick={() => setEditing(t)} />
+                      </td>
+                    ) : null}
                   </tr>
                 ))
               )}
@@ -145,7 +171,7 @@ export function LeaveSetupPage({ me }: { me: Me }) {
                 <th scope="col">Name</th>
                 <th scope="col">Leave type</th>
                 <th scope="col">Earned</th>
-                <th scope="col">Days</th>
+                <th scope="col">Amount</th>
                 <th scope="col">From</th>
                 <th scope="col">Carry-over limit</th>
               </tr>
@@ -161,7 +187,7 @@ export function LeaveSetupPage({ me }: { me: Me }) {
                     <th scope="row">{p.name}</th>
                     <td>{types.data?.items.find((t) => t.id === p.leaveTypeId)?.name ?? ""}</td>
                     <td>{SCHEDULES.find((s) => s.value === p.schedule)?.label ?? statusLabel(p.schedule)}</td>
-                    <td>{p.daysPerPeriod ?? "From a rule"}</td>
+                    <td>{p.daysPerPeriod !== null ? leaveAmount(p.daysPerPeriod, types.data?.items.find((t) => t.id === p.leaveTypeId)?.unit) : "From a rule"}</td>
                     <td>{fmtDate(p.accrueFrom)}</td>
                     <td>{p.carryOverMaxDays ?? "None set"}</td>
                   </tr>
@@ -203,9 +229,7 @@ export function LeaveSetupPage({ me }: { me: Me }) {
                     <td>{DAY_KINDS.find((k) => k.value === h.dayType)?.label ?? h.dayType}</td>
                     {canManage ? (
                       <td>
-                        <button type="button" onClick={() => setRemoving(h)} aria-label={`Remove ${h.name}`}>
-                          Remove
-                        </button>
+                        <IconAction icon="trash" tip="Remove" label={`Remove ${h.name}`} onClick={() => setRemoving(h)} danger />
                       </td>
                     ) : null}
                   </tr>
@@ -243,7 +267,15 @@ export function LeaveSetupPage({ me }: { me: Me }) {
         </Card>
       ) : null}
 
-      {dialog === "type" ? <TypeDialog onClose={() => setDialog(null)} onSaved={() => { setDialog(null); types.reload(); }} /> : null}
+      {dialog === "type" ? <TypeDialog hasOffset={Boolean(types.data?.items.some((t) => t.earnedFromOvertime))} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); types.reload(); }} /> : null}
+      {editing ? (
+        <EditTypeDialog
+          type={editing}
+          otherOffset={types.data?.items.find((t) => t.earnedFromOvertime && t.id !== editing.id) ?? null}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); types.reload(); policies.reload(); }}
+        />
+      ) : null}
       {dialog === "policy" && types.data ? <PolicyDialog types={types.data.items} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); policies.reload(); }} /> : null}
       {dialog === "holiday" ? <HolidayDialog onClose={() => setDialog(null)} onSaved={() => { setDialog(null); holidays.reload(); }} /> : null}
       {removing ? (
@@ -273,11 +305,20 @@ export function LeaveSetupPage({ me }: { me: Me }) {
   );
 }
 
-function TypeDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ code: "", name: "", dayCount: "working", half: false, doc: false });
+const UNITS = [
+  { value: "days", label: "Days" },
+  { value: "hours", label: "Hours (can be filed for part of a day)" },
+];
+
+function TypeDialog({ hasOffset, onClose, onSaved }: { hasOffset: boolean; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ code: "", name: "", dayCount: "working", unit: "days", half: false, doc: false, offset: false });
   const act = useAction();
   async function save() {
-    const r = await act.run(() => request("POST", "/v1/leave/types", { code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, allowHalfDay: f.half, requiresDocument: f.doc }));
+    const r = await act.run(() =>
+      request("POST", "/v1/leave/types", {
+        code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, unit: f.unit, allowHalfDay: f.half, requiresDocument: f.doc, ...(f.offset ? { earnedFromOvertime: true } : {}),
+      }),
+    );
     if (r !== undefined) onSaved();
   }
   return (
@@ -285,6 +326,7 @@ function TypeDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
       <Form label="Add leave type" onSubmit={save}>
         <TextField label="Code" value={f.code} onChange={(v) => setF({ ...f, code: v })} required hint="Capital letters and digits, like VL" autoComplete="off" />
         <TextField label="Name" value={f.name} onChange={(v) => setF({ ...f, name: v })} required autoComplete="off" />
+        <SelectField label="Counted in" value={f.unit} onChange={(v) => setF({ ...f, unit: v })} options={UNITS} hint="Hours suit sick leave and offset: people file from a time to a time, or whole days worth their shift's hours." />
         <SelectField label="Count days as" value={f.dayCount} onChange={(v) => setF({ ...f, dayCount: v })} options={[{ value: "working", label: "Working days" }, { value: "calendar", label: "Calendar days" }]} hint="Working days skip each person's own rest days and holidays, so night and weekend shifts count correctly. Calendar days count every day." />
         <label className="check">
           <input type="checkbox" checked={f.half} onChange={(e) => setF({ ...f, half: e.target.checked })} />
@@ -293,6 +335,10 @@ function TypeDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
         <label className="check">
           <input type="checkbox" checked={f.doc} onChange={(e) => setF({ ...f, doc: e.target.checked })} />
           Requires a document
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={f.offset} disabled={hasOffset} onChange={(e) => setF({ ...f, offset: e.target.checked, ...(e.target.checked ? { unit: "hours" } : {}) })} />
+          Offset: earned from approved overtime{hasOffset ? " (another type already is)" : ""}
         </label>
         <ErrorNote error={act.error} />
         <div className="row">
@@ -303,6 +349,75 @@ function TypeDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
             Cancel
           </button>
         </div>
+      </Form>
+    </Dialog>
+  );
+}
+
+/** Change a type's name and switches, and switch it between days and hours with every balance converted (D270). */
+function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveType; otherOffset: LeaveType | null; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ name: type.name, half: type.allowHalfDay, doc: type.requiresDocument, active: type.active !== false, offset: type.earnedFromOvertime === true });
+  const [conv, setConv] = useState({ hoursPerDay: "8", reason: "" });
+  const act = useAction();
+  const unitAct = useAction();
+  const to = type.unit === "hours" ? "days" : "hours";
+  async function save() {
+    const body: Record<string, unknown> = {};
+    if (f.name.trim() !== type.name) body["name"] = f.name.trim();
+    if (f.half !== type.allowHalfDay) body["allowHalfDay"] = f.half;
+    if (f.doc !== type.requiresDocument) body["requiresDocument"] = f.doc;
+    if (f.active !== (type.active !== false)) body["active"] = f.active;
+    if (f.offset !== (type.earnedFromOvertime === true)) body["earnedFromOvertime"] = f.offset;
+    if (Object.keys(body).length === 0) return onClose();
+    const r = await act.run(() => request("PATCH", `/v1/leave/types/${type.id}`, body));
+    if (r !== undefined) onSaved();
+  }
+  async function switchUnit() {
+    const r = await unitAct.run(() => request("POST", `/v1/leave/types/${type.id}/change-unit`, { unit: to, hoursPerDay: conv.hoursPerDay.trim(), reason: conv.reason.trim() }));
+    if (r !== undefined) onSaved();
+  }
+  return (
+    <Dialog title={`Change ${type.name}`} onClose={onClose}>
+      <Form label={`Change ${type.name}`} onSubmit={save}>
+        <TextField label="Name" value={f.name} onChange={(v) => setF({ ...f, name: v })} required autoComplete="off" />
+        <label className="check">
+          <input type="checkbox" checked={f.half} onChange={(e) => setF({ ...f, half: e.target.checked })} />
+          Allow half days
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={f.doc} onChange={(e) => setF({ ...f, doc: e.target.checked })} />
+          Requires a document
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />
+          In use (people can file it)
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={f.offset} disabled={!f.offset && otherOffset !== null} onChange={(e) => setF({ ...f, offset: e.target.checked })} />
+          Offset: earned from approved overtime{!f.offset && otherOffset ? ` (${otherOffset.name} already is)` : ""}
+        </label>
+        <ErrorNote error={act.error} />
+        <div className="row">
+          <button type="submit" className="primary" disabled={act.busy || !f.name.trim()}>
+            {act.busy ? "Saving…" : "Save changes"}
+          </button>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </Form>
+      <Form label={`Count ${type.name} in ${to}`} onSubmit={switchUnit}>
+        <h3>Count in {to} instead of {type.unit === "hours" ? "hours" : "days"}</h3>
+        <p className="muted">
+          Everyone's balance and the policies of this type are converted at the hours a day you give, with an entry in each person's ledger. Requests of this type, waiting or booked ahead, are converted
+          too.
+        </p>
+        <TextField label="Hours in one day" value={conv.hoursPerDay} onChange={(v) => setConv({ ...conv, hoursPerDay: v })} inputMode="decimal" required hint={to === "hours" ? "For example 8: 2 days left become 16 hours." : "For example 8: 16 hours left become 2 days."} />
+        <TextField label="Reason" value={conv.reason} onChange={(v) => setConv({ ...conv, reason: v })} required autoComplete="off" />
+        <ErrorNote error={unitAct.error} />
+        <button type="submit" disabled={unitAct.busy || !conv.reason.trim() || !(Number(conv.hoursPerDay) > 0)}>
+          {unitAct.busy ? "Converting…" : `Count in ${to}`}
+        </button>
       </Form>
     </Dialog>
   );
@@ -326,7 +441,11 @@ function PolicyDialog({ types, onClose, onSaved }: { types: LeaveType[]; onClose
         <SelectField label="Leave type" value={f.leaveTypeId} onChange={set("leaveTypeId")} options={types.map((t) => ({ value: t.id, label: `${t.name} (${t.code})` }))} />
         <TextField label="Policy name" value={f.name} onChange={set("name")} required autoComplete="off" />
         <SelectField label="Schedule" value={f.schedule} onChange={set("schedule")} options={SCHEDULES} />
-        <TextField label="Days per period" value={f.days} onChange={set("days")} inputMode="decimal" required hint="For example 1.25 a month, or 15 for the whole year" />
+        <TextField
+          label={types.find((t) => t.id === f.leaveTypeId)?.unit === "hours" ? "Hours per period" : "Days per period"}
+          value={f.days} onChange={set("days")} inputMode="decimal" required
+          hint={types.find((t) => t.id === f.leaveTypeId)?.unit === "hours" ? "This type is counted in hours: for example 40 for the whole year" : "For example 1.25 a month, or 15 for the whole year"}
+        />
         <TextField label="Accrue from" type="date" value={f.from} onChange={set("from")} required />
         <TextField label="Minimum months of service (optional)" value={f.tenure} onChange={set("tenure")} inputMode="numeric" />
         <TextField label="Carry-over limit in days (optional)" value={f.carry} onChange={set("carry")} inputMode="decimal" />
@@ -387,6 +506,8 @@ export function BalancesPage({ me }: { me: Me }) {
   const [f, setF] = useState({ leaveTypeId: "", days: "", date: todayIso(), reason: "" });
   const act = useAction();
   const typeName = (id: string) => types.data?.items.find((t) => t.id === id)?.code ?? "";
+  const unitOf = (id: string) => types.data?.items.find((t) => t.id === id)?.unit;
+  const adjUnit = unitOf(f.leaveTypeId) === "hours" ? "Hours" : "Days";
 
   async function adjust() {
     const r = await act.run(() => request("POST", `/v1/leave/employees/${emp}/adjustments`, { leaveTypeId: f.leaveTypeId, days: f.days.trim(), effectiveDate: f.date, reason: f.reason.trim() }), "Adjustment recorded.");
@@ -425,9 +546,9 @@ export function BalancesPage({ me }: { me: Me }) {
                     bal.data.balances.map((b) => (
                       <tr key={b.leaveTypeId}>
                         <th scope="row">{b.name}</th>
-                        <td>{b.balance}</td>
-                        <td>{b.pending}</td>
-                        <td>{b.available}</td>
+                        <td>{leaveAmount(b.balance, b.unit)}</td>
+                        <td>{leaveAmount(b.pending, b.unit)}</td>
+                        <td>{leaveAmount(b.available, b.unit)}</td>
                       </tr>
                     ))
                   )}
@@ -444,7 +565,7 @@ export function BalancesPage({ me }: { me: Me }) {
                     <th scope="col">Effective</th>
                     <th scope="col">Leave type</th>
                     <th scope="col">Entry</th>
-                    <th scope="col">Days</th>
+                    <th scope="col">Amount</th>
                     <th scope="col">Reason</th>
                   </tr>
                 </thead>
@@ -455,8 +576,8 @@ export function BalancesPage({ me }: { me: Me }) {
                       <tr key={e.id}>
                         <td>{fmtDate(e.effectiveDate)}</td>
                         <td>{typeName(e.leaveTypeId)}</td>
-                        <td>{statusLabel(e.entryType)}</td>
-                        <td>{e.days}</td>
+                        <td>{e.entryType === "earned" ? "Earned from overtime" : e.entryType === "unit_change" ? "Counted in new unit" : statusLabel(e.entryType)}</td>
+                        <td>{leaveAmount(e.days, unitOf(e.leaveTypeId))}</td>
                         <td>{e.reason ?? ""}</td>
                       </tr>
                     ))}
@@ -473,7 +594,7 @@ export function BalancesPage({ me }: { me: Me }) {
             <Card title="Add an adjustment">
               <Form label="Record an adjustment" onSubmit={adjust}>
                 <SelectField label="Leave type" value={f.leaveTypeId} onChange={(v) => setF({ ...f, leaveTypeId: v })} options={(types.data?.items ?? []).map((t) => ({ value: t.id, label: `${t.name} (${t.code})` }))} empty="Choose a leave type" />
-                <TextField label="Days (use a minus sign to take days away)" value={f.days} onChange={(v) => setF({ ...f, days: v })} inputMode="decimal" />
+                <TextField label={`${adjUnit} (use a minus sign to take ${adjUnit.toLowerCase()} away)`} value={f.days} onChange={(v) => setF({ ...f, days: v })} inputMode="decimal" />
                 <TextField label="Effective date" type="date" value={f.date} onChange={(v) => setF({ ...f, date: v })} />
                 <Field label="Reason" hint="Required. It stays in the ledger.">
                   {(p) => <textarea {...p} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} rows={2} />}
@@ -520,7 +641,7 @@ export function CalendarPage() {
               <th scope="col">Employee</th>
               <th scope="col">Leave type</th>
               <th scope="col">Dates</th>
-              <th scope="col">Days</th>
+              <th scope="col">Amount</th>
               <th scope="col">Status</th>
             </tr>
           </thead>
@@ -534,8 +655,8 @@ export function CalendarPage() {
                 <tr key={e.requestId}>
                   <th scope="row">{people.nameOf(e.employeeId) || "Employee"}</th>
                   <td>{e.leaveType}</td>
-                  <td>{fmtRange(e.startDate, e.endDate)}</td>
-                  <td>{e.days}</td>
+                  <td>{fmtRange(e.startDate, e.endDate)}{e.startTime && e.endTime ? `, ${e.startTime} to ${e.endTime}` : ""}</td>
+                  <td>{leaveAmount(e.days, e.unit)}</td>
                   <td><StatusPill status={e.status} /></td>
                 </tr>
               ))

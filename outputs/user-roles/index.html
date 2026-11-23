@@ -1,0 +1,375 @@
+<title>Northgate HRIS User Roles</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: a plain guide. Intro, one card per role (what they do / what they can't), then one "who can do what" table. */
+:root {
+  --bg: #f6f8fa;
+  --surface: #ffffff;
+  --ink: #14212b;
+  --muted: #5a6a76;
+  --hair: #dfe5ea;
+  --brand: #0d5e74;
+  --brand-soft: #e3f0f3;
+  --yes: #13795b;
+  --yes-soft: #e2f4ec;
+  --part: #8a5a00;
+  --part-soft: #fbf0d9;
+  --no: #a3aeb7;
+  --r1: #0d5e74; --r2: #2f6fd6; --r3: #6c48c9; --r4: #b0562a; --r5: #0f8a6a; --r6: #4a5a68; --r7: #8a6d12; --r8: #b8336a;
+  --display: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f161b; --surface: #172128; --ink: #e6edf1; --muted: #9aabb6; --hair: #2a3740;
+    --brand: #5fc0d6; --brand-soft: #16343c; --yes: #4fd1a5; --yes-soft: #12322a; --part: #f0c060; --part-soft: #3a2f14; --no: #55646e;
+    --r1: #5fc0d6; --r2: #7aa8f5; --r3: #a98bf0; --r4: #ec9a6e; --r5: #4fd1a5; --r6: #9fb0bd; --r7: #e0c15a; --r8: #f07fae;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f161b; --surface: #172128; --ink: #e6edf1; --muted: #9aabb6; --hair: #2a3740;
+  --brand: #5fc0d6; --brand-soft: #16343c; --yes: #4fd1a5; --yes-soft: #12322a; --part: #f0c060; --part-soft: #3a2f14; --no: #55646e;
+  --r1: #5fc0d6; --r2: #7aa8f5; --r3: #a98bf0; --r4: #ec9a6e; --r5: #4fd1a5; --r6: #9fb0bd; --r7: #e0c15a; --r8: #f07fae;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 40px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 40px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(1.8rem, 4vw, 2.5rem); line-height: 1.15; letter-spacing: -0.01em; }
+h2 { font-size: 1.4rem; }
+h3 { font-size: 1.08rem; }
+p { margin: 0; }
+.eyebrow { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brand); }
+.intro { display: grid; gap: 12px; max-width: 68ch; }
+.intro p { color: var(--muted); font-size: 1.02rem; }
+.facts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.fact { background: var(--surface); border: 1px solid var(--hair); border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; color: var(--muted); max-width: 100%; }
+.fact b { color: var(--ink); }
+
+section { display: grid; gap: 16px; }
+.sec-head { display: grid; gap: 4px; }
+.sec-head p { color: var(--muted); }
+
+.roles { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.role { background: var(--surface); border: 1px solid var(--hair); border-radius: 14px; padding: 20px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.role-top { display: flex; align-items: center; gap: 12px; }
+.badge { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; font-family: var(--display); font-weight: 800; font-size: 0.95rem; color: var(--surface); background: var(--c); }
+.role-top div { display: grid; min-width: 0; }
+.who { font-size: 0.85rem; color: var(--muted); }
+.lock { display: inline-block; font-size: 0.72rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); width: fit-content; }
+.lbl { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+ul.list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+ul.list li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; font-size: 0.92rem; }
+ul.list li::before { content: ""; width: 16px; height: 16px; margin-top: 3px; border-radius: 50%; }
+ul.do li::before { background: var(--yes-soft); box-shadow: inset 0 0 0 5px var(--yes-soft), inset 0 0 0 16px var(--yes); }
+ul.dont li::before { background: transparent; box-shadow: inset 0 0 0 2px var(--no); }
+.group { display: grid; gap: 6px; }
+
+.tbl-box { background: var(--surface); border: 1px solid var(--hair); border-radius: 14px; overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 860px; font-size: 0.88rem; }
+th, td { padding: 10px 12px; border-bottom: 1px solid var(--hair); text-align: center; }
+thead th { font-family: var(--display); font-size: 0.8rem; font-weight: 700; vertical-align: bottom; background: var(--surface); position: sticky; top: 0; }
+thead th span { display: block; width: 10px; height: 10px; border-radius: 3px; background: var(--c); margin: 0 auto 6px; }
+tbody th { text-align: left; font-weight: 500; }
+tr.cat th { font-family: var(--display); font-size: 0.75rem; letter-spacing: 0.07em; text-transform: uppercase; color: var(--brand); background: var(--brand-soft); padding-block: 7px; }
+tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
+.y, .p, .n { display: inline-block; min-width: 2.4em; padding: 2px 8px; border-radius: 999px; font-weight: 600; font-size: 0.78rem; }
+.y { background: var(--yes-soft); color: var(--yes); }
+.p { background: var(--part-soft); color: var(--part); }
+.n { color: var(--no); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 0.85rem; color: var(--muted); align-items: center; }
+
+.split { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.note { background: var(--surface); border: 1px solid var(--hair); border-radius: 14px; padding: 18px 20px; display: grid; gap: 8px; align-content: start; }
+.note p, .note li { color: var(--muted); font-size: 0.92rem; }
+.note ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+footer { color: var(--muted); font-size: 0.82rem; }
+</style>
+
+<div class="wrap">
+  <header class="intro">
+    <span class="eyebrow">Northgate HRIS · Access guide</span>
+    <h1>Who can do what</h1>
+    <p>Every person who signs in gets one or more roles. The role decides which pages they see and what they may change. Start with your own role below, then use the table at the end to compare.</p>
+    <div class="facts">
+      <span class="fact"><b>Everyone who works here</b> clocks in (unless HR sets them as exempt), files leave and sees their own payslip.</span>
+      <span class="fact"><b>Roles marked "2-step sign-in"</b> must enter a code from their phone each time they sign in.</span>
+    </div>
+  </header>
+
+  <section aria-labelledby="roles-h">
+    <div class="sec-head">
+      <h2 id="roles-h">The roles</h2>
+      <p>Eight roles for people in your company, from the widest access to the narrowest.</p>
+    </div>
+
+    <div class="roles">
+      <article class="role">
+        <div class="role-top">
+          <span class="badge" style="--c: var(--r1)">OW</span>
+          <div><h3>Owner</h3><span class="who">The business owner or top admin</span></div>
+        </div>
+        <span class="lock">2-step sign-in</span>
+        <div class="group"><span class="lbl">Does</span>
+          <ul class="list do">
+            <li>Sees and changes everything in the company</li>
+            <li>Gives people their roles, including HR, payroll and DPO</li>
+            <li>Company settings, billing and connections to other systems</li>
+            <li>Sees salaries, bank accounts and government IDs</li>
+            <li>Can erase personal data, together with the DPO</li>
+          </ul>
+        </div>
+        <div class="group"><span class="lbl">Can't</span>
+          <ul class="list dont"><li>Prepare or approve payroll runs (kept with payroll, on purpose)</li></ul>
+        </div>
+      </article>
+
+      <article class="role">
+        <div class="role-top">
+          <span class="badge" style="--c: var(--r2)">HR</span>
+          <div><h3>HR Admin</h3><span class="who">The HR team</span></div>
+        </div>
+        <span class="lock">2-step sign-in</span>
+        <div class="group"><span class="lbl">Does</span>
+          <ul class="list do">
+            <li>Adds, uploads, edits and separates employees</li>
+            <li>Sets who clocks in and who is exempt</li>
+            <li>Departments, positions and reporting lines</li>
+            <li>Attendance, schedules, leave types and holidays</li>
+            <li>Decides who approves what (approval steps)</li>
+            <li>User sign-ins, COEs, documents, announcements, HR reports</li>
+            <li>Handles employees' privacy requests</li>
+          </ul>
+        </div>
+        <div class="group"><span class="lbl">Can't</span>
+          <ul class="list dont">
+            <li>See salaries or bank accounts (unless given separately)</li>
+            <li>Run or approve payroll</li>
+            <li>Erase personal data, or give HR, payroll or DPO roles</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="role">
+        <div class="role-top">
+          <span class="badge" style="--c: var(--r3)">PO</span>
+          <div><h3>Payroll Officer</h3><span class="who">Prepares the payroll</span></div>
+        </div>
+        <span class="lock">2-step sign-in</span>
+        <div class="group"><span class="lbl">Does</span>
+          <ul class="list do">
+            <li>Sets salaries, allowances and bank accounts</li>
+            <li>Prepares each payroll run from attendance and leave</li>
+            <li>Pay rules, payroll and statutory reports</li>
+            <li>Issues COEs</li>
+          </ul>
+        </div>
+        <div class="group"><span class="lbl">Can't</span>
+          <ul class="list dont">
+            <li>Approve the payroll they prepared</li>
+            <li>Add or edit employee records, or manage users</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="role">
+        <div class="role-top">
+          <span class="badge" style="--c: var(--r4)">PA</span>
+          <div><h3>Payroll Approver</h3><span class="who">Checks and signs off payroll, often Finance</span></div>
+        </div>
+        <span class="lock">2-step sign-in</span>
+        <div class="group"><span class="lbl">Does</span>
+          <ul class="list do">
+            <li>Reviews and approves payroll runs</li>
+            <li>Approves changes to pay rules before they apply</li>
+            <li>Sees salaries and payroll reports</li>
+          </ul>
+        </div>
+        <div class="group"><span class="lbl">Can't</span>
+          <ul class="list dont">
+            <li>Prepare payroll or change salaries</li>
+            <li>Change employee records</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="role">
+        <div class="role-top">
+          <span class="badge" style="--c: var(--r5)">MG</span>
+          <div><h3>Manager</h3><span class="who">Leads a team</span></div>
+        </div>
+        <div class="group"><span class="lbl">Does</span>
+          <ul class="list do">
+            <li>Approves the team's leave, overtime, offset and punch fixes</li>
+            <li>Sees the team's time in, time out and lates on Home</li>
+            <li>Sees the team's records and team reports (view only)</li>
+          </ul>
+        </div>
+        <div class="group"><span class="lbl">Can't</span>
+          <ul class="list dont">
+            <li>Change records, salaries, payroll or company rules</li>
+            <li>See people outside their team</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="role">
+        <div class="role-top">
+          <span class="badge" style="--c: var(--r6)">EM</span>
+          <div><h3>Employee</h3><span class="who">Everyone on staff</span></div>
+        </div>
+        <div class="group"><span class="lbl">Does</span>
+          <ul class="list do">
+            <li>Clocks in and out (unless exempt), on web or phone</li>
+            <li>Files leave, overtime, offset and punch fixes</li>
+            <li>Sees their own leave credits, payslips and details</li>
+            <li>Requests a COE, and asks about or downloads their own data</li>
+          </ul>
+        </div>
+        <div class="group"><span class="lbl">Can't</span>
+          <ul class="list dont"><li>See anyone else's records, time or pay</li></ul>
+        </div>
+      </article>
+
+      <article class="role">
+        <div class="role-top">
+          <span class="badge" style="--c: var(--r7)">AU</span>
+          <div><h3>Auditor</h3><span class="who">Internal or external auditor</span></div>
+        </div>
+        <div class="group"><span class="lbl">Does</span>
+          <ul class="list do">
+            <li>Views employees, attendance, leave and company rules</li>
+            <li>Runs HR reports</li>
+            <li>Views users, roles and privacy records</li>
+          </ul>
+        </div>
+        <div class="group"><span class="lbl">Can't</span>
+          <ul class="list dont">
+            <li>Change anything (read-only)</li>
+            <li>See salaries, payroll or government IDs</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="role">
+        <div class="role-top">
+          <span class="badge" style="--c: var(--r8)">DPO</span>
+          <div><h3>Data Protection Officer</h3><span class="who">Looks after personal data (Data Privacy Act)</span></div>
+        </div>
+        <span class="lock">2-step sign-in</span>
+        <div class="group"><span class="lbl">Does</span>
+          <ul class="list do">
+            <li>Handles requests for a copy, a correction or erasure of data</li>
+            <li>Sets how long records are kept, and purges old ones</li>
+            <li>Records consent</li>
+            <li>Keeps the data breach register</li>
+          </ul>
+        </div>
+        <div class="group"><span class="lbl">Can't</span>
+          <ul class="list dont">
+            <li>See salaries, bank accounts or government ID numbers</li>
+            <li>See employee records, attendance or payroll</li>
+          </ul>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section aria-labelledby="matrix-h">
+    <div class="sec-head">
+      <h2 id="matrix-h">Side by side</h2>
+      <p>The same roles in one table. Scroll sideways on a phone.</p>
+    </div>
+    <div class="legend">
+      <span><span class="y">Yes</span> can do it</span>
+      <span><span class="p">View</span> can look, not change</span>
+      <span><span class="p">Team</span> / <span class="p">Own</span> only their team / only themselves</span>
+      <span><span class="n">—</span> no</span>
+    </div>
+    <div class="tbl-box">
+      <table>
+        <caption class="lbl" style="text-align:left;padding:12px 12px 0">What each role can do</caption>
+        <thead>
+          <tr>
+            <th scope="col" style="text-align:left">Task</th>
+            <th scope="col"><span style="--c: var(--r1)"></span>Owner</th>
+            <th scope="col"><span style="--c: var(--r2)"></span>HR Admin</th>
+            <th scope="col"><span style="--c: var(--r3)"></span>Payroll Officer</th>
+            <th scope="col"><span style="--c: var(--r4)"></span>Payroll Approver</th>
+            <th scope="col"><span style="--c: var(--r5)"></span>Manager</th>
+            <th scope="col"><span style="--c: var(--r6)"></span>Employee</th>
+            <th scope="col"><span style="--c: var(--r7)"></span>Auditor</th>
+            <th scope="col"><span style="--c: var(--r8)"></span>DPO</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="cat"><th colspan="9">My own</th></tr>
+          <tr><th scope="row">Clock in, file leave and requests, see own payslip</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="y">Yes</span></td></tr>
+
+          <tr class="cat"><th colspan="9">People</th></tr>
+          <tr><th scope="row">See employee records</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="p">View</span></td><td><span class="p">View</span></td><td><span class="p">Team</span></td><td><span class="p">Own</span></td><td><span class="p">View</span></td><td><span class="n">—</span></td></tr>
+          <tr><th scope="row">Add, upload and edit employees</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
+          <tr><th scope="row">Departments, positions, org chart</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="p">View</span></td><td><span class="p">View</span></td><td><span class="p">View</span></td><td><span class="p">View</span></td><td><span class="p">View</span></td><td><span class="n">—</span></td></tr>
+          <tr><th scope="row">Government IDs (SSS, PhilHealth, Pag-IBIG, TIN)</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="p">Own</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
+
+          <tr class="cat"><th colspan="9">Time and leave</th></tr>
+          <tr><th scope="row">Approve leave, overtime and punch fixes</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="p">Team</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
+          <tr><th scope="row">See everyone's attendance and leave</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="p">View</span></td><td><span class="n">—</span></td><td><span class="p">Team</span></td><td><span class="n">—</span></td><td><span class="p">View</span></td><td><span class="n">—</span></td></tr>
+          <tr><th scope="row">Set up schedules, leave types, holidays</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="p">View</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="p">View</span></td><td><span class="n">—</span></td></tr>
+
+          <tr class="cat"><th colspan="9">Pay</th></tr>
+          <tr><th scope="row">See salaries</th><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="y">Yes</span></td><td><span class="p">View</span></td><td><span class="n">—</span></td><td><span class="p">Own</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
+          <tr><th scope="row">Change salaries and bank accounts</th><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
+          <tr><th scope="row">Prepare payroll</th><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
+          <tr><th scope="row">Approve payroll</th><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
+
+          <tr class="cat"><th colspan="9">Reports</th></tr>
+          <tr><th scope="row">HR reports (headcount, attendance, leave, lates)</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="p">Team</span></td><td><span class="n">—</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td></tr>
+          <tr><th scope="row">Payroll and statutory reports</th><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
+
+          <tr class="cat"><th colspan="9">Admin</th></tr>
+          <tr><th scope="row">User sign-ins and roles</th><td><span class="y">Yes</span></td><td><span class="p">Some</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="p">View</span></td><td><span class="n">—</span></td></tr>
+          <tr><th scope="row">Approval steps (who approves what)</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
+          <tr><th scope="row">Announcements</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
+          <tr><th scope="row">Company settings, billing, connections</th><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
+
+          <tr class="cat"><th colspan="9">Privacy</th></tr>
+          <tr><th scope="row">Privacy requests and consent</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="p">Own</span></td><td><span class="p">View</span></td><td><span class="y">Yes</span></td></tr>
+          <tr><th scope="row">Erase and purge personal data</th><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="y">Yes</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="notes-h">
+    <h2 id="notes-h">Good to know</h2>
+    <div class="split">
+      <div class="note">
+        <h3>One person, several roles</h3>
+        <p>A person can hold more than one role. A team lead in HR can be both <b>HR Admin</b> and <b>Manager</b>. Approvers for each request come from the approval steps HR sets, so any role can be named an approver.</p>
+      </div>
+      <div class="note">
+        <h3>Who gives roles</h3>
+        <ul>
+          <li>Only the <b>Owner</b> can give Owner, HR Admin, Payroll Officer, Payroll Approver or DPO.</li>
+          <li><b>HR Admin</b> can give Manager, Employee and Auditor.</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>Not people in your company</h3>
+        <ul>
+          <li><b>Payroll Specialist</b>: Northgate staff who check government rates before they are used.</li>
+          <li><b>Platform Super Admin</b>: Northgate staff who set up customer companies.</li>
+          <li><b>Integration Client</b>: a connection for another system, not a person.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <footer>Based on the default roles in Northgate HRIS. Your company's Owner can adjust who holds which role.</footer>
+</div>

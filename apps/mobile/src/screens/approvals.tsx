@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { request, type Correction, type LeaveRequest, type Overtime, type Task } from "../lib/api";
+import { leaveAmount, request, type Correction, type LeaveRequest, type Overtime, type Task } from "../lib/api";
 import { fmtDate, fmtRange, fmtTime, mins, statusLabel, todayIso } from "../lib/format";
 import { go } from "../lib/nav";
 import { Avatar, Badge, Body, Button, Card, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, Note, Segments, Sheet, Split, T, TextField, useAction, useLoad, buzz, type Tone } from "../ui/kit";
@@ -66,12 +66,12 @@ export function useQueue() {
     if (t.entityType === "leave_request" && d?.leave[t.entityId]) {
       const r = d.leave[t.entityId]!;
       const who = name(r.employeeId) || "A team member";
-      return { task: t, who, title: who, lines: [`${r.leaveType} · ${fmtRange(r.startDate, r.endDate)} · ${r.days} ${Number(r.days) === 1 ? "day" : "days"}`, ...(r.reason ? [`Reason: ${r.reason}`] : [])], due };
+      return { task: t, who, title: who, lines: [`${r.leaveType} · ${fmtRange(r.startDate, r.endDate)}${r.startTime && r.endTime ? `, ${r.startTime} to ${r.endTime}` : ""} · ${leaveAmount(r.days, r.unit)}`, ...(r.reason ? [`Reason: ${r.reason}`] : [])], due };
     }
     if (t.entityType === "overtime_request" && d?.overtime[t.entityId]) {
       const o = d.overtime[t.entityId]!;
       const who = name(o.employeeId) || "A team member";
-      return { task: t, who, title: who, lines: [`${fmtDate(o.workDate)} · ${mins(o.minutes)}`, ...(o.reason ? [`Reason: ${o.reason}`] : [])], due };
+      return { task: t, who, title: who, lines: [`${fmtDate(o.workDate)} · ${mins(o.minutes)}${o.creditAs === "offset" ? " · as offset hours, not paid" : ""}`, ...(o.reason ? [`Reason: ${o.reason}`] : [])], due };
     }
     if (t.entityType === "attendance_correction" && d?.corrections[t.entityId]) {
       const c = d.corrections[t.entityId]!;
@@ -191,7 +191,7 @@ function QueueRow({ d, selected, onPress }: { d: Described; selected: boolean; o
       style={(s) => ({ flexDirection: "row", gap: 10, alignItems: "center", padding: 12, borderRadius: 10, marginBottom: 4, backgroundColor: selected ? c.accentSoft : (s as { hovered?: boolean }).hovered ? c.surface2 : "transparent", borderLeftWidth: 3, borderLeftColor: selected ? c.accent : "transparent" })}
     >
       <Avatar name={d.who || d.title} />
-      <View style={{ flex: 1, gap: 1 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
         <Text numberOfLines={1} style={{ color: c.text, fontWeight: "600", fontSize: 14 }}>
           {d.title}
         </Text>

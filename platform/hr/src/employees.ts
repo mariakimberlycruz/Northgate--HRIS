@@ -108,6 +108,7 @@ export class EmployeeService {
     const base = {
       id: r["id"], employeeNo: r["employee_no"], companyId: r["company_id"], userId: r["user_id"], firstName: r["first_name"], middleName: r["middle_name"],
       lastName: r["last_name"], emailWork: r["email_work"], mobile: r["mobile"], status: r["status"], dateHired: r["hired_s"], clocksInOut: r["clocks_in_out"] !== false,
+      overtimeHandling: r["overtime_handling"] ?? "paid",
       employment: await this.currentEmployment(tx, r["id"], this.today()),
     };
     if (level === "limited") return base;
@@ -418,11 +419,16 @@ export class EmployeeService {
         add(`${g.column}_fp`, v === null ? null : await this.d.cipher.blindIndex(tenantId, g.field, v, tx));
       }
       if (u.clocksInOut !== undefined) add("clocks_in_out", u.clocksInOut);
+      if (u.overtimeHandling !== undefined) add("overtime_handling", u.overtimeHandling);
       add("updated_by", principal.userId);
       await tx.query(`UPDATE employee SET ${sets.join(", ")} WHERE id = $1`, vals);
       await recordAudit(tx, {
         tenantId, action: "employee.update", entity: "employee", entityId: id, actorUserId: principal.userId,
-        after: { changed: [...Object.keys(u.fields), ...Object.keys(u.govIds), ...(u.clocksInOut !== undefined ? ["clocksInOut"] : [])], ...(u.clocksInOut !== undefined ? { clocksInOut: u.clocksInOut } : {}) }, occurredAt: this.now(),
+        ...(u.overtimeHandling !== undefined ? { before: { overtimeHandling: row["overtime_handling"] } } : {}),
+        after: {
+          changed: [...Object.keys(u.fields), ...Object.keys(u.govIds), ...(u.clocksInOut !== undefined ? ["clocksInOut"] : []), ...(u.overtimeHandling !== undefined ? ["overtimeHandling"] : [])],
+          ...(u.clocksInOut !== undefined ? { clocksInOut: u.clocksInOut } : {}), ...(u.overtimeHandling !== undefined ? { overtimeHandling: u.overtimeHandling } : {}),
+        }, occurredAt: this.now(),
       });
       const [after] = await tx.query(`SELECT ${EMP_SQL} FROM employee e WHERE e.id = $1`, [row["id"]]);
       return this.profile(tx, after!, "full");
@@ -511,6 +517,8 @@ export class EmployeeService {
    * Today or earlier only: reporting lines are checked as they stand today. Anything refused leaves nothing changed.
    */
   async swapWithManager(tenantId: string, principal: Principal, id: string, input: unknown): Promise<{ person: string; manager: string; moved: number }> {
+    // the person must be someone this caller may manage before anything about the request is checked (AC-01: another tenant's id is a 404)
+    await this.d.db.withTenant(tenantId, async (tx) => this.mustManage((await this.load(tx, principal, id, "employee.manage")).level));
     const v = (input ?? {}) as Record<string, unknown>;
     const extra = Object.keys(v).filter((k) => !["effectiveFrom", "reason", "eventType", "swapPositions"].includes(k));
     if (extra.length > 0) throw fail(400, "validation_error", `Invalid request: unknown field ${extra.join(", ")}.`);

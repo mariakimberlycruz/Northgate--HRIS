@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { request, qs, type DirectoryItem, type LeaveRequest, type Me, type Task } from "../api";
+import { leaveAmount, request, qs, type DirectoryItem, type LeaveRequest, type Me, type Task } from "../api";
 import { Dialog, Form, peso, statusLabel, useAction } from "../kit";
 import { exceptionsOf, headcountSeries, hhmm, pctChange, pesoCompact, PIPELINE, pipelineIndex, runCode, streamStamp, summarise, sumMoney, toCentavos, type Day } from "../ops";
 import { Icon } from "../icons";
@@ -293,45 +293,7 @@ export function OverviewPage({ me }: { me: Me }) {
 
           {seeQueue ? <WaitingCard tasks={tasks.data ? taskList : null} loading={tasks.loading} error={tasks.error} nameOf={nameOf} today={today} onDone={(m) => { setDone(m); tasks.reload(); }} /> : null}
 
-          {seeAudit ? (
-            <section className="card" aria-labelledby="stream-h">
-              <div className="ov-card-h">
-                <h2 id="stream-h">Activity</h2>
-                {month ? (
-                  <span className={`sm ${month.ok ? "t-ok" : "t-bad"} tw:inline-flex tw:items-center tw:gap-1`}>
-                    <Icon name="shield" />
-                    {`Audit chain ${month.ok ? "unbroken" : "BROKEN"}${month.lastScheduledCheck ? ` · checked ${streamStamp(month.lastScheduledCheck.at)}` : ""}`}
-                  </span>
-                ) : chain.loading ? (
-                  <span className="muted sm">Checking the audit chain…</span>
-                ) : null}
-              </div>
-              {chain.data && !chain.data.ok ? <p role="alert" className="note note-error">The audit chain check found a problem. Open the audit log.</p> : null}
-              {stream.loading ? <Loading what="events" /> : <ErrorNote error={stream.error} />}
-              {stream.data && stream.data.items.length === 0 ? <p className="muted">Nothing has happened yet.</p> : null}
-              {stream.data && stream.data.items.length > 0 ? (
-                <ol className="feed" aria-label="Latest events, newest first">
-                  {stream.data.items.map((e) => (
-                    <li key={e.id}>
-                      <time className="f-t" dateTime={e.occurredAt}>
-                        {streamStamp(e.occurredAt)}
-                      </time>
-                      <span className="f-d" aria-hidden="true" />
-                      <span>
-                        <strong>{userName(e.actorUserId)}</strong> {statusLabel(e.action.replace(/[._]/g, " ")).toLowerCase()}
-                        {e.reason ? <span className="muted"> · reason: {e.reason}</span> : null}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              ) : null}
-              <a className="link tw:mt-2" href="#/admin/audit">
-                Open the audit log
-                <Icon name="chev" />
-              </a>
-            </section>
-          ) : null}
-          {/* the team's time in / out sits in the wide column, under the approvals, so the page has no empty gap beside the right column */}
+          {/* the team's time in / out sits in the wide column, under the approvals; Activity sits in the right column (D279), so both columns end near the same line */}
           {seeTime && seePeople ? <TeamTimeCard me={me} everyone /> : null}
         </div>
 
@@ -397,6 +359,45 @@ export function OverviewPage({ me }: { me: Me }) {
                   </button>
                 ) : null}
               </div>
+            </section>
+          ) : null}
+
+          {seeAudit ? (
+            <section className="card" aria-labelledby="stream-h">
+              <div className="ov-card-h">
+                <h2 id="stream-h">Activity</h2>
+                {month ? (
+                  <span className={`sm ${month.ok ? "t-ok" : "t-bad"} tw:inline-flex tw:items-center tw:gap-1`}>
+                    <Icon name="shield" />
+                    {`Audit chain ${month.ok ? "unbroken" : "BROKEN"}${month.lastScheduledCheck ? ` · checked ${streamStamp(month.lastScheduledCheck.at)}` : ""}`}
+                  </span>
+                ) : chain.loading ? (
+                  <span className="muted sm">Checking the audit chain…</span>
+                ) : null}
+              </div>
+              {chain.data && !chain.data.ok ? <p role="alert" className="note note-error">The audit chain check found a problem. Open the audit log.</p> : null}
+              {stream.loading ? <Loading what="events" /> : <ErrorNote error={stream.error} />}
+              {stream.data && stream.data.items.length === 0 ? <p className="muted">Nothing has happened yet.</p> : null}
+              {stream.data && stream.data.items.length > 0 ? (
+                <ol className="feed" aria-label="Latest events, newest first">
+                  {stream.data.items.map((e) => (
+                    <li key={e.id}>
+                      <time className="f-t" dateTime={e.occurredAt}>
+                        {streamStamp(e.occurredAt)}
+                      </time>
+                      <span className="f-d" aria-hidden="true" />
+                      <span>
+                        <strong>{userName(e.actorUserId)}</strong> {statusLabel(e.action.replace(/[._]/g, " ")).toLowerCase()}
+                        {e.reason ? <span className="muted"> · reason: {e.reason}</span> : null}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              ) : null}
+              <a className="link tw:mt-2" href="#/admin/audit">
+                Open the audit log
+                <Icon name="chev" />
+              </a>
             </section>
           ) : null}
         </div>
@@ -551,7 +552,7 @@ function QueueList({ tasks, nameOf, today, onDone }: { tasks: Task[]; nameOf: (i
   const describe = (t: Task): { who: string; line: string } => {
     const d = details.data;
     const l = d?.leave[t.entityId];
-    if (l) return { who: nameOf(l.employeeId), line: `${l.leaveType} · ${fmtRange(l.startDate, l.endDate)} · ${l.days} ${Number(l.days) === 1 ? "day" : "days"}${l.reason ? ` (${l.reason})` : ""}` };
+    if (l) return { who: nameOf(l.employeeId), line: `${l.leaveType} · ${fmtRange(l.startDate, l.endDate)} · ${leaveAmount(l.days, l.unit)}${l.reason ? ` (${l.reason})` : ""}` };
     const o = d?.overtime[t.entityId];
     if (o) return { who: nameOf(o.employeeId), line: `${fmtDate(o.workDate)} · ${hm(o.minutes)}${o.reason ? ` · ${o.reason}` : ""}` };
     const c = d?.corrections[t.entityId];

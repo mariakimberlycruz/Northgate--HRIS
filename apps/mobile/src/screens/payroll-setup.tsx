@@ -3,7 +3,7 @@ import { View } from "react-native";
 import type { Me } from "../lib/access";
 import { ApiError, download, messageOf, request, type PayGroup, type Run } from "../lib/api";
 import { fmtDate, peso, statusLabel, todayIso } from "../lib/format";
-import { Badge, Button, Card, Check, Confirm, DateField, ErrorNote, Facts, FormSheet, Item, List, LoadState, Note, RowWrap, SelectField, statusTone, T, TextField, useAction, useLoad } from "../ui/kit";
+import { Badge, Button, Card, Check, Confirm, DateField, ErrorNote, Facts, FormSheet, Item, List, LoadState, Note, RowWrap, SelectField, statusTone, T, TextField, useAction, useLoad, IconButton } from "../ui/kit";
 import { EmployeePicker, usePeople, type PersonLite } from "../ui/shared";
 import { pickCsv } from "./org";
 import { extOf, PayBody } from "./payroll";
@@ -142,7 +142,7 @@ export function LoansScreen({ me }: { me: Me }) {
         <LoadState l={loans} what="loans" empty="No loans." isEmpty={(d) => d.items.length === 0} />
         <List>
           {loans.data?.items.map((l) => (
-            <Item key={l.id} title={people.nameOf(l.employeeId) || "Employee"} sub={`${l.description} · ₱${peso(l.principal)}`} lines={[`${l.installments} installments from ${fmtDate(l.firstDue)}`]} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={l.status} tone={statusTone(l.status)} />{canPrepare && l.status === "active" ? <Button small label="Cancel" a11y={`Cancel loan: ${l.description}`} onPress={() => setCancel(l)} /> : null}</View>} />
+            <Item key={l.id} title={people.nameOf(l.employeeId) || "Employee"} sub={`${l.description} · ₱${peso(l.principal)}`} lines={[`${l.installments} installments from ${fmtDate(l.firstDue)}`]} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={l.status} tone={statusTone(l.status)} />{canPrepare && l.status === "active" ? <IconButton icon="close-circle-outline" label={`Cancel loan: ${l.description}`} onPress={() => setCancel(l)} /> : null}</View>} />
           ))}
         </List>
       </Card>
@@ -193,7 +193,7 @@ export function AdjustmentsScreen({ me }: { me: Me }) {
         <LoadState l={adj} what="adjustments" empty="No adjustments." isEmpty={(d) => d.items.length === 0} />
         <List>
           {adj.data?.items.map((a) => (
-            <Item key={a.id} title={people.nameOf(a.employeeId) || "Employee"} sub={`${a.description} · ₱${peso(a.amount)} · ${fmtDate(a.effectiveDate)}`} lines={[a.reason]} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={a.status} tone={statusTone(a.status)} />{canPrepare && a.status === "pending" ? <Button small label="Cancel" a11y={`Cancel adjustment: ${a.description}`} onPress={() => setCancel(a)} /> : null}</View>} />
+            <Item key={a.id} title={people.nameOf(a.employeeId) || "Employee"} sub={`${a.description} · ₱${peso(a.amount)} · ${fmtDate(a.effectiveDate)}`} lines={[a.reason]} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={a.status} tone={statusTone(a.status)} />{canPrepare && a.status === "pending" ? <IconButton icon="close-circle-outline" label={`Cancel adjustment: ${a.description}`} onPress={() => setCancel(a)} /> : null}</View>} />
           ))}
         </List>
       </Card>

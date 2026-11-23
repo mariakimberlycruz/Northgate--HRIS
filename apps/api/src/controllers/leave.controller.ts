@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import type { Services } from "../compose.js";
 import { authOf, SERVICES, type HttpRequest } from "../http.js";
 
@@ -30,6 +30,20 @@ export class LeaveController {
   async createType(@Body() body: unknown, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
     return this.s.leave.createType(principal.tenantId, principal, body);
+  }
+
+  /** Name, half days, document, in use, and whether it is the offset type overtime is credited to (D270). */
+  @Patch("types/:id")
+  async updateType(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.updateType(principal.tenantId, principal, id, body);
+  }
+
+  /** Switches a type between days and hours, converting every balance: { unit, hoursPerDay, reason } (D270). */
+  @Post("types/:id/change-unit")
+  async changeUnit(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.changeUnit(principal.tenantId, principal, id, body);
   }
 
   @Get("policies")

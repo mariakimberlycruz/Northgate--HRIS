@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { request, type LeaveRequest } from "../api";
+import { leaveAmount, request, type LeaveRequest } from "../api";
 import { Dialog, Form, statusLabel, useAction } from "../kit";
 import { Card, ErrorNote, Field, fmtDate, fmtRange, Loading, Status, todayIso, useLoad } from "../ui";
 import { Icon } from "../icons";
@@ -82,7 +82,7 @@ export function DecidedList({ nameOf }: { nameOf: (employeeId: string) => string
     return (list.data?.items ?? []).map((x): Row => {
       if (x.entityType === "leave_request" && d?.leave[x.entityId]) {
         const r = d.leave[x.entityId]!;
-        return { d: x, who: nameOf(r.employeeId) ?? "A team member", kind: "leave", what: `${r.leaveType} leave · ${fmtRange(r.startDate, r.endDate)}, ${r.days} ${Number(r.days) === 1 ? "day" : "days"}`, note: r.reason ?? null, day: r.startDate, changePath: `/v1/leave/requests/${x.entityId}/change-decision` };
+        return { d: x, who: nameOf(r.employeeId) ?? "A team member", kind: "leave", what: `${r.leaveType} leave · ${fmtRange(r.startDate, r.endDate)}, ${leaveAmount(r.days, r.unit)}`, note: r.reason ?? null, day: r.startDate, changePath: `/v1/leave/requests/${x.entityId}/change-decision` };
       }
       if (x.entityType === "overtime_request" && d?.overtime[x.entityId]) {
         const o = d.overtime[x.entityId]!;

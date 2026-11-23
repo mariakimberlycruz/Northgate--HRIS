@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { request, saveText, type Me } from "../api";
-import { Dialog, Form, SelectField, TextField, useAction } from "../kit";
+import { Dialog, Form, SelectField, TextField, useAction, IconAction } from "../kit";
 import { Card, DataTable, ErrorNote, Field, Loading, PageHeading } from "../ui";
 import { Icon } from "../icons";
 import { InfoTip } from "./infotip";
@@ -90,9 +90,7 @@ export function OrgPage({ me }: { me: Me }) {
                         {k.path === "job-grades" ? <td>{levelLabel(i.category, i.rank)}</td> : null}
                         {canManage && EDITABLE.includes(k.path) ? (
                           <td>
-                            <button type="button" onClick={() => setEditing({ path: k.path as Editable, item: i })} aria-label={`Edit ${i.title ?? i.name}`}>
-                              Edit
-                            </button>
+                            <IconAction icon="edit" tip="Edit" label={`Edit ${i.title ?? i.name}`} onClick={() => setEditing({ path: k.path as Editable, item: i })} />
                           </td>
                         ) : null}
                       </tr>

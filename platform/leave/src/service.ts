@@ -58,16 +58,40 @@ const parseWith = <T extends z.ZodType>(schema: T, input: unknown): z.infer<T> =
   return r.data;
 };
 
-const positiveDays = z.string().regex(/^\d{1,3}(\.\d{1,2})?$/, "a number of days with at most 2 decimals");
+const positiveDays = z.string().regex(/^\d{1,4}(\.\d{1,2})?$/, "a number with at most 2 decimals");
 const typeInput = z
   .object({
     code: z.string().regex(/^[A-Z][A-Z0-9_]{0,15}$/, "capital letters, digits and underscore, starting with a letter"),
     name: z.string().trim().min(1).max(100),
     dayCount: z.enum(["working", "calendar"]),
+    /** What balances and requests of this type are counted in (D270). */
+    unit: z.enum(["days", "hours"]).optional(),
     allowHalfDay: z.boolean().optional(),
     requiresDocument: z.boolean().optional(),
+    /** The company's offset type: approved overtime taken as offset is credited to it. One per company. */
+    earnedFromOvertime: z.boolean().optional(),
   })
   .strict();
+const typeUpdateInput = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+    allowHalfDay: z.boolean().optional(),
+    requiresDocument: z.boolean().optional(),
+    active: z.boolean().optional(),
+    earnedFromOvertime: z.boolean().optional(),
+  })
+  .strict();
+const unitChangeInput = z
+  .object({
+    unit: z.enum(["days", "hours"]),
+    /** How many hours one day is worth for this conversion (the company's working day). */
+    hoursPerDay: z.string().regex(/^\d{1,2}(\.\d{1,2})?$/, "hours with at most 2 decimals"),
+    reason: z.string().trim().min(1).max(500),
+  })
+  .strict();
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const toMin = (t: string): number => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const toHHMM = (m: number): string => `${String(Math.floor((m % 1440) / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 const policyInput = z
   .object({
@@ -93,6 +117,9 @@ const requestInput = z
     startDate: z.string(),
     endDate: z.string(),
     dayPart: z.enum(["full", "am", "pm"]).optional(),
+    /** Hours types only: part of one day, "HH:MM" to "HH:MM" (an end at or before the start runs past midnight). */
+    startTime: z.string().regex(HHMM, "a time like 08:00").optional(),
+    endTime: z.string().regex(HHMM, "a time like 12:00").optional(),
     reason: z.string().trim().max(500).optional(),
     documentId: z.string().optional(),
   })
@@ -114,7 +141,12 @@ export interface RequestView {
   startDate: string;
   endDate: string;
   dayPart: "full" | "am" | "pm";
+  /** The amount taken, in the type's unit (days or hours; the name is kept for older clients). */
   days: string;
+  unit: "days" | "hours";
+  /** Part of a day, for hours types filed with a time window. */
+  startTime: string | null;
+  endTime: string | null;
   reason: string | null;
   documentId: string | null;
   status: "pending" | "approved" | "rejected" | "cancelled" | "expired";
@@ -125,6 +157,9 @@ export interface BalanceLine {
   leaveTypeId: string;
   code: string;
   name: string;
+  unit: "days" | "hours";
+  /** The company's offset type, earned from overtime. */
+  earnedFromOvertime: boolean;
   /** Sum of the ledger up to the date asked. */
   balance: string;
   /** Days in requests still waiting for a decision. */
@@ -154,15 +189,37 @@ export interface RunResult {
   errors: string[];
 }
 
-const requestSql = `SELECT r.*, to_char(r.start_date,'YYYY-MM-DD') AS start_s, to_char(r.end_date,'YYYY-MM-DD') AS end_s, t.code AS type_code,
+const requestSql = `SELECT r.*, to_char(r.start_date,'YYYY-MM-DD') AS start_s, to_char(r.end_date,'YYYY-MM-DD') AS end_s, t.code AS type_code, t.unit AS type_unit,
                            e.user_id AS emp_user_id, e.company_id AS emp_company_id
                       FROM leave_request r JOIN leave_type t ON t.id = r.leave_type_id AND t.tenant_id = r.tenant_id
                       JOIN employee e ON e.id = r.employee_id AND e.tenant_id = r.tenant_id`;
 const requestView = (r: Row): RequestView => ({
   id: r["id"], employeeId: r["employee_id"], leaveTypeId: r["leave_type_id"], leaveType: r["type_code"], startDate: r["start_s"], endDate: r["end_s"],
-  dayPart: r["day_part"], days: dec2(r["days"]), reason: r["reason"], documentId: r["document_id"], status: r["status"],
+  dayPart: r["day_part"], days: dec2(r["days"]), unit: r["type_unit"], startTime: r["start_min"] === null ? null : toHHMM(r["start_min"]),
+  endTime: r["end_min"] === null ? null : toHHMM(r["end_min"]), reason: r["reason"], documentId: r["document_id"], status: r["status"],
   workflowInstanceId: r["workflow_instance_id"], createdAt: (r["created_at"] as Date).toISOString(),
 });
+const unitWord = (unit: string): string => (unit === "hours" ? "hours" : "days");
+
+/** One day of a person's schedule, as leave sees it. */
+interface LeaveDay {
+  works: boolean;
+  holiday: boolean;
+  /** The fixed shift's start and end that day, in minutes from the day's midnight (end may pass 1440). */
+  shift: { kind: string; startMin: number; endMin: number } | null;
+  /** Paid minutes of the day: the shift less its unpaid break, a flexible shift's required minutes, else the pay group's day length. */
+  lengthMin: number | null;
+}
+/** A request's place in one day, for telling whether two requests on the same day overlap. Null: the whole day. */
+const windowOf = (r: { day_part: string; start_min: number | null; end_min: number | null }, day: LeaveDay | undefined): [number, number] | null => {
+  if (r.start_min !== null && r.end_min !== null) return [r.start_min, r.end_min];
+  if (r.day_part === "full") return null;
+  const s = day?.shift;
+  if (!s) return r.day_part === "am" ? [0, 720] : [720, 1440];
+  const mid = s.startMin + Math.floor((s.endMin - s.startMin) / 2);
+  return r.day_part === "am" ? [s.startMin, mid] : [mid, s.endMin];
+};
+const clashes = (a: [number, number] | null, b: [number, number] | null): boolean => a === null || b === null || (a[0] < b[1] && b[0] < a[1]);
 
 const DEFAULT_WORKFLOW = {
   key: "leave_request",
@@ -217,22 +274,111 @@ export class LeaveService {
     const v = parseWith(typeInput, input);
     return this.d.db.withTenant(tenantId, async (tx) => {
       if ((await tx.query(`SELECT 1 FROM leave_type WHERE code = $1 AND deleted_at IS NULL`, [v.code])).length > 0) throw fail(409, "duplicate_code", "A leave type with that code already exists.");
+      if (v.earnedFromOvertime) await this.noOtherOffsetType(tx, null);
       const id = newId();
+      const unit = v.unit ?? "days";
       await tx.query(
-        `INSERT INTO leave_type (id, tenant_id, code, name, day_count, allow_half_day, requires_document, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [id, tenantId, v.code, v.name, v.dayCount, v.allowHalfDay ?? false, v.requiresDocument ?? false, principal.userId],
+        `INSERT INTO leave_type (id, tenant_id, code, name, day_count, allow_half_day, requires_document, unit, earned_from_overtime, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [id, tenantId, v.code, v.name, v.dayCount, v.allowHalfDay ?? false, v.requiresDocument ?? false, unit, v.earnedFromOvertime ?? false, principal.userId],
       );
-      await recordAudit(tx, { tenantId, action: "leave_type.create", entity: "leave_type", entityId: id, actorUserId: principal.userId, after: { code: v.code }, occurredAt: this.d.clock.now() });
+      await recordAudit(tx, { tenantId, action: "leave_type.create", entity: "leave_type", entityId: id, actorUserId: principal.userId, after: { code: v.code, unit, earnedFromOvertime: v.earnedFromOvertime ?? false }, occurredAt: this.d.clock.now() });
       return { id, code: v.code, name: v.name };
     });
+  }
+
+  private async noOtherOffsetType(tx: Tx, exceptId: string | null): Promise<void> {
+    const [other] = await tx.query(`SELECT code FROM leave_type WHERE earned_from_overtime AND deleted_at IS NULL AND ($1::uuid IS NULL OR id <> $1)`, [exceptId]);
+    if (other) throw fail(409, "offset_type_exists", `${other["code"]} is already the leave type that overtime is credited to. Only one type can be.`);
   }
 
   async listTypes(tenantId: string, principal: Principal): Promise<{ items: Array<Record<string, unknown>> }> {
     this.anyone(principal, tenantId);
     const rows = await this.d.db.withTenant(tenantId, (tx) => tx.query(`SELECT * FROM leave_type WHERE deleted_at IS NULL ORDER BY code`));
     return {
-      items: rows.map((r) => ({ id: r["id"], code: r["code"], name: r["name"], dayCount: r["day_count"], allowHalfDay: r["allow_half_day"], requiresDocument: r["requires_document"], active: r["active"] })),
+      items: rows.map((r) => ({
+        id: r["id"], code: r["code"], name: r["name"], dayCount: r["day_count"], unit: r["unit"], allowHalfDay: r["allow_half_day"], requiresDocument: r["requires_document"],
+        earnedFromOvertime: r["earned_from_overtime"], active: r["active"],
+      })),
     };
+  }
+
+  /** Changes a type's name and switches (D270). The unit is changed with changeUnit, which converts the balances. */
+  async updateType(tenantId: string, principal: Principal, id: string, input: unknown): Promise<Record<string, unknown>> {
+    if (!isUuid(id)) throw notFound("Leave type");
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const [type] = await tx.query(`SELECT * FROM leave_type WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+      if (!type) throw notFound("Leave type");
+      this.manager(principal, tenantId);
+      const v = parseWith(typeUpdateInput, input);
+      if (Object.keys(v).length === 0) throw fail(400, "validation_error", "Invalid request: nothing to change.");
+      if (v.earnedFromOvertime) await this.noOtherOffsetType(tx, id);
+      const cols: Record<string, string> = { name: "name", allowHalfDay: "allow_half_day", requiresDocument: "requires_document", active: "active", earnedFromOvertime: "earned_from_overtime" };
+      const vals: unknown[] = [id, principal.userId];
+      const sets = Object.entries(v).map(([k, val]) => (vals.push(val), `${cols[k]} = $${vals.length}`));
+      await tx.query(`UPDATE leave_type SET ${sets.join(", ")}, updated_by = $2 WHERE id = $1`, vals);
+      const before = Object.fromEntries(Object.keys(v).map((k) => [k, type[cols[k]!]]));
+      await recordAudit(tx, { tenantId, action: "leave_type.update", entity: "leave_type", entityId: id, actorUserId: principal.userId, before, after: v, occurredAt: this.d.clock.now() });
+      const [r] = await tx.query(`SELECT * FROM leave_type WHERE id = $1`, [id]); // in this transaction, so the reply shows the change
+      return {
+        id: r!["id"], code: r!["code"], name: r!["name"], dayCount: r!["day_count"], unit: r!["unit"], allowHalfDay: r!["allow_half_day"], requiresDocument: r!["requires_document"],
+        earnedFromOvertime: r!["earned_from_overtime"], active: r!["active"],
+      };
+    });
+  }
+
+  /**
+   * Switches a type between days and hours (D270). Every person's balance is converted by 'unit_change' ledger entries (one dated today,
+   * one on each date leave is booked ahead; the history before stays as it was), and the type's policies and requests, waiting ones
+   * included, are restated in the new unit, all in one transaction. Refused when a policy takes its amount from a rule (the rule gives
+   * days; change the rule first).
+   */
+  async changeUnit(tenantId: string, principal: Principal, id: string, input: unknown): Promise<{ unit: string; converted: number }> {
+    if (!isUuid(id)) throw notFound("Leave type");
+    const today = this.today();
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const [type] = await tx.query(`SELECT * FROM leave_type WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+      if (!type) throw notFound("Leave type");
+      this.manager(principal, tenantId);
+      const v = parseWith(unitChangeInput, input);
+      const hpd = new Decimal(v.hoursPerDay);
+      if (hpd.lte(0) || hpd.gt(24)) throw fail(400, "validation_error", "Invalid request: hoursPerDay must be more than 0 and at most 24.");
+      if (type["unit"] === v.unit) throw fail(409, "same_unit", `This leave type is already counted in ${v.unit}.`);
+      if ((await tx.query(`SELECT 1 FROM leave_policy WHERE leave_type_id = $1 AND days_rule_key IS NOT NULL AND deleted_at IS NULL LIMIT 1`, [id])).length > 0) {
+        throw fail(409, "rule_policy", "A policy of this type takes its amount from a rule, which gives days. Change that policy first.");
+      }
+      const factor = v.unit === "hours" ? hpd : new Decimal(1).div(hpd);
+      const conv = (x: Decimal.Value | null): string | null => (x === null ? null : new Decimal(x).times(factor).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2));
+      const changeId = newId();
+      // what is on the ledger up to today is converted by one entry dated today; leave booked after today (approved future leave, overtime
+      // credited ahead) by one entry on each of its own dates, so a balance asked for any date from today on is right in the new unit
+      const buckets = await tx.query(
+        `SELECT employee_id, GREATEST(effective_date, $2::date) AS d, to_char(GREATEST(effective_date, $2::date),'YYYY-MM-DD') AS d_s, SUM(days) AS s
+           FROM leave_ledger WHERE leave_type_id = $1 GROUP BY employee_id, GREATEST(effective_date, $2::date) HAVING SUM(days) <> 0 ORDER BY 1, 2`,
+        [id, today],
+      );
+      for (const b of buckets) {
+        const delta = new Decimal(conv(b["s"])!).minus(b["s"]);
+        if (delta.isZero()) continue;
+        await tx.query(
+          `INSERT INTO leave_ledger (id, tenant_id, employee_id, leave_type_id, entry_type, days, ref_type, ref_id, effective_date, reason, created_by)
+           VALUES ($1,$2,$3,$4,'unit_change',$5,'leave_type',$6,$7::date,$8,$9)`,
+          [newId(), tenantId, b["employee_id"], id, delta.toFixed(2), changeId, b["d_s"], `${v.reason} (${type["unit"]} to ${v.unit}, ${hpd.toFixed(2)} hours a day)`, principal.userId],
+        );
+      }
+      const balances = [...new Set(buckets.map((b) => b["employee_id"] as string))];
+      // waiting requests are restated with the rest below, so they are decided in the new unit
+      for (const p of await tx.query(`SELECT * FROM leave_policy WHERE leave_type_id = $1 AND deleted_at IS NULL`, [id])) {
+        await tx.query(`UPDATE leave_policy SET days_per_period = $2, carry_over_max_days = $3, max_negative_days = $4, updated_by = $5 WHERE id = $1`, [
+          p["id"], conv(p["days_per_period"]), conv(p["carry_over_max_days"]), conv(p["max_negative_days"]), principal.userId]);
+      }
+      await tx.query(`UPDATE leave_request SET days = GREATEST(round(days * $2::numeric, 2), 0.01), updated_by = $3 WHERE leave_type_id = $1`, [id, factor.toString(), principal.userId]);
+      await tx.query(`UPDATE leave_type SET unit = $2, updated_by = $3 WHERE id = $1`, [id, v.unit, principal.userId]);
+      await recordAudit(tx, {
+        tenantId, action: "leave_type.change_unit", entity: "leave_type", entityId: id, actorUserId: principal.userId, reason: v.reason,
+        before: { unit: type["unit"] }, after: { unit: v.unit, hoursPerDay: hpd.toFixed(2), people: balances.length }, occurredAt: this.d.clock.now(),
+      });
+      return { unit: v.unit, converted: balances.length };
+    });
   }
 
   async createPolicy(tenantId: string, principal: Principal, input: unknown): Promise<{ id: string }> {
@@ -357,32 +503,104 @@ export class LeaveService {
    * assigned shift's rest days (a night shift resting Mon/Tue works Sat/Sun), else the company's rest days. A shift that crosses midnight
    * belongs to the date it starts on (BRS 9.3), so a night is one leave day. Holidays other than special working days never count.
    */
-  private async countDays(tx: Tx, employeeId: string, type: Row, start: string, end: string, dayPart: string): Promise<Decimal> {
-    if (type["day_count"] === "calendar") return dayPart === "full" ? new Decimal(daysBetween(start, end) + 1) : new Decimal("0.5");
+  private async scheduleDays(tx: Tx, employeeId: string, start: string, end: string): Promise<Map<string, LeaveDay>> {
     const [setting] = await tx.query(`SELECT rest_days FROM leave_setting WHERE deleted_at IS NULL`);
     const tenantRest = (setting?.["rest_days"] as number[] | undefined) ?? [0, 6];
     const hol = await tx.query(`SELECT to_char(holiday_date,'YYYY-MM-DD') AS d, day_type FROM holiday WHERE deleted_at IS NULL AND holiday_date BETWEEN $1::date AND $2::date`, [start, end]);
     const off = new Set(hol.filter((h) => h["day_type"] !== "special_working").map((h) => h["d"] as string));
+    const shiftCols = `s.id, s.kind, s.start_min, s.end_min, s.break_min, s.required_min, s.rest_days`;
     const roster = new Map(
-      (await tx.query(`SELECT to_char(work_date,'YYYY-MM-DD') AS d, shift_id FROM roster_entry WHERE employee_id = $1 AND deleted_at IS NULL AND work_date BETWEEN $2::date AND $3::date`, [employeeId, start, end])).map(
-        (r) => [r["d"] as string, r["shift_id"] as string | null],
-      ),
+      (await tx.query(
+        `SELECT to_char(r.work_date,'YYYY-MM-DD') AS d, r.shift_id, ${shiftCols} FROM roster_entry r LEFT JOIN shift s ON s.id = r.shift_id AND s.tenant_id = r.tenant_id
+          WHERE r.employee_id = $1 AND r.deleted_at IS NULL AND r.work_date BETWEEN $2::date AND $3::date`, [employeeId, start, end])).map((r) => [r["d"] as string, r]),
     );
     const assignments = await tx.query(
-      `SELECT to_char(a.effective_from,'YYYY-MM-DD') AS from_s, to_char(a.effective_to,'YYYY-MM-DD') AS to_s, s.rest_days
+      `SELECT to_char(a.effective_from,'YYYY-MM-DD') AS from_s, to_char(a.effective_to,'YYYY-MM-DD') AS to_s, ${shiftCols}
          FROM shift_assignment a JOIN shift s ON s.id = a.shift_id AND s.deleted_at IS NULL
         WHERE a.employee_id = $1 AND a.deleted_at IS NULL AND daterange(a.effective_from, a.effective_to, '[]') && daterange($2::date, $3::date, '[]')`,
       [employeeId, start, end],
     );
-    const works = (d: string): boolean => {
-      if (roster.has(d)) return roster.get(d) !== null;
-      const a = assignments.find((x) => x["from_s"] <= d && (x["to_s"] === null || x["to_s"] >= d));
-      const rest = (a?.["rest_days"] as number[] | null | undefined) ?? tenantRest;
-      return !rest.includes(weekday(d));
+    const groups = await tx.query(
+      `SELECT to_char(m.effective_from,'YYYY-MM-DD') AS from_s, to_char(m.effective_to,'YYYY-MM-DD') AS to_s, g.hours_per_day
+         FROM pay_group_member m JOIN pay_group g ON g.id = m.pay_group_id AND g.tenant_id = m.tenant_id
+        WHERE m.employee_id = $1 AND m.deleted_at IS NULL AND daterange(m.effective_from, m.effective_to, '[]') && daterange($2::date, $3::date, '[]')`,
+      [employeeId, start, end],
+    );
+    const within = (x: Row, d: string) => x["from_s"] <= d && (x["to_s"] === null || x["to_s"] >= d);
+    const out = new Map<string, LeaveDay>();
+    for (let d = start; d <= end; d = addDays(d, 1)) {
+      const rost = roster.get(d);
+      const a = assignments.find((x) => within(x, d));
+      const s: Row | undefined = rost ? (rost["shift_id"] ? rost : undefined) : a;
+      const works = rost ? rost["shift_id"] !== null : !(((a?.["rest_days"] as number[] | null | undefined) ?? tenantRest).includes(weekday(d)));
+      const g = groups.find((x) => within(x, d));
+      const lengthMin = s
+        ? s["kind"] === "flexible" ? (s["required_min"] as number) : (s["end_min"] as number) - (s["start_min"] as number) - (s["break_min"] as number)
+        : g ? new Decimal(g["hours_per_day"]).times(60).round().toNumber() : null;
+      out.set(d, { works, holiday: off.has(d), shift: s ? { kind: s["kind"], startMin: s["start_min"], endMin: s["end_min"] } : null, lengthMin });
+    }
+    return out;
+  }
+
+  /**
+   * What a request takes, in the type's unit (D270), and what it is worth in days for the approval conditions ("more than N days").
+   * Days types count days as before. Hours types: a time window on one day counts the window's minutes (inside the fixed shift, at most
+   * the day's paid minutes); whole or half days count each counted day's paid minutes. The length of a day comes from the person's shift,
+   * else their pay group; with neither, an hours request for whole days is refused (no default day length exists in the code).
+   */
+  private async amountOf(tx: Tx, employeeId: string, type: Row, start: string, end: string, dayPart: string, times: { start: string; end: string } | null):
+    Promise<{ amount: Decimal; dayEquivalent: Decimal | null; window: [number, number] | null; days: Map<string, LeaveDay> }> {
+    const days = await this.scheduleDays(tx, employeeId, start, end);
+    const counted = (d: string): boolean => type["day_count"] === "calendar" || (days.get(d)!.works && !days.get(d)!.holiday);
+    const dates: string[] = [];
+    for (let d = start; d <= end; d = addDays(d, 1)) if (counted(d)) dates.push(d);
+    const half = dayPart !== "full";
+    if (type["unit"] !== "hours") {
+      const n = type["day_count"] === "calendar" && !half ? daysBetween(start, end) + 1 : half ? (dates.length > 0 ? 0.5 : 0) : dates.length;
+      const amount = new Decimal(n);
+      return { amount, dayEquivalent: amount, window: null, days };
+    }
+    if (times) {
+      const day = days.get(start)!;
+      if (!counted(start)) return { amount: new Decimal(0), dayEquivalent: new Decimal(0), window: null, days };
+      let s = toMin(times.start);
+      let e = toMin(times.end);
+      const sh = day.shift?.kind === "fixed" ? day.shift : null;
+      if (sh && sh.endMin > 1440 && s < sh.startMin) s += 1440; // a night shift: a time before its start is the next morning
+      if (e <= s) e += 1440;
+      if (e - s > 1440) throw fail(400, "validation_error", "Invalid request: the time window is longer than a day.");
+      if (sh && (s < sh.startMin || e > sh.endMin)) {
+        throw fail(400, "outside_shift", `Pick a time inside the shift that day (${toHHMM(sh.startMin)} to ${toHHMM(sh.endMin)}).`);
+      }
+      const minutes = day.lengthMin !== null ? Math.min(e - s, day.lengthMin) : e - s;
+      return {
+        amount: new Decimal(minutes).div(60).toDecimalPlaces(2, Decimal.ROUND_HALF_UP),
+        dayEquivalent: day.lengthMin ? new Decimal(minutes).div(day.lengthMin).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) : null,
+        window: [s, e], days,
+      };
+    }
+    let minutes = 0;
+    for (const d of dates) {
+      const len = days.get(d)!.lengthMin;
+      if (len === null) throw fail(422, "day_length_unknown", `There is no shift or pay group for ${d} to tell how many hours the day is. Pick a time window instead, or ask HR to assign a shift.`);
+      minutes += half ? len / 2 : len;
+    }
+    if (half && dates.length === 0) minutes = 0;
+    return {
+      amount: new Decimal(minutes).div(60).toDecimalPlaces(2, Decimal.ROUND_HALF_UP),
+      dayEquivalent: new Decimal(half ? (dates.length > 0 ? 0.5 : 0) : dates.length), window: null, days,
     };
-    let n = 0;
-    for (let d = start; d <= end; d = addDays(d, 1)) if (works(d) && !off.has(d)) n++;
-    return dayPart === "full" ? new Decimal(n) : n > 0 ? new Decimal("0.5") : new Decimal(0);
+  }
+
+  /** Whether a person already has leave waiting or approved that overlaps the dates (and, on one day, the part of the day) asked. */
+  private async overlapping(tx: Tx, employeeId: string, exceptId: string | null, start: string, end: string, mine: { day_part: string; start_min: number | null; end_min: number | null }, days: Map<string, LeaveDay>): Promise<boolean> {
+    const others = await tx.query(
+      `SELECT day_part, start_min, end_min, to_char(start_date,'YYYY-MM-DD') AS s, to_char(end_date,'YYYY-MM-DD') AS e FROM leave_request
+        WHERE employee_id = $1 AND ($4::uuid IS NULL OR id <> $4) AND status IN ('pending','approved') AND deleted_at IS NULL AND start_date <= $3::date AND end_date >= $2::date`,
+      [employeeId, start, end, exceptId],
+    );
+    const single = start === end;
+    return others.some((o) => !(single && o["s"] === o["e"]) || clashes(windowOf(mine, days.get(start)), windowOf(o as never, days.get(start))));
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -445,25 +663,29 @@ export class LeaveService {
       if (dayPart !== "full" && (v.startDate !== v.endDate || !type["allow_half_day"])) {
         throw fail(400, "validation_error", "Invalid request: a half day is one day only, and only for leave types that allow it.");
       }
+      if ((v.startTime === undefined) !== (v.endTime === undefined)) throw fail(400, "validation_error", "Invalid request: give both startTime and endTime, or neither.");
+      const times = v.startTime !== undefined && v.endTime !== undefined ? { start: v.startTime, end: v.endTime } : null;
+      if (times && type["unit"] !== "hours") throw fail(400, "validation_error", "Invalid request: a time window is only for leave counted in hours.");
+      if (times && (v.startDate !== v.endDate || dayPart !== "full")) throw fail(400, "validation_error", "Invalid request: a time window is on one day, without a half day.");
       if (v.startDate < emp["hired_s"]) throw fail(400, "validation_error", "Invalid request: the leave starts before the hire date.");
 
-      const days = await this.countDays(tx, emp["id"], type, v.startDate, v.endDate, dayPart);
-      if (days.lte(0)) throw fail(400, "no_working_days", "That period has no working days to take leave on.");
+      const unit = type["unit"] as string;
+      const { amount, dayEquivalent, window, days: sched } = await this.amountOf(tx, emp["id"], type, v.startDate, v.endDate, dayPart, times);
+      if (amount.lte(0)) throw fail(400, "no_working_days", times ? "That time is not on a working day." : "That period has no working days to take leave on.");
 
+      // the offset type is earned from overtime, so it needs no policy: what was earned is what can be taken, never more (D270)
+      const offsetType = type["earned_from_overtime"] === true;
       const policies = (await this.policyRows(tx)).filter((p) => p["leave_type_id"] === type["id"]);
       const policy = this.winner(policies, { ...emp, __typeId: type["id"] }, await this.employmentTypeOn(tx, emp["id"], v.startDate), v.startDate);
-      if (!policy) throw fail(422, "no_leave_policy", "No leave policy covers this person for that leave type.");
+      if (!policy && !offsetType) throw fail(422, "no_leave_policy", "No leave policy covers this person for that leave type.");
 
       if (type["requires_document"]) {
         const ok = v.documentId && isUuid(v.documentId) ? await tx.query(`SELECT 1 FROM document WHERE id = $1 AND employee_id = $2 AND deleted_at IS NULL`, [v.documentId, emp["id"]]) : [];
         if (ok.length === 0) throw fail(422, "document_required", "This kind of leave needs a supporting document of your own.");
       }
 
-      const clash = await tx.query(
-        `SELECT day_part FROM leave_request WHERE employee_id = $1 AND status IN ('pending','approved') AND deleted_at IS NULL AND start_date <= $3::date AND end_date >= $2::date`,
-        [emp["id"], v.startDate, v.endDate],
-      );
-      if (clash.some((c) => !(dayPart !== "full" && c["day_part"] !== "full" && c["day_part"] !== dayPart))) {
+      const mine = { day_part: dayPart, start_min: window?.[0] ?? null, end_min: window?.[1] ?? null };
+      if (await this.overlapping(tx, emp["id"], null, v.startDate, v.endDate, mine, sched)) {
         throw fail(409, "overlapping_leave", "You already have leave waiting or approved on some of those days.");
       }
 
@@ -472,25 +694,32 @@ export class LeaveService {
 
       const [ledger] = await tx.query(`SELECT COALESCE(SUM(days), 0) AS s FROM leave_ledger WHERE employee_id = $1 AND leave_type_id = $2`, [emp["id"], type["id"]]);
       const [pend] = await tx.query(`SELECT COALESCE(SUM(days), 0) AS s FROM leave_request WHERE employee_id = $1 AND leave_type_id = $2 AND status = 'pending' AND deleted_at IS NULL`, [emp["id"], type["id"]]);
-      const after = new Decimal(ledger!["s"]).minus(pend!["s"]).minus(days);
-      if (after.lt(new Decimal(policy["max_negative_days"]).neg())) {
-        throw fail(422, "insufficient_balance", `Not enough leave: ${dec2(new Decimal(ledger!["s"]).minus(pend!["s"]))} days available, ${dec2(days)} requested.`);
+      const after = new Decimal(ledger!["s"]).minus(pend!["s"]).minus(amount);
+      const maxNegative = offsetType || !policy ? new Decimal(0) : new Decimal(policy["max_negative_days"]);
+      if (after.lt(maxNegative.neg())) {
+        throw fail(422, "insufficient_balance", `Not enough leave: ${dec2(new Decimal(ledger!["s"]).minus(pend!["s"]))} ${unitWord(unit)} available, ${dec2(amount)} requested.`);
       }
 
       const id = newId();
       await tx.query(
-        `INSERT INTO leave_request (id, tenant_id, employee_id, leave_type_id, start_date, end_date, day_part, days, reason, document_id, status, created_by)
-         VALUES ($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,'pending',$11)`,
-        [id, tenantId, emp["id"], type["id"], v.startDate, v.endDate, dayPart, days.toFixed(2), v.reason ?? null, v.documentId ?? null, principal.userId],
+        `INSERT INTO leave_request (id, tenant_id, employee_id, leave_type_id, start_date, end_date, day_part, days, start_min, end_min, reason, document_id, status, created_by)
+         VALUES ($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12,'pending',$13)`,
+        [id, tenantId, emp["id"], type["id"], v.startDate, v.endDate, dayPart, amount.toFixed(2), mine.start_min, mine.end_min, v.reason ?? null, v.documentId ?? null, principal.userId],
       );
+      // the approval conditions speak in days ("more than 5 days"), so an hours request carries what it is worth in days; when that is
+      // unknown (no shift and no pay group) it is left out and a condition on it makes its step required (fail closed, D31)
       const inst = await this.d.workflow.submit(tx, {
         tenantId, definitionKey: "leave_request", entityType: "leave_request", entityId: id, requesterUserId: principal.userId,
-        payload: { days: days.toNumber(), leaveType: type["code"], employeeId: emp["id"], startDate: v.startDate, endDate: v.endDate },
+        payload: {
+          ...(dayEquivalent !== null ? { days: dayEquivalent.toNumber() } : {}), ...(unit === "hours" ? { hours: amount.toNumber() } : {}),
+          unit, leaveType: type["code"], employeeId: emp["id"], startDate: v.startDate, endDate: v.endDate,
+          ...(times ? { startTime: toHHMM(mine.start_min!), endTime: toHHMM(mine.end_min!) } : {}),
+        },
       });
       await tx.query(`UPDATE leave_request SET workflow_instance_id = $2 WHERE id = $1`, [id, inst.id]);
       await recordAudit(tx, {
         tenantId, action: "leave_request.create", entity: "leave_request", entityId: id, actorUserId: principal.userId,
-        after: { leaveType: type["code"], startDate: v.startDate, endDate: v.endDate, days: days.toFixed(2) }, occurredAt: this.d.clock.now(),
+        after: { leaveType: type["code"], startDate: v.startDate, endDate: v.endDate, days: amount.toFixed(2), unit, ...(times ? { startTime: times.start, endTime: times.end } : {}) }, occurredAt: this.d.clock.now(),
       });
       return requestView((await tx.query(`${requestSql} WHERE r.id = $1`, [id]))[0]!);
     });
@@ -574,13 +803,13 @@ export class LeaveService {
    */
   async changeDecision(tenantId: string, principal: Principal, id: string, input: unknown): Promise<RequestView> {
     const b = (input ?? {}) as { to?: unknown; reason?: unknown };
-    if (b.to !== "approved" && b.to !== "rejected") throw fail(400, "validation_error", "Invalid request: to must be approved or rejected.");
-    if (typeof b.reason !== "string" || b.reason.trim().length === 0 || b.reason.length > 500) throw fail(400, "reason_required", "Give a reason for changing the decision (up to 500 characters).");
-    const to = b.to;
-    const reason = b.reason.trim();
     const today = this.today();
     return this.d.db.withTenant(tenantId, async (tx) => {
-      const r = await this.loadRequest(tx, id, true);
+      const r = await this.loadRequest(tx, id, true); // first, so another tenant's id is a 404 whatever the body says (AC-01)
+      if (b.to !== "approved" && b.to !== "rejected") throw fail(400, "validation_error", "Invalid request: to must be approved or rejected.");
+      if (typeof b.reason !== "string" || b.reason.trim().length === 0 || b.reason.length > 500) throw fail(400, "reason_required", "Give a reason for changing the decision (up to 500 characters).");
+      const to = b.to;
+      const reason = b.reason.trim();
       if (!["approved", "rejected"].includes(r["status"])) throw fail(409, "not_decided", `A ${r["status"]} request cannot be changed.`);
       if (!(r["start_s"] > today)) throw fail(409, "day_passed", "This leave has started or passed, so the decision can no longer be changed here. HR can still cancel approved leave.");
       if (!r["workflow_instance_id"]) throw fail(409, "not_decided", "This request has no approval to change.");
@@ -588,20 +817,20 @@ export class LeaveService {
       if (to === "rejected" && entries.has("reversal")) throw fail(409, "already_changed", "The days of this leave were already given back once. Ask the employee to file it again if needed.");
       if (to === "approved" && entries.has("use")) throw fail(409, "already_changed", "This leave was already approved once and then declined. Ask the employee to file it again.");
       if (to === "approved") {
-        const clash = await tx.query(
-          `SELECT day_part FROM leave_request WHERE employee_id = $1 AND id <> $2 AND status IN ('pending','approved') AND deleted_at IS NULL AND start_date <= $4::date AND end_date >= $3::date`,
-          [r["employee_id"], id, r["start_s"], r["end_s"]]);
-        if (clash.some((c) => !(r["day_part"] !== "full" && c["day_part"] !== "full" && c["day_part"] !== r["day_part"]))) {
+        const sched = await this.scheduleDays(tx, r["employee_id"], r["start_s"], r["start_s"]);
+        if (await this.overlapping(tx, r["employee_id"], id, r["start_s"], r["end_s"], r as never, sched)) {
           throw fail(409, "overlapping_leave", "The employee now has other leave waiting or approved on some of those days.");
         }
+        const [type] = await tx.query(`SELECT earned_from_overtime FROM leave_type WHERE id = $1`, [r["leave_type_id"]]);
         const [emp] = await tx.query(`SELECT *, to_char(date_hired,'YYYY-MM-DD') AS hired_s FROM employee WHERE id = $1`, [r["employee_id"]]);
         const policies = (await this.policyRows(tx)).filter((p) => p["leave_type_id"] === r["leave_type_id"]);
         const policy = this.winner(policies, { ...emp, __typeId: r["leave_type_id"] }, await this.employmentTypeOn(tx, r["employee_id"], r["start_s"]), r["start_s"]);
         const [ledger] = await tx.query(`SELECT COALESCE(SUM(days), 0) AS s FROM leave_ledger WHERE employee_id = $1 AND leave_type_id = $2`, [r["employee_id"], r["leave_type_id"]]);
         const [pend] = await tx.query(`SELECT COALESCE(SUM(days), 0) AS s FROM leave_request WHERE employee_id = $1 AND leave_type_id = $2 AND status = 'pending' AND deleted_at IS NULL`, [r["employee_id"], r["leave_type_id"]]);
         const after = new Decimal(ledger!["s"]).minus(pend!["s"]).minus(r["days"]);
-        if (after.lt(new Decimal(policy?.["max_negative_days"] ?? 0).neg())) {
-          throw fail(422, "insufficient_balance", `Not enough leave: ${dec2(new Decimal(ledger!["s"]).minus(pend!["s"]))} days available, ${dec2(r["days"])} needed.`);
+        const maxNegative = type?.["earned_from_overtime"] ? 0 : policy?.["max_negative_days"] ?? 0;
+        if (after.lt(new Decimal(maxNegative).neg())) {
+          throw fail(422, "insufficient_balance", `Not enough leave: ${dec2(new Decimal(ledger!["s"]).minus(pend!["s"]))} ${unitWord(r["type_unit"])} available, ${dec2(r["days"])} needed.`);
         }
       }
 
@@ -684,19 +913,24 @@ export class LeaveService {
     return this.d.db.withTenant(tenantId, async (tx) => {
       await this.employeeFor(tx, employeeId, principal, "leave.read");
       const rows = await tx.query(
-        `SELECT t.id, t.code, t.name,
+        `SELECT t.id, t.code, t.name, t.unit, t.earned_from_overtime,
                 COALESCE((SELECT SUM(l.days) FROM leave_ledger l WHERE l.employee_id = $1 AND l.leave_type_id = t.id AND l.effective_date <= $2::date), 0) AS bal,
                 COALESCE((SELECT SUM(l.days) FROM leave_ledger l WHERE l.employee_id = $1 AND l.leave_type_id = t.id), 0) AS total,
                 COALESCE((SELECT SUM(r.days) FROM leave_request r WHERE r.employee_id = $1 AND r.leave_type_id = t.id AND r.status = 'pending' AND r.deleted_at IS NULL), 0) AS pend
            FROM leave_type t WHERE t.deleted_at IS NULL
             AND (EXISTS (SELECT 1 FROM leave_ledger l WHERE l.employee_id = $1 AND l.leave_type_id = t.id)
-              OR EXISTS (SELECT 1 FROM leave_request r WHERE r.employee_id = $1 AND r.leave_type_id = t.id AND r.status = 'pending' AND r.deleted_at IS NULL))
+              OR EXISTS (SELECT 1 FROM leave_request r WHERE r.employee_id = $1 AND r.leave_type_id = t.id AND r.status = 'pending' AND r.deleted_at IS NULL)
+              -- someone whose overtime can become offset sees the offset type even before they have earned any (D270)
+              OR (t.earned_from_overtime AND t.active AND EXISTS (SELECT 1 FROM employee e WHERE e.id = $1 AND e.overtime_handling <> 'paid')))
           ORDER BY t.code`,
         [employeeId, date],
       );
       return {
         employeeId, asOf: date,
-        balances: rows.map((r) => ({ leaveTypeId: r["id"], code: r["code"], name: r["name"], balance: dec2(r["bal"]), pending: dec2(r["pend"]), available: dec2(new Decimal(r["total"]).minus(r["pend"])) })),
+        balances: rows.map((r) => ({
+          leaveTypeId: r["id"], code: r["code"], name: r["name"], unit: r["unit"], earnedFromOvertime: r["earned_from_overtime"],
+          balance: dec2(r["bal"]), pending: dec2(r["pend"]), available: dec2(new Decimal(r["total"]).minus(r["pend"])),
+        })),
       };
     });
   }
@@ -726,12 +960,14 @@ export class LeaveService {
       if (accessLevel(principal, "leave.manage", this.resource(emp), scope) !== "full") throw forbidden();
       const v = parseWith(z.object({ leaveTypeId: z.string(), days: z.string().regex(DAYS_RE), reason: z.string().trim().min(1).max(500), effectiveDate: z.string().optional() }).strict(), input);
       const days = new Decimal(v.days);
-      if (days.isZero() || days.abs().gt(365)) throw fail(400, "validation_error", "Invalid request: days must be a non-zero number up to 365.");
       const eff = v.effectiveDate ?? this.today();
       if (!isDate(eff)) throw fail(400, "validation_error", "Invalid request: effectiveDate must be a real date.");
       if (!isUuid(v.leaveTypeId)) throw notFound("Leave type");
-      const [type] = await tx.query(`SELECT id FROM leave_type WHERE id = $1 AND deleted_at IS NULL`, [v.leaveTypeId]);
+      const [type] = await tx.query(`SELECT id, unit FROM leave_type WHERE id = $1 AND deleted_at IS NULL`, [v.leaveTypeId]);
       if (!type) throw notFound("Leave type");
+      // the amount is in the type's unit (D270): up to a year of days, or a year of hours
+      const cap = type["unit"] === "hours" ? 365 * 24 : 365;
+      if (days.isZero() || days.abs().gt(cap)) throw fail(400, "validation_error", `Invalid request: days must be a non-zero number up to ${cap} (${unitWord(type["unit"])}).`);
       const id = newId();
       await tx.query(
         `INSERT INTO leave_ledger (id, tenant_id, employee_id, leave_type_id, entry_type, days, ref_type, ref_id, effective_date, reason, created_by)
@@ -760,7 +996,8 @@ export class LeaveService {
       return {
         entries: rows.filter((r) => this.can(principal, "leave.read", this.employeeOf(r), scope)).map((r) => ({
           requestId: r["id"], employeeId: r["employee_id"], leaveTypeId: r["leave_type_id"], leaveType: r["type_code"], startDate: r["start_s"], endDate: r["end_s"],
-          dayPart: r["day_part"], days: dec2(r["days"]), status: r["status"],
+          dayPart: r["day_part"], days: dec2(r["days"]), unit: r["type_unit"], startTime: r["start_min"] === null ? null : toHHMM(r["start_min"]),
+          endTime: r["end_min"] === null ? null : toHHMM(r["end_min"]), status: r["status"],
         })),
       };
     });

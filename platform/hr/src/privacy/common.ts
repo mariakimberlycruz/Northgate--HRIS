@@ -98,6 +98,11 @@ export async function anonymiseEmployee(tx: Tx, employeeId: string, now: Date, r
   await tx.query(`UPDATE employee_compensation SET basic_rate_enc = NULL, bank_account_enc = NULL, allowances = NULL, tax_status_flags = NULL WHERE employee_id = $1`, [employeeId]);
   // certificates keep only that one existed; recurring pay items lose their free-text note (amounts are payroll records, kept like payroll lines)
   await tx.query(`UPDATE coe_request SET purpose = '[erased]', snapshot = NULL, salary_enc = NULL, decision_note = NULL, status = CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END WHERE employee_id = $1`, [employeeId]);
+  // documents attached to certificate requests (D284): their names go now, the files are queued for removal with the rest below
+  await tx.query(
+    `UPDATE certificate_attachment SET original_name = '[erased]', deleted_at = COALESCE(deleted_at, $2) WHERE request_id IN (SELECT id FROM coe_request WHERE employee_id = $1)`,
+    [employeeId, now],
+  );
   await tx.query(`UPDATE employee_pay_item SET note = NULL WHERE employee_id = $1 AND note IS NOT NULL`, [employeeId]);
   // birthday greetings name the person (D209): the announcements are blanked and removed, and so are the notices about them
   const greetings = await tx.query(

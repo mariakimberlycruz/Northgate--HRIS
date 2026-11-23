@@ -175,6 +175,37 @@ EVENTS["announcement.published"] = {
     return { facts: [["For", a?.["audience"] === "managers" ? "Managers" : "Everyone"]], decision: [], action: { label: "Open Northgate", path: "/" } };
   },
 };
+// D285: a payslip is released (run paid or posted, pay date come). The person paid is told; the notice carries the period and pay date only.
+const longDate = (iso: string): { month: string; day: number; year: number } => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return { month: d.toLocaleString("en-US", { month: "long", timeZone: "UTC" }), day: d.getUTCDate(), year: d.getUTCFullYear() };
+};
+/** "March 1 to 15, 2025", "October 16 to November 1, 2026", "December 16, 2025 to January 1, 2026". */
+export function periodLabel(start: string, end: string): string {
+  const a = longDate(start);
+  const b = longDate(end);
+  if (a.year !== b.year) return `${a.month} ${a.day}, ${a.year} to ${b.month} ${b.day}, ${b.year}`;
+  if (a.month !== b.month) return `${a.month} ${a.day} to ${b.month} ${b.day}, ${b.year}`;
+  return `${a.month} ${a.day} to ${b.day}, ${b.year}`;
+}
+const payslipRun = async (p: Row, tx: Tx): Promise<Row | undefined> =>
+  isUuid(p["runId"])
+    ? (await tx.query(`SELECT to_char(period_start,'YYYY-MM-DD') AS ps, to_char(period_end,'YYYY-MM-DD') AS pe, to_char(pay_date,'YYYY-MM-DD') AS pd FROM payroll_run WHERE id = $1`, [p["runId"]]))[0]
+    : undefined;
+EVENTS["payslip.released"] = {
+  recipients: (p) => strings([p["userId"]]),
+  vars: async (p, tx) => {
+    const r = await payslipRun(p, tx);
+    if (!r) return { periodLabel: "your last pay period", payDate: "not known" };
+    const d = longDate(String(r["pd"]));
+    return { periodLabel: periodLabel(String(r["ps"]), String(r["pe"])), payDate: `${d.month} ${d.day}, ${d.year}` };
+  },
+  details: async (p, tx) => {
+    const r = await payslipRun(p, tx);
+    const facts: Array<[string, string]> = r ? [["Pay period", periodLabel(String(r["ps"]), String(r["pe"]))], ["Pay date", String(r["pd"])]] : [];
+    return { facts, decision: [], action: { label: "Open My payslips", path: "/payslips" } };
+  },
+};
 export const NOTIFICATION_TOPICS = Object.keys(EVENTS);
 
 export interface NotificationOptions {
@@ -252,6 +283,7 @@ export class NotificationService {
       const data = {
         instanceId: p["instanceId"] ?? null, entityType: p["entityType"] ?? null, entityId: p["entityId"] ?? null, stepKey: p["stepKey"] ?? null,
         documentId: p["documentId"] ?? null, employeeId: p["employeeId"] ?? null, announcementId: p["announcementId"] ?? null,
+        ...(p["runId"] ? { runId: p["runId"] } : {}),
         ...(details ? { details } : {}),
       };
 
@@ -354,6 +386,7 @@ export class NotificationService {
     const extras = {
       facts: stored?.facts ?? [],
       decision: stored?.decision ?? [],
+      approvers: stored?.approvers ?? [],
       action: stored?.action && this.appBaseUrl ? { label: stored.action.label, url: `${this.appBaseUrl.replace(/\/+$/, "")}/#${stored.action.path}` } : null,
     };
 

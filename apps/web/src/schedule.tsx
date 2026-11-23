@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { request, qs } from "./api";
-import { Confirm, Dialog, Form, SelectField, TextField, StatusPill, useAction } from "./kit";
+import { Confirm, Dialog, Form, SelectField, TextField, StatusPill, useAction, IconAction } from "./kit";
 import { clock12 } from "./ops";
 import { RequestApprovers } from "./approvers";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, todayIso, useLoad } from "./ui";
@@ -145,9 +145,7 @@ export function MyScheduleChangesCard({ employeeId, reloadKey = 0 }: { employeeI
                   </td>
                   <td>
                     {c.status === "pending" ? (
-                      <button type="button" className="small" onClick={() => setCancel(c)} aria-label={`Cancel the schedule change: ${scheduleWhat(c, data.data!.shifts)}`}>
-                        Cancel
-                      </button>
+                      <IconAction icon="x" tip="Cancel" label={`Cancel the schedule change: ${scheduleWhat(c, data.data!.shifts)}`} onClick={() => setCancel(c)} />
                     ) : null}
                   </td>
                 </tr>

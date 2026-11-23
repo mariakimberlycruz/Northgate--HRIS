@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Field, messageOf } from "./ui";
+import { Icon } from "./icons";
 
 // Building blocks for the staff screens (HR, payroll, administration), on top of ui.tsx. Same rules: every control has a visible name,
 // messages go through live regions, focus is managed on dialogs, and nothing here knows about a particular screen.
@@ -213,4 +214,17 @@ export function parseHash(): { path: string; query: URLSearchParams } {
   const raw = window.location.hash.replace(/^#/, "") || "/";
   const [path = "/", q = ""] = raw.split("?");
   return { path: path || "/", query: new URLSearchParams(q) };
+}
+
+/**
+ * A row action as an icon-only button (D287): edit, remove, cancel, download… The words stay as its accessible name and as a tooltip
+ * (`tip`, short, or the label itself) shown on hover and on keyboard focus, so a screen reader, a test and a person who hovers all get the same label. Use text buttons
+ * for a screen's main action and for anything unusual; use this for the well-known actions repeated on every row.
+ */
+export function IconAction({ icon, label, tip, onClick, danger, disabled, type = "button" }: { icon: string; label: string; tip?: string; onClick?: () => void; danger?: boolean; disabled?: boolean; type?: "button" | "submit" }) {
+  return (
+    <button type={type} className={`ia${danger ? " ia-danger" : ""}`} aria-label={label} data-tip={tip ?? label} onClick={onClick} disabled={disabled}>
+      <Icon name={icon} />
+    </button>
+  );
 }

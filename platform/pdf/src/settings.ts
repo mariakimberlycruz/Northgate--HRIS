@@ -41,6 +41,43 @@ const DEFAULT_COE_BODY = [
 const placeholders = (s: string) => [...s.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/g)].map((m) => m[1]!);
 const knownFields = (s: string) => placeholders(s).every((p) => (COE_FIELDS as readonly string[]).includes(p) || p === "department_phrase");
 
+/**
+ * A document an employee attaches when asking for a certificate (D284): a label they see, an optional hint, and whether it must be there.
+ * The key ties an attached file to its line; when a new line has none, one is made from the label (see normalizeRequirements).
+ */
+export const certificateRequirement = z
+  .object({
+    key: z.string().regex(/^[a-z0-9_]{1,40}$/, "Use small letters, digits and underscores").optional(),
+    label: z.string().trim().min(1).max(120),
+    hint: z.string().trim().max(200).default(""),
+    required: z.boolean().default(true),
+  })
+  .strict();
+export type CertificateRequirementInput = z.input<typeof certificateRequirement>;
+export interface CertificateRequirement {
+  key: string;
+  label: string;
+  hint: string;
+  required: boolean;
+}
+export const certificateRequirements = z
+  .array(certificateRequirement)
+  .max(10, "At most 10 documents")
+  .refine((rs) => new Set(rs.filter((r) => r.key).map((r) => r.key)).size === rs.filter((r) => r.key).length, { message: "Two documents have the same key" });
+
+/** Gives every requirement a key (kept when it has one; otherwise made from its label, unique within the list). */
+export function normalizeRequirements(rs: ReadonlyArray<z.output<typeof certificateRequirement>>): CertificateRequirement[] {
+  const used = new Set(rs.map((r) => r.key).filter((k): k is string => Boolean(k)));
+  return rs.map((r) => {
+    if (r.key) return { key: r.key, label: r.label, hint: r.hint, required: r.required };
+    const base = r.label.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 34) || "document";
+    let key = base;
+    for (let i = 2; used.has(key); i++) key = `${base}_${i}`;
+    used.add(key);
+    return { key, label: r.label, hint: r.hint, required: r.required };
+  });
+}
+
 export const coeLayout = z
   .object({
     title: text(80).min(1).default("Certificate of Employment"),
@@ -52,9 +89,25 @@ export const coeLayout = z
     showDetails: z.boolean().default(true), // a box with employee no., position, department, status, date hired, length of service (D258)
     referencePrefix: z.string().regex(/^[A-Z0-9-]{1,12}$/).default("COE"),
     paper: paper.default("A4"),
+    /** Documents the employee attaches when asking (D284); keys are filled in when the settings are saved. */
+    requirements: certificateRequirements.default([]),
   })
   .strict();
 export type CoeLayout = z.infer<typeof coeLayout>;
+
+/** The wording of a certificate type the company defines (D284): the same fill-in fields as the certificate of employment. */
+export const certificateTypeLayout = z
+  .object({
+    title: text(80).min(1).default("Certificate"),
+    body: text(4000).min(1).default(DEFAULT_COE_BODY).refine(knownFields, { message: `Unknown fill-in field. Allowed: ${COE_FIELDS.join(", ")}` }),
+    salarySentence: text(500).default("{{employee_name}} receives a basic monthly salary of PHP {{salary_monthly}}.").refine(knownFields, { message: "Unknown fill-in field." }),
+    closing: text(300).default("Issued on {{issue_date}}.").refine(knownFields, { message: "Unknown fill-in field." }),
+    allowSalary: z.boolean().default(false),
+    showDetails: z.boolean().default(true),
+    referencePrefix: z.string().regex(/^[A-Z0-9-]{1,12}$/).default("CERT"),
+  })
+  .strict();
+export type CertificateTypeLayout = z.infer<typeof certificateTypeLayout>;
 
 export const reportLayout = z
   .object({

@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { download, request, qs, type BalanceLine, type LeaveRequest, type Me, type Payslip, type Task } from "./api";
+import { download, leaveAmount, request, qs, type BalanceLine, type LeaveRequest, type Me, type Payslip, type Task } from "./api";
 import { Icon } from "./icons";
 import { addDays, hm, hourRange, isOffsetType, mondayOf, punchDays, type PunchDay, type RawPunch } from "./mytime-data";
 import { hhmm, hhmm24, type Day } from "./ops";
 import { can, clocksInOut } from "./routes";
-import { Dialog, Form, SelectField, TextField, useAction } from "./kit";
+import { Dialog, Form, SelectField, TextField, useAction, IconAction } from "./kit";
 import { ClockCard, CorrectionDialog, OvertimeDialog } from "./time";
 import { TeamHistoryCard } from "./teamhistory";
 import { ScheduleChangeDialog } from "./schedule";
@@ -98,7 +98,7 @@ export function MyTimeDashboard({ me, side }: { me: Me; side?: ReactNode }) {
                     <Icon name="clock" />
                   </span>
                   <span>
-                    <b>File overtime…</b>
+                    <b>File overtime</b>
                     <span>Hours past your shift</span>
                   </span>
                 </button>
@@ -110,8 +110,8 @@ export function MyTimeDashboard({ me, side }: { me: Me; side?: ReactNode }) {
                       <Icon name="swap" />
                     </span>
                     <span>
-                      <b>File offset…</b>
-                      <span>{trimNum(Number(offset.available || 0))} days to use</span>
+                      <b>File offset</b>
+                      <span>{leaveAmount(offset.available || 0, offset.unit)} to use</span>
                     </span>
                   </a>
                 ) : (
@@ -120,7 +120,7 @@ export function MyTimeDashboard({ me, side }: { me: Me; side?: ReactNode }) {
                       <Icon name="swap" />
                     </span>
                     <span>
-                      <b>File offset…</b>
+                      <b>File offset</b>
                       <span>Not set up yet</span>
                     </span>
                   </button>
@@ -132,7 +132,7 @@ export function MyTimeDashboard({ me, side }: { me: Me; side?: ReactNode }) {
                     <Icon name="leave" />
                   </span>
                   <span>
-                    <b>File leave…</b>
+                    <b>File leave</b>
                     <span>Vacation or sick</span>
                   </span>
                 </a>
@@ -143,7 +143,7 @@ export function MyTimeDashboard({ me, side }: { me: Me; side?: ReactNode }) {
                     <Icon name="edit" />
                   </span>
                   <span>
-                    <b>Fix a punch…</b>
+                    <b>Fix a punch</b>
                     <span>Missed or wrong</span>
                   </span>
                 </button>
@@ -154,7 +154,7 @@ export function MyTimeDashboard({ me, side }: { me: Me; side?: ReactNode }) {
                     <Icon name="time" />
                   </span>
                   <span>
-                    <b>Change schedule…</b>
+                    <b>Change schedule</b>
                     <span>Shift or day off</span>
                   </span>
                 </button>
@@ -338,7 +338,7 @@ export function MyTimeDashboard({ me, side }: { me: Me; side?: ReactNode }) {
                       <span className="credit-row">
                         <span>{b.name}</span>
                         <span>
-                          <strong>{trimNum(avail)}</strong> left{Number(b.pending || 0) > 0 ? ` · ${trimNum(Number(b.pending))} waiting` : ""}
+                          <strong>{trimNum(avail)}</strong>{b.unit === "hours" ? (avail === 1 ? " hour" : " hours") : ""} left{Number(b.pending || 0) > 0 ? ` · ${trimNum(Number(b.pending))} waiting` : ""}
                         </span>
                       </span>
                       <Meter value={avail} max={total || 1} tone={isOffsetType(b) ? "warn" : i % 2 ? "info" : "brand"} />
@@ -372,9 +372,7 @@ export function MyTimeDashboard({ me, side }: { me: Me; side?: ReactNode }) {
                       <b>{fmtRange(p.periodStart, p.periodEnd)}</b>
                       <span className="muted"> · paid {fmtDate(p.payDate)}</span>
                     </span>
-                    <button type="button" className="small" onClick={() => void getSlip(p)} aria-label={`Download the payslip paid on ${fmtDate(p.payDate)}`}>
-                      PDF
-                    </button>
+                    <IconAction icon="download" tip="Download" label={`Download the payslip paid on ${fmtDate(p.payDate)}`} onClick={() => void getSlip(p)} />
                   </li>
                 ))}
               </ul>
@@ -519,7 +517,11 @@ function DayFileDialog({ row, day, today, canRequest, offset, onClose, onChoose 
             </span>
             <span>
               <b>Offset</b>
-              <span>{offsetLeft > 0 ? `Take this day off · ${trimNum(offsetLeft)} days to use` : "No offset days to use"}</span>
+              <span>
+                {offsetLeft > 0
+                  ? `${offset.unit === "hours" ? "Take time off" : "Take this day off"} · ${leaveAmount(offsetLeft, offset.unit)} to use`
+                  : `No offset ${offset.unit === "hours" ? "hours" : "days"} to use`}
+              </span>
             </span>
           </button>
         ) : null}
@@ -533,21 +535,33 @@ function DayFileDialog({ row, day, today, canRequest, offset, onClose, onChoose 
   );
 }
 
-/** Offset for one day, filed as the company's offset leave type (whole day or half), without leaving the dashboard. */
+/**
+ * Offset for one day, filed as the company's offset leave type without leaving the dashboard. Offset counted in hours (D270) is filed from
+ * a time to a time, up to the hours earned; otherwise a whole day or half.
+ */
 function OffsetDialog({ date, offset, onClose, onDone }: { date: string; offset: BalanceLine; onClose: () => void; onDone: (message: string) => void }) {
-  const [f, setF] = useState({ date, part: "full", reason: "" });
+  const inHours = offset.unit === "hours";
+  const [f, setF] = useState({ date, part: inHours ? "hours" : "full", from: "08:00", to: "12:00", reason: "" });
   const act = useAction();
   async function save() {
+    const when = f.part === "hours" ? { startTime: f.from, endTime: f.to } : f.part !== "full" ? { dayPart: f.part } : {};
     const r = await act.run(() =>
-      request<LeaveRequest>("POST", "/v1/leave/requests", { leaveTypeId: offset.leaveTypeId, startDate: f.date, endDate: f.date, ...(f.part !== "full" ? { dayPart: f.part } : {}), ...(f.reason.trim() ? { reason: f.reason.trim() } : {}) }),
+      request<LeaveRequest>("POST", "/v1/leave/requests", { leaveTypeId: offset.leaveTypeId, startDate: f.date, endDate: f.date, ...when, ...(f.reason.trim() ? { reason: f.reason.trim() } : {}) }),
     );
-    if (r !== undefined) onDone(`Offset request sent for ${fmtDate(f.date)} (${r.days} ${Number(r.days) === 1 ? "day" : "days"}).`);
+    if (r !== undefined) onDone(`Offset request sent for ${fmtDate(f.date)} (${leaveAmount(r.days, r.unit)}).`);
   }
+  const parts = [...(inHours ? [{ value: "hours", label: "Some hours (from a time to a time)" }] : []), { value: "full", label: "Whole day" }, { value: "am", label: "Morning only" }, { value: "pm", label: "Afternoon only" }];
   return (
     <Dialog title="File offset" onClose={onClose}>
       <Form label="File offset" onSubmit={save}>
-        <TextField label="Date" type="date" value={f.date} onChange={(v) => setF({ ...f, date: v })} required hint={`${trimNum(Number(offset.available || 0))} offset days to use`} />
-        <SelectField label="Which part of the day" value={f.part} onChange={(v) => setF({ ...f, part: v })} options={[{ value: "full", label: "Whole day" }, { value: "am", label: "Morning only" }, { value: "pm", label: "Afternoon only" }]} />
+        <TextField label="Date" type="date" value={f.date} onChange={(v) => setF({ ...f, date: v })} required hint={`${leaveAmount(offset.available || 0, offset.unit)} of offset to use`} />
+        <SelectField label="How much" value={f.part} onChange={(v) => setF({ ...f, part: v })} options={parts} />
+        {f.part === "hours" ? (
+          <div className="row top">
+            <TextField label="From" type="time" value={f.from} onChange={(v) => setF({ ...f, from: v })} required />
+            <TextField label="To" type="time" value={f.to} onChange={(v) => setF({ ...f, to: v })} required />
+          </div>
+        ) : null}
         <Field label="Reason (optional)">{(p) => <textarea {...p} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} rows={2} maxLength={500} />}</Field>
         <ErrorNote error={act.error} />
         <div className="row">

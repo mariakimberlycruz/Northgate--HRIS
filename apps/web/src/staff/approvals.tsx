@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { request, type DirectoryItem, type LeaveRequest, type Task } from "../api";
+import { leaveAmount, request, type DirectoryItem, type LeaveRequest, type Task } from "../api";
 import { Dialog, SubNav, statusLabel, StatusPill } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, messageOf, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { Icon } from "../icons";
@@ -116,7 +116,7 @@ export function ApprovalsInboxPage({ instance }: { instance?: string | null } = 
     if (t.entityType === "leave_request" && d?.leave[t.entityId]) {
       const r = d.leave[t.entityId]!;
       const who = name.get(r.employeeId) ?? "A team member";
-      const what = `${fmtRange(r.startDate, r.endDate)}, ${r.days} ${Number(r.days) === 1 ? "day" : "days"}`;
+      const what = `${fmtRange(r.startDate, r.endDate)}, ${leaveAmount(r.days, r.unit)}${r.startTime && r.endTime ? `, ${r.startTime} to ${r.endTime}` : ""}`;
       return { who, kind: "leave", title: `${who}: ${r.leaveType} leave`, what: `${r.leaveType} leave · ${what}`, reason: r.reason ?? null, lines: [what] };
     }
     if (t.entityType === "overtime_request" && d?.overtime[t.entityId]) {

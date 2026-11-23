@@ -5,7 +5,7 @@ import type { Me } from "../lib/access";
 import { download, readPicked, request } from "../lib/api";
 import { fmtDate, qs, statusLabel, todayIso } from "../lib/format";
 import { go, swap } from "../lib/nav";
-import { Badge, Body, Button, Card, Check, Confirm, DateField, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, MultiCheck, Note, Pager, RowWrap, Segments, SelectField, Sheet, statusTone, T, TextField, useAction, useDebounced, useLoad } from "../ui/kit";
+import { Badge, Body, Button, Card, Check, Confirm, DateField, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, MultiCheck, Note, Pager, RowWrap, Segments, SelectField, Sheet, statusTone, T, TextField, useAction, useDebounced, useLoad, IconButton } from "../ui/kit";
 import { nameIn, orgOpts, useOrg, type OrgLists } from "../ui/shared";
 
 // Employees: the list, the profile (personal, employment history, compensation, documents), create and edit with effective dates,
@@ -27,6 +27,8 @@ export interface Employment {
   reason: string | null;
 }
 export interface Employee {
+  /** Overtime paid, taken as offset hours, or their choice (D270); missing means paid. */
+  overtimeHandling?: "paid" | "offset" | "choice";
   id: string;
   employeeNo: string;
   companyId: string | null;
@@ -221,7 +223,7 @@ function PersonalTab({ me, emp, org, reload }: { me: Me; emp: Employee; org: Org
   return (
     <>
       <Card title="Personal details" right={me.permissions.includes("employee.manage") ? <Button small label="Edit" onPress={() => setEditing(true)} /> : null}>
-        <Facts rows={[["Name", fullName(emp)], ["Work email", emp.emailWork], ["Mobile", emp.mobile], ["Birth date", emp.birthDate ? fmtDate(emp.birthDate) : null], ["Sex", emp.sex === "F" ? "Female" : emp.sex === "M" ? "Male" : null], ["Civil status", emp.civilStatus ? statusLabel(emp.civilStatus) : null]]} />
+        <Facts rows={[["Name", fullName(emp)], ["Work email", emp.emailWork], ["Mobile", emp.mobile], ["Birth date", emp.birthDate ? fmtDate(emp.birthDate) : null], ["Sex", emp.sex === "F" ? "Female" : emp.sex === "M" ? "Male" : null], ["Civil status", emp.civilStatus ? statusLabel(emp.civilStatus) : null], ["Overtime", OT_HANDLING[emp.overtimeHandling ?? "paid"] ?? "Paid"]]} />
       </Card>
       <Card title="Current employment">
         <Facts rows={[["Employment type", e ? statusLabel(e.employmentType) : null], ["Position", nameIn(org?.positions, e?.positionId)], ["Department", nameIn(org?.departments, e?.departmentId)], ["Branch", nameIn(org?.branches, e?.branchId)], ["Cost centre", nameIn(org?.["cost-centers"], e?.costCenterId)], ["Job grade", nameIn(org?.["job-grades"], e?.jobGradeId)]]} />
@@ -269,12 +271,17 @@ export function RevealSheet({ employeeId, onClose, only }: { employeeId: string;
   );
 }
 
+/** Overtime paid, taken as offset hours, or the person's choice per request (D270). */
+const OT_HANDLING: Record<string, string> = { paid: "Paid", offset: "Offset hours only, never paid", choice: "Their choice each time (pay or offset)" };
+
 function EditPersonalSheet({ emp, onClose, onSaved }: { emp: Employee; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({ firstName: emp.firstName, middleName: emp.middleName ?? "", lastName: emp.lastName, emailWork: emp.emailWork, mobile: emp.mobile ?? "", civilStatus: emp.civilStatus ?? "" });
   const [gov, setGov] = useState(blankGov);
+  const [ot, setOt] = useState<string>(emp.overtimeHandling ?? "paid");
   const act = useAction();
   async function save() {
     const body: Record<string, unknown> = {};
+    if (ot !== (emp.overtimeHandling ?? "paid")) body["overtimeHandling"] = ot;
     if (f.firstName.trim() !== emp.firstName) body["firstName"] = f.firstName.trim();
     if (f.lastName.trim() !== emp.lastName) body["lastName"] = f.lastName.trim();
     if (f.emailWork.trim() !== emp.emailWork) body["emailWork"] = f.emailWork.trim();
@@ -295,6 +302,7 @@ function EditPersonalSheet({ emp, onClose, onSaved }: { emp: Employee; onClose: 
       <TextField label="Work email" value={f.emailWork} onChange={(v) => setF({ ...f, emailWork: v })} keyboard="email-address" autoCapitalize="none" />
       <TextField label="Mobile" value={f.mobile} onChange={(v) => setF({ ...f, mobile: v })} keyboard="phone-pad" />
       <SelectField label="Civil status" value={f.civilStatus} onChange={(v) => setF({ ...f, civilStatus: v })} options={opts(["single", "married", "widowed", "separated"])} empty="Not set" />
+      <SelectField label="Overtime" value={ot} onChange={setOt} options={Object.entries(OT_HANDLING).map(([value, label]) => ({ value, label }))} hint="Offset: approved overtime is added to their offset hours to take as time off, and is not paid." />
       <T v="muted">To replace a government number, type the new one. Leave a box empty to keep what is on file.</T>
       {Object.keys(gov).map((k) => (
         <TextField key={k} label={`New ${GOV_LABELS[k] ?? k}`} value={gov[k as keyof typeof gov]} onChange={(v) => setGov((s) => ({ ...s, [k]: v }))} autoCapitalize="none" />
@@ -468,7 +476,7 @@ function DocumentsTab({ me, emp }: { me: Me; emp: Employee }) {
         <LoadState l={docs} what="documents" empty="No documents yet." isEmpty={(d) => d.documents.length === 0} />
         <List>
           {docs.data?.documents.map((d) => (
-            <Item key={d.id} title={d.title} sub={`${statusLabel(d.docType)} · version ${d.currentVersion}${d.expiresOn ? ` · expires ${fmtDate(d.expiresOn)}` : ""}`} right={<View style={{ gap: 6 }}><Button small icon="download-outline" label="Get" a11y={`Download ${d.title}`} onPress={() => setOpen(d)} />{canManage ? <Button small kind="ghost" label="New version" a11y={`Upload a new version of ${d.title}`} onPress={() => setUpload({ versionOf: d })} /> : null}</View>} />
+            <Item key={d.id} title={d.title} sub={`${statusLabel(d.docType)} · version ${d.currentVersion}${d.expiresOn ? ` · expires ${fmtDate(d.expiresOn)}` : ""}`} right={<View style={{ gap: 6 }}><IconButton icon="download-outline" label={`Download ${d.title}`} onPress={() => setOpen(d)} />{canManage ? <Button small kind="ghost" label="New version" a11y={`Upload a new version of ${d.title}`} onPress={() => setUpload({ versionOf: d })} /> : null}</View>} />
           ))}
         </List>
       </Card>

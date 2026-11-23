@@ -3,3 +3,4 @@ export * from "./service.js";
 export * from "./outputs.js";
 export * from "./files.js";
 export * from "./payslip.js";
+export * from "./release.js";

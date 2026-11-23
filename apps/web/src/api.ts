@@ -243,13 +243,21 @@ export interface Me {
   displayName: string | null;
   roles: string[];
   permissions: string[];
-  employee: { id: string; employeeNo: string; name: string; department: string | null; position: string | null; clocksInOut?: boolean; celebrateBirthday?: boolean } | null;
+  employee: {
+    id: string; employeeNo: string; name: string; department: string | null; position: string | null; clocksInOut?: boolean; celebrateBirthday?: boolean;
+    /** Overtime paid, taken as offset hours, or the person's choice per request (D270). */
+    overtimeHandling?: "paid" | "offset" | "choice";
+  } | null;
   isManager: boolean;
 }
 export interface BalanceLine {
   leaveTypeId: string;
   code: string;
   name: string;
+  /** What the amounts are counted in (D270). Older servers send nothing: days. */
+  unit?: "days" | "hours";
+  /** The company's offset type, earned from overtime (D270). */
+  earnedFromOvertime?: boolean;
   balance: string;
   pending: string;
   available: string;
@@ -262,11 +270,24 @@ export interface LeaveRequest {
   startDate: string;
   endDate: string;
   dayPart: string;
+  /** The amount, in the type's unit. */
   days: string;
+  unit?: "days" | "hours";
+  /** Hours leave filed for part of one day (D270). */
+  startTime?: string | null;
+  endTime?: string | null;
   reason: string | null;
   status: "pending" | "approved" | "rejected" | "cancelled" | "expired";
   workflowInstanceId: string;
 }
+
+/** "1 day", "2.5 days", "1 hour", "3.5 hours": an amount of leave in its own unit (D270). */
+export const leaveAmount = (n: number | string, unit: string | undefined): string => {
+  const v = Number(n) || 0;
+  const s = Number.isInteger(v) ? String(v) : String(Number(v.toFixed(2)));
+  const word = unit === "hours" ? "hour" : "day";
+  return `${s} ${word}${v === 1 ? "" : "s"}`;
+};
 export interface Task {
   taskId: string;
   instanceId: string;

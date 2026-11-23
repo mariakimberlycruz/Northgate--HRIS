@@ -5,7 +5,7 @@ import type { Me } from "../lib/access";
 import { download, request } from "../lib/api";
 import { fmtDate, fmtInstant, qs, statusLabel } from "../lib/format";
 import { go } from "../lib/nav";
-import { Badge, Body, Button, Card, Check, Confirm, DateField, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, MultiCheck, Note, Pager, RowWrap, SecretBox, Segments, SelectField, Sheet, statusTone, T, TextField, useAction, useLoad } from "../ui/kit";
+import { Badge, Body, Button, Card, Check, Confirm, DateField, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, MultiCheck, Note, Pager, RowWrap, SecretBox, Segments, SelectField, Sheet, statusTone, T, TextField, useAction, useLoad, IconButton } from "../ui/kit";
 import { GenericRows } from "./payroll-setup";
 
 // Administration: reports and the dashboard, announcements, company settings, users and roles, rules and the Country Pack, integrations
@@ -76,7 +76,7 @@ export function ReportsScreen({ me }: { me: Me }) {
                   <RowWrap style={{ paddingBottom: 8 }}>
                     <Button small kind="primary" label="Run" a11y={`Run saved report: ${s.name}`} onPress={async () => { const out = await act.run(() => request<Result>("POST", `/v1/reports/saved/${s.id}/run`, {})); if (out && typeof out === "object") setResult(out); }} />
                     {canManage ? <Button small label="Schedule…" onPress={() => setScheduling(s)} /> : null}
-                    {canManage ? <Button small kind="ghost" label="Delete" a11y={`Delete saved report: ${s.name}`} onPress={() => setDeleting(s)} /> : null}
+                    {canManage ? <IconButton icon="trash-outline" label={`Delete saved report: ${s.name}`} onPress={() => setDeleting(s)} danger /> : null}
                   </RowWrap>
                 </View>
               ))}
@@ -98,7 +98,7 @@ export function ReportsScreen({ me }: { me: Me }) {
           <LoadState l={exports_} what="downloads" empty="No downloads yet." isEmpty={(d) => d.items.length === 0} />
           <List>
             {exports_.data?.items.map((e) => (
-              <Item key={e.id} title={titleOf(e.reportKey)} sub={`${e.format.toUpperCase()} · ${e.rowCount} rows · ${fmtDate(e.generatedAt)}`} right={<Button small icon="download-outline" label="Get" onPress={() => void act.run(() => download(`/v1/reports/exports/${e.id}/download`, `${e.reportKey}.${e.format}`))} />} />
+              <Item key={e.id} title={titleOf(e.reportKey)} sub={`${e.format.toUpperCase()} · ${e.rowCount} rows · ${fmtDate(e.generatedAt)}`} right={<IconButton icon="download-outline" label={`Download the stored ${e.format.toUpperCase()} of ${titleOf(e.reportKey)}`} onPress={() => void act.run(() => download(`/v1/reports/exports/${e.id}/download`, `${e.reportKey}.${e.format}`))} />} />
             ))}
           </List>
         </Card>
@@ -215,7 +215,7 @@ export function AnnouncementsScreen() {
         <LoadState l={list} what="announcements" empty="No announcements." isEmpty={(d) => d.items.length === 0} />
         <List>
           {list.data?.items.map((a) => (
-            <Item key={a.id} title={a.title} sub={`${a.audience === "managers" ? "Managers" : "Everyone"} · ${fmtDate(a.publishAt)} · ${a.expiresAt ? `until ${fmtDate(a.expiresAt)}` : "does not expire"}`} lines={[a.body]} right={<Button small kind="ghost" label="Delete" a11y={`Delete announcement: ${a.title}`} onPress={() => setRemoving(a)} />} />
+            <Item key={a.id} title={a.title} sub={`${a.audience === "managers" ? "Managers" : "Everyone"} · ${fmtDate(a.publishAt)} · ${a.expiresAt ? `until ${fmtDate(a.expiresAt)}` : "does not expire"}`} lines={[a.body]} right={<IconButton icon="trash-outline" label={`Delete announcement: ${a.title}`} onPress={() => setRemoving(a)} danger />} />
           ))}
         </List>
       </Card>
@@ -310,7 +310,7 @@ export function SettingsScreen({ me }: { me: Me }) {
         <LoadState l={templates} what="templates" />
         <List>
           {templates.data?.templates.map((t) => (
-            <Item key={t.key} title={t.key} sub={t.subject} badge={<Badge text={t.overridden ? "customised" : "standard"} tone={t.overridden ? "warn" : "muted"} />} right={isOwner ? <View style={{ gap: 6 }}><Button small label="Edit" a11y={`Edit template: ${t.key}`} onPress={() => setEdit(t)} />{t.overridden ? <Button small kind="ghost" label="Reset" a11y={`Reset template: ${t.key}`} onPress={() => setReset(t)} /> : null}</View> : null} />
+            <Item key={t.key} title={t.key} sub={t.subject} badge={<Badge text={t.overridden ? "customised" : "standard"} tone={t.overridden ? "warn" : "muted"} />} right={isOwner ? <View style={{ gap: 6 }}><IconButton icon="create-outline" label={`Edit template: ${t.key}`} onPress={() => setEdit(t)} />{t.overridden ? <Button small kind="ghost" label="Reset" a11y={`Reset template: ${t.key}`} onPress={() => setReset(t)} /> : null}</View> : null} />
           ))}
         </List>
       </Card>
@@ -758,7 +758,7 @@ function Webhooks() {
               <Item title={e.name} sub={e.url} lines={[e.topics.join(", ")]} right={<Badge text={e.active ? "active" : "off"} tone={e.active ? "accent" : "muted"} />} />
               <RowWrap style={{ paddingBottom: 8 }}>
                 <Button small label={e.active ? "Switch off" : "Switch on"} a11y={`${e.active ? "Switch off" : "Switch on"} ${e.name}`} busy={act.busy} onPress={() => void act.run(async () => { await request("PATCH", `/v1/integration/webhooks/${e.id}`, { active: !e.active }); eps.reload(); })} />
-                <Button small kind="ghost" label="Delete" a11y={`Delete ${e.name}`} onPress={() => setRemoving(e)} />
+                <IconButton icon="trash-outline" label={`Delete ${e.name}`} onPress={() => setRemoving(e)} danger />
               </RowWrap>
             </View>
           ))}

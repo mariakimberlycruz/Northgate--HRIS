@@ -7,10 +7,11 @@ interface FileResponse {
   setHeader(name: string, value: string | number): unknown;
   end(body: Buffer): unknown;
 }
-const sendPdf = (res: FileResponse, bytes: Uint8Array, fileName: string, inline = false) => {
+const sendPdf = (res: FileResponse, bytes: Uint8Array, fileName: string, inline = false) => sendFile(res, bytes, fileName, "application/pdf", inline);
+const sendFile = (res: FileResponse, bytes: Uint8Array, fileName: string, contentType: string, inline = false) => {
   const body = Buffer.from(bytes);
   res.status(200);
-  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Type", contentType);
   res.setHeader("Content-Length", body.length);
   res.setHeader("Content-Disposition", `${inline ? "inline" : "attachment"}; filename="${fileName.replace(/[^A-Za-z0-9._-]+/g, "_")}"`);
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -60,8 +61,9 @@ export class DocumentSettingsController {
 }
 
 /**
- * Certificates of employment (D182). An employee asks for their own (coe.request); HR issues or declines (coe.manage); the certified person
- * and HR download the PDF, drawn from what was frozen when it was issued.
+ * Certificates (D182, D284). An employee asks for their own (coe.request), of a type the company offers, with the documents it asks for; HR
+ * issues or declines (coe.manage); the certified person and HR download the certificate (a PDF drawn from what was frozen when it was
+ * issued, or the file HR uploaded) and the attached documents. Types are defined with document.manage.
  */
 @Controller("v1")
 export class CoeController {
@@ -111,6 +113,55 @@ export class CoeController {
   async pdf(@Param("id") id: string, @Req() req: HttpRequest, @Res() res: FileResponse) {
     const { principal } = authOf(req);
     const file = await this.s.coe.download(principal.tenantId, principal, id);
-    sendPdf(res, file.bytes, file.fileName);
+    sendFile(res, file.bytes, file.fileName, file.contentType);
+  }
+
+  @Get("coe/attachments/:id")
+  async attachment(@Param("id") id: string, @Req() req: HttpRequest, @Res() res: FileResponse) {
+    const { principal } = authOf(req);
+    const file = await this.s.coe.downloadAttachment(principal.tenantId, principal, id);
+    sendFile(res, file.bytes, file.fileName, file.contentType);
+  }
+
+  @Get("certificate-types")
+  async types(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.coe.listTypes(principal.tenantId, principal);
+  }
+
+  @Post("certificate-types")
+  @HttpCode(201)
+  async createType(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.coe.createType(principal.tenantId, principal, body);
+  }
+
+  @Post("certificate-types/preview")
+  @HttpCode(200)
+  async previewType(@Body() body: unknown, @Req() req: HttpRequest, @Res() res: FileResponse) {
+    const { principal } = authOf(req);
+    const f = await this.s.coe.previewType(principal.tenantId, principal, body);
+    sendFile(res, f.bytes, f.fileName, f.contentType, f.contentType === "application/pdf");
+  }
+
+  /** A plain Word certificate with the fill-in fields in place (D286); ?salary=true adds the salary line. */
+  @Get("certificate-types/sample-template")
+  async sampleTemplate(@Query("salary") salary: string | undefined, @Req() req: HttpRequest, @Res() res: FileResponse) {
+    const { principal } = authOf(req);
+    const f = this.s.coe.sampleTemplate(principal.tenantId, principal, { salary });
+    sendFile(res, f.bytes, f.fileName, f.contentType);
+  }
+
+  @Get("certificate-types/:id/template")
+  async template(@Param("id") id: string, @Req() req: HttpRequest, @Res() res: FileResponse) {
+    const { principal } = authOf(req);
+    const f = await this.s.coe.templateFile(principal.tenantId, principal, id);
+    sendFile(res, f.bytes, f.fileName, f.contentType);
+  }
+
+  @Put("certificate-types/:id")
+  async updateType(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.coe.updateType(principal.tenantId, principal, id, body);
   }
 }

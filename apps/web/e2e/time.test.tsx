@@ -54,7 +54,7 @@ describe("HR: leave setup", () => {
     await p.type(p.field("Accrue from"), "2026-01-01");
     await p.click(p.button("Add policy"));
     await p.waitFor(() => p.text().includes("Vacation, everyone"), "the new policy");
-    expect(p.text()).toContain("15.00");
+    expect(p.text()).toContain("15 days"); // amounts are written with their unit (D270)
 
     await p.click(p.button("Add holiday…"));
     await p.type(p.field("Date"), "2030-12-25");
@@ -92,7 +92,7 @@ describe("HR: balances, ledger and adjustments", () => {
     await p.waitFor(() => p.host.querySelectorAll("select option").length > 2, "the employee list");
     await expectAccessible(p, "Leave balances and ledger");
     await p.choose(p.field("Employee"), W.emp.empId);
-    await p.waitFor(() => /15\.00/.test(p.text()), "the balances");
+    await p.waitFor(() => /15 days/.test(p.text()), "the balances");
     await p.waitFor(() => p.host.querySelector("table[aria-hidden]") === null && p.text().includes("Accrual"), "the ledger");
     await expectAccessible(p, "Leave balances and ledger");
 

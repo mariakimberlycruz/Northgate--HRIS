@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Dialog, StatusPill, statusLabel } from "./kit";
-import { ApiError, changeStartingPassword, download, login, request, type Announcement, type BalanceLine, type DirectoryItem, type LeaveRequest, type Me, type Notice, type Payslip, type Task } from "./api";
+import { Dialog, StatusPill, statusLabel, IconAction } from "./kit";
+import { ApiError, changeStartingPassword, download, leaveAmount, login, request, type Announcement, type BalanceLine, type DirectoryItem, type LeaveRequest, type Me, type Notice, type Payslip, type Task } from "./api";
 import { demoCode, DevSignIn } from "./devsignin";
 import { Enrollment } from "./staff/enroll";
 import { AnnouncementDialog, posterText } from "./staff/admin-settings";
@@ -305,8 +305,8 @@ export function HomePage({ me }: { me: Me }) {
           <ul className="plain">
             {balances.data?.balances.map((b) => (
               <li key={b.leaveTypeId}>
-                <strong>{b.name}</strong>: {b.available} days available
-                {b.pending !== "0.00" && b.pending !== "0" ? <span className="muted"> ({b.pending} waiting for approval)</span> : null}
+                <strong>{b.name}</strong>: {leaveAmount(b.available, b.unit)} available
+                {b.pending !== "0.00" && b.pending !== "0" ? <span className="muted"> ({leaveAmount(b.pending, b.unit)} waiting for approval)</span> : null}
               </li>
             ))}
           </ul>
@@ -347,6 +347,8 @@ interface MyOvertime {
   workflowInstanceId?: string | null;
   workDate: string;
   minutes: number;
+  /** Paid, or added to offset hours (D270). */
+  creditAs?: "pay" | "offset";
   reason: string | null;
   status: string;
 }
@@ -412,7 +414,6 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
   const offset = lines.find((b) => isOffsetType(b));
   const firstLeave = lines.find((b) => !isOffsetType(b))?.leaveTypeId ?? lines[0]?.leaveTypeId ?? "";
   const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, ""));
-  const days = (n: number) => `${num(n)} ${n === 1 ? "day" : "days"}`;
   const PART: Record<string, string> = { full: "whole day", am: "morning", pm: "afternoon" };
   const mins = (n: number) => `${Math.floor(n / 60)}h ${String(n % 60).padStart(2, "0")}m`;
 
@@ -422,7 +423,7 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
       kind: "leave",
       sortDate: r.startDate,
       when: fmtRange(r.startDate, r.endDate),
-      what: `${r.leaveType} · ${PART[r.dayPart] ?? "whole day"} · ${days(Number(r.days))}`,
+      what: `${r.leaveType} · ${r.startTime && r.endTime ? `${r.startTime} to ${r.endTime}` : (PART[r.dayPart] ?? "whole day")} · ${leaveAmount(r.days, r.unit)}`,
       reason: r.reason,
       status: r.status,
       cancel: r.status === "pending" || r.status === "approved" ? { path: `/v1/leave/requests/${r.id}/cancel`, label: `Cancel the request for ${fmtRange(r.startDate, r.endDate)}` } : null,
@@ -433,7 +434,7 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
       kind: "overtime",
       sortDate: o.workDate,
       when: fmtDate(o.workDate),
-      what: `Overtime of ${mins(o.minutes)}`,
+      what: `Overtime of ${mins(o.minutes)}${o.creditAs === "offset" ? " · as offset" : ""}`,
       reason: o.reason,
       status: o.status,
       cancel: o.status === "pending" ? { path: `/v1/attendance/overtime/${o.id}/cancel`, label: `Cancel the overtime request for ${fmtDate(o.workDate)}` } : null,
@@ -507,7 +508,7 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
                 <Icon name="leave" />
               </span>
               <span>
-                <b>Leave…</b>
+                <b>Leave</b>
                 <span>Vacation, sick and others</span>
               </span>
             </button>
@@ -518,7 +519,7 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
                 <Icon name="clock" />
               </span>
               <span>
-                <b>Overtime…</b>
+                <b>Overtime</b>
                 <span>Hours past your shift</span>
               </span>
             </button>
@@ -529,7 +530,7 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
                 <Icon name="edit" />
               </span>
               <span>
-                <b>Fix a punch…</b>
+                <b>Fix a punch</b>
                 <span>Missed or wrong time in or out</span>
               </span>
             </button>
@@ -540,7 +541,7 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
                 <Icon name="time" />
               </span>
               <span>
-                <b>Change schedule…</b>
+                <b>Change schedule</b>
                 <span>Another shift or a day off</span>
               </span>
             </button>
@@ -551,8 +552,8 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
                 <Icon name="swap" />
               </span>
               <span>
-                <b>Offset…</b>
-                <span>{num(Number(offset.available || 0))} days to use</span>
+                <b>Offset</b>
+                <span>{leaveAmount(offset.available || 0, offset.unit)} to use</span>
               </span>
             </button>
           ) : null}
@@ -570,19 +571,19 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
             const usedShare = total > 0 ? Math.max(0, Math.min(1, (total - left) / total)) : 1;
             return (
               <li key={b.leaveTypeId}>
-                <button type="button" className={`kpi leave-tile leave-c${i % 4}${left <= 0 ? " empty" : ""}`} onClick={() => askLeave(b.leaveTypeId)} aria-label={`Request ${b.name}: ${num(left)} left of ${days(total)}`}>
+                <button type="button" className={`kpi leave-tile leave-c${i % 4}${left <= 0 ? " empty" : ""}`} onClick={() => askLeave(b.leaveTypeId)} aria-label={`Request ${b.name}: ${num(left)}${b.unit === "hours" ? (left === 1 ? " hour" : " hours") : ""} left of ${leaveAmount(total, b.unit)}`}>
                   <span className="kpi-l">{b.name}</span>
                   <span className="kpi-v">
                     {num(left)}
-                    <span className="of"> left</span>
+                    <span className="of"> {b.unit === "hours" ? (left === 1 ? "hour" : "hours") : ""} left</span>
                   </span>
                   <svg className="leave-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true" focusable="false">
                     <rect className="leave-bar-track" x="0" y="0" width="100" height="6" rx="3" />
                     {waitingDays > 0 && total > 0 ? <rect className="leave-bar-wait" x="0" y="0" width={Math.min(100, (100 * (left + waitingDays)) / total)} height="6" rx="3" /> : null}
                     <rect className="leave-bar-fill" x="0" y="0" width={100 * (1 - usedShare)} height="6" rx="3" />
                   </svg>
-                  <span className="kpi-s">of {days(total)}</span>
-                  {waitingDays > 0 ? <span className="pill pill-warn leave-wait">{days(waitingDays)} waiting approval</span> : null}
+                  <span className="kpi-s">of {leaveAmount(total, b.unit)}</span>
+                  {waitingDays > 0 ? <span className="pill pill-warn leave-wait">{leaveAmount(waitingDays, b.unit)} waiting approval</span> : null}
                   <span className="leave-tile-go" aria-hidden="true">
                     Request <Icon name="chev" />
                   </span>
@@ -658,9 +659,7 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
                     </td>
                     <td className="leave-act">
                       {r.cancel ? (
-                        <button type="button" className="small" onClick={() => void cancel(r.cancel!.path)} aria-label={r.cancel.label}>
-                          Cancel
-                        </button>
+                        <IconAction icon="x" tip="Cancel" label={r.cancel.label} onClick={() => void cancel(r.cancel!.path)} />
                       ) : null}
                     </td>
                   </tr>
@@ -724,17 +723,29 @@ function LeaveRequestDialog({ balances, initialType, onClose, onDone }: { balanc
   const [start, setStart] = useState(todayIso());
   const [end, setEnd] = useState(todayIso());
   const [part, setPart] = useState("full");
+  const [from, setFrom] = useState("08:00");
+  const [to, setTo] = useState("12:00");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const chosen = balances.find((b) => b.leaveTypeId === typeId);
+  const inHours = chosen?.unit === "hours";
+  // a type counted in hours can be filed from a time to a time on one day (D270); its balance shows in hours
+  const byTime = inHours && part === "hours";
+  useEffect(() => {
+    if (!inHours && part === "hours") setPart("full");
+  }, [inHours, part]);
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const r = await request<LeaveRequest>("POST", "/v1/leave/requests", { leaveTypeId: typeId, startDate: start, endDate: end, ...(part !== "full" ? { dayPart: part } : {}), ...(reason.trim() ? { reason: reason.trim() } : {}) });
-      onDone(`Your request for ${r.days} ${Number(r.days) === 1 ? "day" : "days"} (${fmtRange(r.startDate, r.endDate)}) was sent to your manager.`);
+      const body = byTime
+        ? { leaveTypeId: typeId, startDate: start, endDate: start, startTime: from, endTime: to }
+        : { leaveTypeId: typeId, startDate: start, endDate: end, ...(part !== "full" ? { dayPart: part } : {}) };
+      const r = await request<LeaveRequest>("POST", "/v1/leave/requests", { ...body, ...(reason.trim() ? { reason: reason.trim() } : {}) });
+      const when = r.startTime && r.endTime ? `${fmtRange(r.startDate, r.endDate)}, ${r.startTime} to ${r.endTime}` : fmtRange(r.startDate, r.endDate);
+      onDone(`Your request for ${leaveAmount(r.days, r.unit)} (${when}) was sent to your manager.`);
     } catch (err) {
       setError(messageOf(err));
       setBusy(false);
@@ -743,30 +754,39 @@ function LeaveRequestDialog({ balances, initialType, onClose, onDone }: { balanc
   return (
     <Dialog title="Request leave" onClose={onClose}>
       <form onSubmit={submit} noValidate className="leave-form">
-        <Field label="Type of leave" {...(chosen && Number(chosen.pending || 0) > 0 ? { hint: `${chosen.pending} days of this type are already waiting approval` } : {})}>
+        <Field label="Type of leave" {...(chosen && Number(chosen.pending || 0) > 0 ? { hint: `${leaveAmount(chosen.pending, chosen.unit)} of this type already waiting approval` } : {})}>
           {(p) => (
             <select {...p} value={typeId} onChange={(e) => setType(e.target.value)} required>
               {balances.map((b) => (
                 <option key={b.leaveTypeId} value={b.leaveTypeId}>
-                  {b.name} ({b.available} days available)
+                  {b.name} ({leaveAmount(b.available, b.unit)} available)
                 </option>
               ))}
             </select>
           )}
         </Field>
-        <div className="leave-form-row">
-          <Field label="From">{(p) => <input {...p} type="date" value={start} onChange={(e) => { setStart(e.target.value); if (e.target.value > end) setEnd(e.target.value); }} required />}</Field>
-          <Field label="To">{(p) => <input {...p} type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} required />}</Field>
-        </div>
-        <Field label="Which part of the day" hint="Half days only apply to a single day, where the leave type allows them">
+        <Field label="How much" hint={inHours ? "This leave is counted in hours. Whole days count each day's shift hours." : "Half days only apply to a single day, where the leave type allows them"}>
           {(p) => (
             <select {...p} value={part} onChange={(e) => setPart(e.target.value)}>
-              <option value="full">Whole day</option>
+              {inHours ? <option value="hours">Some hours (from a time to a time)</option> : null}
+              <option value="full">Whole day{byTime ? "" : "s"}</option>
               <option value="am">Morning only</option>
               <option value="pm">Afternoon only</option>
             </select>
           )}
         </Field>
+        {byTime ? (
+          <div className="leave-form-row">
+            <Field label="Date">{(p) => <input {...p} type="date" value={start} onChange={(e) => { setStart(e.target.value); setEnd(e.target.value); }} required />}</Field>
+            <Field label="From">{(p) => <input {...p} type="time" value={from} onChange={(e) => setFrom(e.target.value)} required />}</Field>
+            <Field label="To">{(p) => <input {...p} type="time" value={to} onChange={(e) => setTo(e.target.value)} required />}</Field>
+          </div>
+        ) : (
+          <div className="leave-form-row">
+            <Field label="From">{(p) => <input {...p} type="date" value={start} onChange={(e) => { setStart(e.target.value); if (e.target.value > end) setEnd(e.target.value); }} required />}</Field>
+            <Field label="To">{(p) => <input {...p} type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} required />}</Field>
+          </div>
+        )}
         <Field label="Reason (optional)">{(p) => <textarea {...p} value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />}</Field>
         <ErrorNote error={error} />
         <div className="row">
@@ -836,7 +856,7 @@ export function ApprovalsPage() {
               <h2 className="h3">{d ? `${who}: ${d.leaveType} leave` : t.entityType.replace(/_/g, " ")}</h2>
               {d ? (
                 <p>
-                  {fmtRange(d.startDate, d.endDate)}, {d.days} {Number(d.days) === 1 ? "day" : "days"}
+                  {fmtRange(d.startDate, d.endDate)}, {leaveAmount(d.days, d.unit)}
                   {d.reason ? <><br /><span className="muted">Reason: {d.reason}</span></> : null}
                 </p>
               ) : (
@@ -945,9 +965,7 @@ export function PayslipsPage() {
                   <td>{fmtDate(p.payDate)}</td>
                   <td>{fmtRange(p.periodStart, p.periodEnd)}</td>
                   <td>
-                    <button type="button" onClick={() => get(p)} aria-label={`Download the payslip for ${fmtDate(p.payDate)}`}>
-                      Download
-                    </button>
+                    <IconAction icon="download" tip="Download" label={`Download the payslip for ${fmtDate(p.payDate)}`} onClick={() => get(p)} />
                   </td>
                 </tr>
               ))}

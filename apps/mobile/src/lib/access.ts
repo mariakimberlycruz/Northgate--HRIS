@@ -7,13 +7,21 @@ export interface Me {
   displayName: string | null;
   roles: string[];
   permissions: string[];
-  employee: { id: string; employeeNo: string; name: string; department: string | null; position: string | null } | null;
+  employee: {
+    id: string; employeeNo: string; name: string; department: string | null; position: string | null;
+    /** Overtime paid, taken as offset hours, or the person's choice per request (D270). */
+    overtimeHandling?: "paid" | "offset" | "choice";
+    /** False for a person who does not clock in and out; older servers send nothing, which means yes. */
+    clocksInOut?: boolean;
+  } | null;
   isManager: boolean;
 }
 
 export type Gate = (m: Me) => boolean;
 export const anyone: Gate = () => true;
 export const can = (...perms: string[]): Gate => (m) => perms.some((p) => m.permissions.includes(p));
+/** Same rule as the web app: an employee who clocks in and out and may punch (D273). */
+export const clocksInOut = (m: Me): boolean => m.employee !== null && m.employee.clocksInOut !== false && can("attendance.punch")(m);
 
 /** Roles whose work happens in the staff screens (see the web app for why "read" permissions alone are not enough). */
 export const STAFF_ROLES = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "auditor", "payroll_specialist", "platform_super_admin", "data_protection_officer"];

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { request } from "../api";
-import { Confirm, Dialog, Form, SubNav, TextField, statusLabel, useAction, StatusPill } from "../kit";
+import { Confirm, Dialog, Form, SubNav, TextField, statusLabel, useAction, StatusPill, IconAction } from "../kit";
 import { Card, DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
 
 // The integration screens (an owner only): API keys for other systems to read or write on the company's behalf, and webhooks that tell another
@@ -265,9 +265,7 @@ export function WebhooksPage() {
                       >
                         {e.active ? "Switch off" : "Switch on"}
                       </button>
-                      <button type="button" onClick={() => setRemoving(e)} aria-label={`Delete ${e.name}`}>
-                        Delete
-                      </button>
+                      <IconAction icon="trash" tip="Delete" label={`Delete ${e.name}`} onClick={() => setRemoving(e)} danger />
                     </div>
                   </td>
                 </tr>

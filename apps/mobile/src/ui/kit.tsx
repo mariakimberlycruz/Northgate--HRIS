@@ -249,8 +249,30 @@ export function Badge({ text, tone = "muted" }: { text: string; tone?: Tone }) {
   const t = toneColors(c, tone);
   return (
     <View style={{ backgroundColor: t.bg, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2, alignSelf: "flex-start" }}>
-      <Text style={{ color: t.fg, fontSize: 11.5, fontWeight: "600" }}>{text}</Text>
+      <Text style={{ color: t.fg, fontSize: 11.5, fontWeight: "600" }}>{badgeText(text)}</Text>
     </View>
+  );
+}
+/** Badges read the same as the website's (D287): sentence case, no underscores ("in_progress" → "In progress"). */
+export const badgeText = (s: string): string => s.replace(/_/g, " ").replace(/^./, (ch) => ch.toUpperCase());
+
+/** A row action as an icon-only button (D287), 40 px with a 44 px touch area: edit, remove, cancel, download… Its words are the
+ *  accessible name, so a screen reader still says what it does. Text buttons stay for a screen's main action. */
+export function IconButton({ icon, label, onPress, danger, disabled, busy }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; danger?: boolean; disabled?: boolean; busy?: boolean }) {
+  const { c } = useTheme();
+  const off = disabled || busy;
+  const fg = danger ? c.danger : c.muted;
+  return (
+    <Pressable
+      onPress={off ? undefined : onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!off, busy: !!busy }}
+      hitSlop={4}
+      style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? (danger ? c.dangerSoft : c.surface2) : "transparent", opacity: off ? 0.45 : 1 })}
+    >
+      {busy ? <ActivityIndicator size="small" color={fg} /> : <Ionicons name={icon} size={19} color={fg} />}
+    </Pressable>
   );
 }
 export const statusTone = (s: string): Tone =>

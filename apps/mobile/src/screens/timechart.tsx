@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
-import { request, type BalanceLine, type Correction, type LeaveRequest, type Overtime } from "../lib/api";
+import { leaveAmount, request, type BalanceLine, type Correction, type LeaveRequest, type Overtime } from "../lib/api";
 import { addDays, fmtDate, fmtTime, mins, qs, todayIso } from "../lib/format";
 import type { Day } from "../lib/ops";
 import { Badge, Button, Card, LoadState, RowWrap, Sheet, T, toneColors, useLoad, type Tone } from "../ui/kit";
@@ -329,7 +329,14 @@ function DaySheet({ r, d, today, nowMin, f, offset, canRequest, onClose, onFile 
       <T v="h3">File for this day</T>
       {canRequest ? <Button icon="create-outline" label={!r.timeIn ? "Fix a punch: add the missing time in" : !r.timeOut && !isToday ? "Fix a punch: add the missing time out" : "Fix a punch: correct a time in or out"} onPress={() => onFile("corr")} /> : null}
       {canRequest ? <Button icon="time-outline" label={extra > 0 ? `Overtime: ${mins(extra)} past your shift` : "Overtime: hours past your shift"} onPress={() => onFile("ot")} /> : null}
-      {offset ? <Button icon="swap-horizontal" label={offsetLeft > 0 ? `Offset: take this day off (${trimNum(offsetLeft)} days to use)` : "Offset: no days to use"} disabled={offsetLeft <= 0} onPress={() => onFile("offset")} /> : null}
+      {offset ? (
+        <Button
+          icon="swap-horizontal"
+          label={offsetLeft > 0 ? `Offset: ${offset.unit === "hours" ? "take time off" : "take this day off"} (${leaveAmount(offsetLeft, offset.unit)} to use)` : `Offset: no ${offset.unit === "hours" ? "hours" : "days"} to use`}
+          disabled={offsetLeft <= 0}
+          onPress={() => onFile("offset")}
+        />
+      ) : null}
       {canRequest && r.date >= addDays(today, -7) ? <Button icon="calendar-outline" label="Change my schedule for this day" onPress={() => onFile("sched")} /> : null}
       <Button kind="ghost" label="Close" onPress={onClose} />
     </Sheet>

@@ -68,7 +68,9 @@ export class ExportService {
       [employeeId],
     );
     const certificates = await tx.query(
-      `SELECT purpose, include_salary, status, reference_no, created_at, decided_at FROM coe_request WHERE employee_id = $1 AND deleted_at IS NULL ORDER BY created_at`,
+      `SELECT c.certificate_name, c.purpose, c.include_salary, c.status, c.reference_no, c.created_at, c.decided_at,
+              (SELECT array_agg(a.label ORDER BY a.position) FROM certificate_attachment a WHERE a.request_id = c.id AND a.role = 'requirement' AND a.deleted_at IS NULL) AS attached
+         FROM coe_request c WHERE c.employee_id = $1 AND c.deleted_at IS NULL ORDER BY c.created_at`,
       [employeeId],
     );
     const docs = await tx.query(
@@ -118,7 +120,7 @@ export class ExportService {
       payslips: slips.map((s) => ({ periodStart: s["ps"], periodEnd: s["pe"], payDate: s["pd"], status: s["status"], ...(values ? { gross: s["gross"], net: s["net"] } : {}) })),
       notices: notices.map((n) => ({ title: n["title"], at: iso(n["created_at"]), readAt: iso(n["read_at"]) })),
       consent: consent.map((c) => ({ purpose: c.purposeLabel, legalBasis: c.legalBasis, status: c.status, source: c.source, effectiveOn: c.effectiveOn, recordedAt: c.recordedAt })),
-      certificates: certificates.map((c) => ({ purpose: c["purpose"], salaryStated: c["include_salary"], status: c["status"], referenceNo: c["reference_no"], requestedAt: iso(c["created_at"]), decidedAt: iso(c["decided_at"]) })),
+      certificates: certificates.map((c) => ({ certificate: c["certificate_name"] ?? "Certificate of employment", purpose: c["purpose"], documentsAttached: c["attached"] ?? [], salaryStated: c["include_salary"], status: c["status"], referenceNo: c["reference_no"], requestedAt: iso(c["created_at"]), decidedAt: iso(c["decided_at"]) })),
       privacyRequests: requests.map((r) => ({ type: r["request_type"], status: r["status"], channel: r["channel"], receivedOn: r["recv"], dueOn: r["due"], decision: r["decision"] })),
       account: acct ? { email: acct["email"], status: acct["status"], twoStepEnrolled: Boolean(acct["mfa"]) } : null,
     };
@@ -146,7 +148,7 @@ export class ExportService {
     };
     const heads: Record<string, string> = {
       profile: "Profile", employment: "Employment history", compensation: "Pay", governmentIds: "Government numbers", documents: "Documents", leave: "Leave", attendance: "Time and attendance", payslips: "Payslips",
-      notices: "Notices sent to you", consent: "Consent and legal basis", privacyRequests: "Privacy requests", certificates: "Certificates of employment", account: "Sign-in account",
+      notices: "Notices sent to you", consent: "Consent and legal basis", privacyRequests: "Privacy requests", certificates: "Certificates", account: "Sign-in account",
     };
     for (const k of SECTIONS) {
       lines.push(`== ${heads[k]} ==`);

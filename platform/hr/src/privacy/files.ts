@@ -29,7 +29,8 @@ export interface FileDeps extends PrivacyDeps {
 }
 
 /**
- * Queues the removal of every stored file of a person: each version of their documents, their payslip files, and the report exports run from
+ * Queues the removal of every stored file of a person: each version of their documents, their payslip files, the files on their certificate
+ * requests, and the report exports run from
  * their account. Part of the erasure transaction. Other payroll outputs (register, bank file, journal, remittance, BIR data) are not
  * per-person files and are payroll records under the payroll hold: they are never queued.
  */
@@ -50,6 +51,16 @@ export async function queueFileRemovals(tx: Tx, runId: string, employeeId: strin
      RETURNING id`,
     [employeeId, runId, now],
   );
+  // documents attached to certificate requests, and certificates HR issued as a file (D284)
+  const certs = await tx.query(
+    `INSERT INTO stored_file_removal (id, tenant_id, employee_id, file_kind, source_id, storage_key, purge_run_id, requested_at)
+     SELECT gen_random_uuid(), a.tenant_id, c.employee_id, 'certificate_file', a.id, a.storage_key, $2, $3
+       FROM certificate_attachment a JOIN coe_request c ON c.id = a.request_id AND c.tenant_id = a.tenant_id
+      WHERE c.employee_id = $1
+     ON CONFLICT (tenant_id, file_kind, source_id) DO NOTHING
+     RETURNING id`,
+    [employeeId, runId, now],
+  );
   const exports = userId
     ? await tx.query(
         `INSERT INTO stored_file_removal (id, tenant_id, employee_id, file_kind, source_id, storage_key, purge_run_id, requested_at)
@@ -59,7 +70,7 @@ export async function queueFileRemovals(tx: Tx, runId: string, employeeId: strin
         [employeeId, userId, runId, now],
       )
     : [];
-  return docs.length + slips.length + exports.length;
+  return docs.length + slips.length + certs.length + exports.length;
 }
 
 /** Queues the removal of the stored files of report exports (a retention purge, or a replay of one). */

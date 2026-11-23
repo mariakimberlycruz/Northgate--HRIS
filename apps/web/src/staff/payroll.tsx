@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { download, request, type Me } from "../api";
-import { Banner, Confirm, Dialog, Form, SelectField, SubNav, TextField, peso, statusLabel, useAction, StatusPill } from "../kit";
+import { Banner, Confirm, Dialog, Form, SelectField, SubNav, TextField, peso, statusLabel, useAction, StatusPill, IconAction } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { usePeople } from "./shared";
+import { InfoTip } from "./infotip";
 import { PIPELINE, pipelineIndex, sumMoney } from "../ops";
 
 // 13b-3: payroll runs. Start a run, compute it, deal with the exceptions, see every line with the rule version and formula that produced
@@ -108,8 +109,20 @@ export function PayrollFrame({ me, children }: { me: Me; children: ReactNode }) 
       {state === null ? (
         <Banner>Could not check whether the Country Pack rules in use are verified. Treat everything on these screens as development only until a payroll specialist has verified them.</Banner>
       ) : state && state.length > 0 ? (
+        // one line on every payroll screen (D287); which rules sits behind the "i", so the warning stays and the page is not pushed down
         <Banner>
-          Country Pack rules in use are unverified ({state.length} {state.length === 1 ? "rule has" : "rules have"} not been checked by a payroll specialist: {state.join(", ")}). This is development use only: do not use these figures to pay anyone.
+          <span className="banner-text">
+            Country Pack rules in use are unverified ({state.length} not yet checked by a payroll specialist). Development use only: do not use these figures to pay anyone.
+          </span>
+          <InfoTip label="Which Country Pack rules are unverified" text="Rules" className="banner-tip">
+            <ul className="banner-list">
+              {state.map((r) => (
+                <li key={r}>
+                  <code>{r}</code>
+                </li>
+              ))}
+            </ul>
+          </InfoTip>
         </Banner>
       ) : null}
       {children}
@@ -745,9 +758,7 @@ export function OutputsPage({ me, id }: { me: Me; id: string }) {
                     <td>{Math.max(1, Math.round(o.sizeBytes / 1024))} KB</td>
                     <td>{fmtDate(o.generatedAt)}</td>
                     <td>
-                      <button type="button" aria-label={`Download ${o.label}`} onClick={() => void act.run(() => download(`/v1/payroll/outputs/${o.id}/download`, `${o.label.replace(/[^A-Za-z0-9._-]+/g, "_")}${ext(o.contentType)}`))}>
-                        Download
-                      </button>
+                      <IconAction icon="download" tip="Download" label={`Download ${o.label}`} onClick={() => void act.run(() => download(`/v1/payroll/outputs/${o.id}/download`, `${o.label.replace(/[^A-Za-z0-9._-]+/g, "_")}${ext(o.contentType)}`))} />
                     </td>
                   </tr>
                 ))

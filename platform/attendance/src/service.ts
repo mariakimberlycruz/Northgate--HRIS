@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
-import { accessLevel, businessDate, CsvError, loadScope, parseCsv, type HrScope } from "@northgate/platform-hr";
+import { accessLevel, businessDate, CsvError, CURRENT_EMPLOYMENT, loadScope, parseCsv, type HrScope } from "@northgate/platform-hr";
 import { authorize, type Principal } from "@northgate/platform-identity";
 import type { OutboxMessage, OutboxService } from "@northgate/platform-jobs";
 import type { WorkflowService } from "@northgate/platform-workflow";
@@ -58,10 +58,32 @@ const shiftInput = z
     restDays: z.array(z.number().int().min(0).max(6)).max(6).optional(),
   })
   .strict();
-const assignInput = z.object({ shiftId: z.string(), effectiveFrom: z.string(), effectiveTo: z.string().optional() }).strict();
+/** Editing a shift (D277): all of it but the code. restDays empty or null: the company's rest days. */
+const shiftUpdateInput = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    kind: z.enum(["fixed", "flexible"]),
+    start: z.string().regex(HM, "a time like 08:00"),
+    end: z.string().regex(HM, "a time like 17:00"),
+    breakMinutes: z.number().int().min(0).max(240).optional(),
+    graceMinutes: z.number().int().min(0).max(120).optional(),
+    requiredMinutes: z.number().int().min(1).max(1440).nullable().optional(),
+    restDays: z.array(z.number().int().min(0).max(6)).max(6).nullable().optional(),
+    active: z.boolean().optional(),
+  })
+  .strict();
+const assignInput =z.object({ shiftId: z.string(), effectiveFrom: z.string(), effectiveTo: z.string().optional() }).strict();
 const rosterInput = z.object({ workDate: z.string(), shiftId: z.string().nullable() }).strict();
 const punchInput = z.object({ direction: z.enum(["in", "out"]).optional(), deviceId: z.string().max(100).optional() }).strict();
-const otInput = z.object({ workDate: z.string(), minutes: z.number().int().min(1).max(720), reason: z.string().trim().max(500).optional() }).strict();
+const otInput = z
+  .object({
+    workDate: z.string(),
+    minutes: z.number().int().min(1).max(720),
+    reason: z.string().trim().max(500).optional(),
+    /** Paid, or added to the person's offset hours instead (D270). What may be chosen follows the person's overtime handling. */
+    creditAs: z.enum(["pay", "offset"]).optional(),
+  })
+  .strict();
 const corrInput = z
   .object({ workDate: z.string(), direction: z.enum(["in", "out"]), correctedAt: z.string(), reason: z.string().trim().min(1).max(500) })
   .strict();
@@ -102,6 +124,8 @@ export interface DayView {
   otMinutesAvailable: number;
   otMinutesApproved: number;
   ndMinutes: number;
+  /** Paid minutes of part-day leave (a half day or hours) on this day (D270). */
+  leaveMinutes: number;
   settingsVersion: number;
   locked: boolean;
   computedAt: string;
@@ -109,7 +133,7 @@ export interface DayView {
 const dayView = (r: Row): DayView => ({
   employeeId: r["employee_id"], workDate: r["work_s"], status: r["status"], dayType: r["day_type"], restDay: r["rest_day"], shiftId: r["shift_id"],
   scheduledMinutes: r["scheduled_minutes"], workedMinutes: r["worked_minutes"], lateMinutes: r["late_minutes"], undertimeMinutes: r["undertime_minutes"],
-  otMinutesAvailable: r["ot_minutes_available"], otMinutesApproved: r["ot_minutes_approved"], ndMinutes: r["nd_minutes"], settingsVersion: r["settings_version"],
+  otMinutesAvailable: r["ot_minutes_available"], otMinutesApproved: r["ot_minutes_approved"], ndMinutes: r["nd_minutes"], leaveMinutes: r["leave_minutes"] ?? 0, settingsVersion: r["settings_version"],
   locked: r["locked_at"] !== null, computedAt: (r["computed_at"] as Date).toISOString(),
 });
 const DAY_SQL = `SELECT d.*, to_char(d.work_date,'YYYY-MM-DD') AS work_s FROM attendance_day d`;
@@ -119,6 +143,8 @@ export interface OvertimeView {
   employeeId: string;
   workDate: string;
   minutes: number;
+  /** pay: paid in payroll; offset: added to the person's offset hours on approval and never paid (D270). */
+  creditAs: "pay" | "offset";
   reason: string | null;
   status: string;
   workflowInstanceId: string;
@@ -137,7 +163,50 @@ const OT_SQL = `SELECT o.*, to_char(o.work_date,'YYYY-MM-DD') AS work_s, e.user_
                   FROM overtime_request o JOIN employee e ON e.id = o.employee_id AND e.tenant_id = o.tenant_id`;
 const CORR_SQL = `SELECT c.*, to_char(c.work_date,'YYYY-MM-DD') AS work_s, e.user_id AS emp_user_id, e.company_id AS emp_company_id
                     FROM attendance_correction c JOIN employee e ON e.id = c.employee_id AND e.tenant_id = c.tenant_id`;
-const otView = (r: Row): OvertimeView => ({ id: r["id"], employeeId: r["employee_id"], workDate: r["work_s"], minutes: r["minutes"], reason: r["reason"], status: r["status"], workflowInstanceId: r["workflow_instance_id"] });
+const otView = (r: Row): OvertimeView => ({
+  id: r["id"], employeeId: r["employee_id"], workDate: r["work_s"], minutes: r["minutes"], creditAs: r["credit_as"], reason: r["reason"], status: r["status"], workflowInstanceId: r["workflow_instance_id"],
+});
+
+/** The company's offset leave type (D270), if one is set up and in use. */
+async function offsetTypeIn(tx: Tx): Promise<Row | null> {
+  const [t] = await tx.query(`SELECT id, unit FROM leave_type WHERE earned_from_overtime AND active AND deleted_at IS NULL`);
+  return t ?? null;
+}
+/** Overtime minutes as an amount of the offset type: hours, or days of the pay group's length. */
+async function offsetAmount(tx: Tx, type: Row, employeeId: string, workDate: string, minutes: number): Promise<string> {
+  // hours or days of leave, not money: rounded half up to hundredths from whole numbers
+  const hundredths = (num: number, den: number): string => (Math.round((num * 100) / den) / 100).toFixed(2);
+  if (type["unit"] === "hours") return hundredths(minutes, 60);
+  const [g] = await tx.query(
+    `SELECT g.hours_per_day FROM pay_group_member m JOIN pay_group g ON g.id = m.pay_group_id AND g.tenant_id = m.tenant_id
+      WHERE m.employee_id = $1 AND m.deleted_at IS NULL AND m.effective_from <= $2::date AND (m.effective_to IS NULL OR m.effective_to >= $2::date)`,
+    [employeeId, workDate],
+  );
+  if (!g) throw fail(409, "day_length_unknown", "The offset type is counted in days, and this person has no pay group to tell how long a day is. Count offset in hours instead.");
+  return hundredths(minutes, Math.round(Number(g["hours_per_day"]) * 60));
+}
+/**
+ * Approved leave on one day, as attendance needs it (D270): a whole day off, or paid minutes inside the day with where they sit, so late
+ * and undertime inside the leave are not counted. A half day sits in the first or second half of the fixed shift.
+ */
+function leaveOn(rows: Row[], shift: ShiftSpec | null): { onLeave: boolean; partialLeave: Array<{ startMin: number | null; endMin: number | null; minutes: number }> } {
+  const partialLeave: Array<{ startMin: number | null; endMin: number | null; minutes: number }> = [];
+  const paid = shift ? (shift.kind === "fixed" ? shift.endMin - shift.startMin - shift.breakMin : shift.requiredMin) : 0;
+  for (const l of rows) {
+    if (l["start_min"] !== null) {
+      const len = (l["end_min"] as number) - (l["start_min"] as number);
+      partialLeave.push({ startMin: l["start_min"], endMin: l["end_min"], minutes: paid > 0 ? Math.min(len, paid) : len });
+    } else if (l["day_part"] !== "full") {
+      const fixed = shift?.kind === "fixed" ? shift : null;
+      const mid = fixed ? fixed.startMin + Math.floor((fixed.endMin - fixed.startMin) / 2) : 0;
+      partialLeave.push({
+        startMin: fixed ? (l["day_part"] === "am" ? fixed.startMin : mid) : null, endMin: fixed ? (l["day_part"] === "am" ? mid : fixed.endMin) : null,
+        minutes: Math.floor(paid / 2),
+      });
+    } else return { onLeave: true, partialLeave: [] };
+  }
+  return { onLeave: false, partialLeave };
+}
 const corrView = (r: Row): CorrectionView => ({
   id: r["id"], employeeId: r["employee_id"], workDate: r["work_s"], direction: r["direction"], correctedAt: (r["corrected_at"] as Date).toISOString(), reason: r["reason"],
   status: r["status"], workflowInstanceId: r["workflow_instance_id"],
@@ -185,6 +254,33 @@ export interface AssignmentImportReport {
   rejected: number;
   rows: Array<{ line: number; employeeNo?: string; errors: string[] }>;
 }
+/** A whole team's schedule changed at once (D276): what happened to each person. */
+export interface TeamScheduleReport {
+  dryRun: boolean;
+  mode: "from" | "days";
+  total: number;
+  changed: number;
+  skipped: number;
+  people: Array<{ employeeId: string; employeeNo: string; name: string; outcome: "changed" | "skipped"; note?: string; keptDays?: string[] }>;
+}
+const MAX_TEAM = 1000;
+const teamInput = z.object({ by: z.enum(["department", "branch", "manager"]), id: z.string() }).strict();
+const teamScheduleInput = z.discriminatedUnion("mode", [
+  z
+    .object({ mode: z.literal("from"), team: teamInput, shiftId: z.string(), effectiveFrom: z.string(), exclude: z.array(z.string()).max(MAX_TEAM).optional(), dryRun: z.boolean().optional() })
+    .strict(),
+  z
+    .object({
+      mode: z.literal("days"),
+      team: teamInput,
+      days: z.array(z.object({ date: z.string(), shiftId: z.string().nullable() }).strict()).min(1).max(SCHEDULE_VIEW_DAYS, `at most ${SCHEDULE_VIEW_DAYS} days`),
+      replaceExisting: z.boolean().optional(),
+      exclude: z.array(z.string()).max(MAX_TEAM).optional(),
+      dryRun: z.boolean().optional(),
+    })
+    .strict(),
+]);
+
 class DryRunDone extends Error {
   constructor() {
     super("dry run");
@@ -345,6 +441,41 @@ export class AttendanceService {
     });
   }
 
+  /**
+   * Edits a shift (D277): everything but its code, which files and imports refer to. It applies to everyone on the shift. Days already
+   * computed keep their figures until they are recomputed (then the new hours are used); days payroll has locked never change.
+   * active: false takes it out of the pickers; people already on it stay on it.
+   */
+  async updateShift(tenantId: string, principal: Principal, shiftId: string, input: unknown): Promise<{ id: string; code: string }> {
+    this.manager(principal, tenantId);
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      if (!isUuid(shiftId)) throw notFound("Shift");
+      const [before] = await tx.query(`SELECT * FROM shift WHERE id = $1 AND deleted_at IS NULL`, [shiftId]);
+      if (!before) throw notFound("Shift");
+      const v = parseWith(shiftUpdateInput, input);
+      const start = parseHm(v.start);
+      const end0 = parseHm(v.end);
+      if (end0 === start) throw fail(400, "validation_error", "Invalid request: a shift cannot start and end at the same time.");
+      const end = end0 < start ? end0 + 1440 : end0;
+      if (v.kind === "flexible" && (v.requiredMinutes ?? null) === null) throw fail(400, "validation_error", "Invalid request: a flexible shift needs requiredMinutes.");
+      if (v.kind === "fixed" && (v.requiredMinutes ?? null) !== null) throw fail(400, "validation_error", "Invalid request: requiredMinutes is only for flexible shifts.");
+      if ((v.breakMinutes ?? 0) >= end - start) throw fail(400, "validation_error", "Invalid request: the break is as long as the shift.");
+      if (v.restDays && new Set(v.restDays).size !== v.restDays.length) throw fail(400, "validation_error", "Invalid request: a weekday appears twice.");
+      const rest = v.restDays && v.restDays.length > 0 ? [...v.restDays].sort() : null;
+      await tx.query(
+        `UPDATE shift SET name = $2, kind = $3, start_min = $4, end_min = $5, break_min = $6, grace_min = $7, required_min = $8, rest_days = $9, active = $10, updated_by = $11 WHERE id = $1`,
+        [shiftId, v.name, v.kind, start, end, v.breakMinutes ?? 0, v.graceMinutes ?? 0, v.requiredMinutes ?? null, rest, v.active ?? before["active"], principal.userId],
+      );
+      const pick = (r: Row) => ({ name: r["name"], kind: r["kind"], start: fmtHm(r["start_min"]), end: fmtHm(r["end_min"]), breakMinutes: r["break_min"], graceMinutes: r["grace_min"], requiredMinutes: r["required_min"], restDays: r["rest_days"], active: r["active"] });
+      await recordAudit(tx, {
+        tenantId, action: "shift.update", entity: "shift", entityId: shiftId, actorUserId: principal.userId, before: pick(before),
+        after: { name: v.name, kind: v.kind, start: v.start, end: v.end, breakMinutes: v.breakMinutes ?? 0, graceMinutes: v.graceMinutes ?? 0, requiredMinutes: v.requiredMinutes ?? null, restDays: rest, active: v.active ?? before["active"] },
+        occurredAt: this.d.clock.now(),
+      });
+      return { id: shiftId, code: before["code"] as string };
+    });
+  }
+
   async listShifts(tenantId: string, principal: Principal): Promise<{ items: Array<Record<string, unknown>> }> {
     this.anyone(principal, tenantId);
     const rows = await this.d.db.withTenant(tenantId, (tx) => tx.query(`SELECT * FROM shift WHERE deleted_at IS NULL ORDER BY code`));
@@ -481,6 +612,122 @@ export class AttendanceService {
         if (dryRun) throw new DryRunDone();
         // counts only (each assignment has its own entry)
         await recordAudit(tx, { tenantId, action: "shift_assignment.import", entity: "shift_assignment", entityId: tenantId, actorUserId: principal.userId, after: { total: report.total, imported: report.imported, rejected: report.rejected, dryRun: false }, occurredAt: this.d.clock.now() });
+      });
+    } catch (e) {
+      if (!(e instanceof DryRunDone)) throw e;
+    }
+    return report;
+  }
+
+  /**
+   * A whole team's schedule at once (D276): a department, a branch, or a manager's direct reports, as they are today.
+   *   from: a new regular shift from a date, one assignment per person (as "Assign a shift").
+   *   days: a list of days (a whole month, say), each a shift or a day off, written as one-day roster changes; after the last day each
+   *         person is back on their usual shift. A day a person already has changed is kept unless replaceExisting.
+   * People HR leaves out (exclude), or may not manage, are skipped and said. One person's problem never stops the others; a dry run keeps nothing.
+   */
+  async teamSchedule(tenantId: string, principal: Principal, input: unknown): Promise<TeamScheduleReport> {
+    this.manager(principal, tenantId);
+    const v = parseWith(teamScheduleInput, input);
+    const dryRun = v.dryRun === true;
+    if (!isUuid(v.team.id)) throw notFound(v.team.by === "manager" ? "Manager" : v.team.by === "branch" ? "Branch" : "Department");
+    if (v.mode === "from" && !isDate(v.effectiveFrom)) throw fail(400, "validation_error", "Invalid request: effectiveFrom must be a real date like 2026-12-01.");
+    const days = v.mode === "days" ? [...v.days].sort((a, b) => a.date.localeCompare(b.date)) : [];
+    if (v.mode === "days") {
+      if (days.some((d) => !isDate(d.date))) throw fail(400, "validation_error", "Invalid request: every day must be a real date like 2026-12-01.");
+      if (new Set(days.map((d) => d.date)).size !== days.length) throw fail(400, "validation_error", "Invalid request: a day appears twice.");
+      if (daysBetween(days[0]!.date, days[days.length - 1]!.date) + 1 > SCHEDULE_VIEW_DAYS) throw fail(400, "validation_error", `Invalid request: the days can span at most ${SCHEDULE_VIEW_DAYS} days.`);
+    }
+    const excluded = new Set(v.exclude ?? []);
+    const report: TeamScheduleReport = { dryRun, mode: v.mode, total: 0, changed: 0, skipped: 0, people: [] };
+    try {
+      await this.d.db.withTenant(tenantId, async (tx) => {
+        const today = this.today();
+        // the team must exist
+        const teamTable = v.team.by === "manager" ? "employee" : v.team.by;
+        if ((await tx.query(`SELECT 1 FROM ${teamTable} WHERE id = $1 AND deleted_at IS NULL`, [v.team.id])).length === 0) throw notFound(v.team.by === "manager" ? "Manager" : v.team.by === "branch" ? "Branch" : "Department");
+        // the shifts must exist
+        const shiftIds = v.mode === "from" ? [v.shiftId] : [...new Set(days.map((d) => d.shiftId).filter((s): s is string => s !== null))];
+        for (const s of shiftIds) {
+          if (!isUuid(s) || (await tx.query(`SELECT 1 FROM shift WHERE id = $1 AND deleted_at IS NULL`, [s])).length === 0) throw notFound("Shift");
+        }
+        const col = v.team.by === "manager" ? "manager_employee_id" : v.team.by === "branch" ? "branch_id" : "department_id";
+        const members = await tx.query(
+          `SELECT DISTINCT e.id, e.tenant_id, e.user_id, e.company_id, e.employee_no, e.first_name, e.last_name FROM employee e
+             JOIN employment m ON m.employee_id = e.id AND ${CURRENT_EMPLOYMENT("m", "$2")}
+            WHERE e.deleted_at IS NULL AND e.status IN ('active', 'on_leave') AND m.${col} = $1
+            ORDER BY e.last_name, e.first_name, e.employee_no`,
+          [v.team.id, today],
+        );
+        if (members.length > MAX_TEAM) throw fail(400, "validation_error", `This team has more than ${MAX_TEAM} people; use the shifts file instead.`);
+        const scope = await loadScope(tx, principal, today);
+        report.total = members.length;
+        for (const emp of members) {
+          const who = { employeeId: emp["id"] as string, employeeNo: emp["employee_no"] as string, name: `${emp["first_name"]} ${emp["last_name"]}` };
+          const skip = (note: string) => {
+            report.skipped++;
+            report.people.push({ ...who, outcome: "skipped", note });
+          };
+          if (excluded.has(who.employeeId)) {
+            skip("left out");
+            continue;
+          }
+          if (accessLevel(principal, "attendance.manage", this.resource(emp), scope) !== "full") {
+            skip("you may not set this person's shift");
+            continue;
+          }
+          await tx.query("SAVEPOINT team_row");
+          try {
+            let keptDays: string[] = [];
+            if (v.mode === "from") {
+              await this.assignIn(tx, tenantId, principal.userId, who.employeeId, v.shiftId, v.effectiveFrom);
+              if (v.effectiveFrom < today) await this.queueRecompute(tx, tenantId, who.employeeId, v.effectiveFrom, "team shift changed", principal.userId);
+            } else {
+              const lo = days[0]!.date;
+              const hi = days[days.length - 1]!.date;
+              if (!v.replaceExisting) {
+                const existing = new Set(
+                  (await tx.query(`SELECT to_char(work_date,'YYYY-MM-DD') AS d FROM roster_entry WHERE employee_id = $1 AND deleted_at IS NULL AND work_date BETWEEN $2::date AND $3::date`, [who.employeeId, lo, hi])).map((r) => r["d"] as string),
+                );
+                keptDays = days.filter((d) => existing.has(d.date)).map((d) => d.date);
+              }
+              const kept = new Set(keptDays);
+              const write = days.filter((d) => !kept.has(d.date));
+              for (const d of write) {
+                await tx.query(
+                  `INSERT INTO roster_entry (id, tenant_id, employee_id, work_date, shift_id, created_by) VALUES ($1,$2,$3,$4::date,$5,$6)
+                   ON CONFLICT (tenant_id, employee_id, work_date) DO UPDATE SET shift_id = EXCLUDED.shift_id, deleted_at = NULL, updated_by = EXCLUDED.created_by`,
+                  [newId(), tenantId, who.employeeId, d.date, d.shiftId, principal.userId],
+                );
+              }
+              if (write.length > 0) {
+                await recordAudit(tx, {
+                  tenantId, action: "roster_entry.team_set", entity: "employee", entityId: who.employeeId, actorUserId: principal.userId,
+                  after: { team: v.team, from: lo, to: hi, days: write.length, kept: keptDays.length, replaceExisting: v.replaceExisting === true }, occurredAt: this.d.clock.now(),
+                });
+                if (write[0]!.date < today) await this.queueRecompute(tx, tenantId, who.employeeId, write[0]!.date, "team schedule changed", principal.userId);
+              }
+              if (write.length === 0) {
+                await tx.query("RELEASE SAVEPOINT team_row");
+                skip("every day is already changed for this person");
+                continue;
+              }
+            }
+            await tx.query("RELEASE SAVEPOINT team_row");
+            report.changed++;
+            report.people.push({ ...who, outcome: "changed", ...(keptDays.length > 0 ? { keptDays } : {}) });
+          } catch (err) {
+            await tx.query("ROLLBACK TO SAVEPOINT team_row");
+            if (!(err instanceof DomainError)) throw err;
+            skip(err.code === "overlapping_assignment" ? "already has a shift change planned from a later date" : err.message.replace(/^Invalid request:\s*/, ""));
+          }
+        }
+        if (dryRun) throw new DryRunDone();
+        // counts only (each person has their own entry)
+        await recordAudit(tx, {
+          tenantId, action: "team_schedule.apply", entity: v.team.by, entityId: v.team.id, actorUserId: principal.userId,
+          after: { mode: v.mode, total: report.total, changed: report.changed, skipped: report.skipped }, occurredAt: this.d.clock.now(),
+        });
       });
     } catch (e) {
       if (!(e instanceof DryRunDone)) throw e;
@@ -698,9 +945,11 @@ export class AttendanceService {
       (await tx.query(`SELECT to_char(holiday_date,'YYYY-MM-DD') AS d, day_type FROM holiday WHERE deleted_at IS NULL AND holiday_date BETWEEN $1::date AND $2::date`, [from, to])).map((r) => [r["d"] as string, r["day_type"] as HolidayType]),
     );
     const otMinutes = new Map<string, number>();
-    for (const r of await tx.query(`SELECT to_char(work_date,'YYYY-MM-DD') AS d, SUM(minutes)::int AS m FROM overtime_request WHERE employee_id = $1 AND status = 'approved' AND deleted_at IS NULL AND work_date BETWEEN $2::date AND $3::date GROUP BY work_date`, [emp["id"], from, to])) otMinutes.set(r["d"], r["m"]);
+    // overtime taken as offset was credited as leave when approved (D270), so it is never paid: only paid overtime counts here
+    for (const r of await tx.query(`SELECT to_char(work_date,'YYYY-MM-DD') AS d, SUM(minutes)::int AS m FROM overtime_request WHERE employee_id = $1 AND status = 'approved' AND credit_as = 'pay' AND deleted_at IS NULL AND work_date BETWEEN $2::date AND $3::date GROUP BY work_date`, [emp["id"], from, to])) otMinutes.set(r["d"], r["m"]);
     const leaves = await tx.query(
-      `SELECT to_char(start_date,'YYYY-MM-DD') AS s, to_char(end_date,'YYYY-MM-DD') AS e FROM leave_request WHERE employee_id = $1 AND status = 'approved' AND deleted_at IS NULL AND start_date <= $3::date AND end_date >= $2::date`,
+      `SELECT to_char(start_date,'YYYY-MM-DD') AS s, to_char(end_date,'YYYY-MM-DD') AS e, day_part, start_min, end_min FROM leave_request
+        WHERE employee_id = $1 AND status = 'approved' AND deleted_at IS NULL AND start_date <= $3::date AND end_date >= $2::date`,
       [emp["id"], from, to],
     );
     const punches = (
@@ -737,7 +986,8 @@ export class AttendanceService {
       const b = byDate.get(date) ?? { sessions: [], openIns: [], orphanOuts: [] };
       const input = {
         date, shift: sched.shift ? specOf(sched.shift) : null, restDay: sched.restDay, holiday: holidays.get(date) ?? null, sessions: b.sessions, openIns: b.openIns,
-        orphanOuts: b.orphanOuts, approvedOtMin: otMinutes.get(date) ?? 0, onLeave: leaves.some((l) => l["s"] <= date && l["e"] >= date), isPast: date < today,
+        orphanOuts: b.orphanOuts, approvedOtMin: otMinutes.get(date) ?? 0, isPast: date < today,
+        ...leaveOn(leaves.filter((l) => l["s"] <= date && l["e"] >= date), sched.shift ? specOf(sched.shift) : null),
         nd: { startMin: settings.ndStartMin, endMin: settings.ndEndMin },
       };
       const r: DayResult = computeDay(input);
@@ -753,14 +1003,14 @@ export class AttendanceService {
       if (old && old["inputs_hash"] === hash) continue;
       await tx.query(
         `INSERT INTO attendance_day (id, tenant_id, employee_id, work_date, shift_id, scheduled_minutes, worked_minutes, late_minutes, undertime_minutes, ot_minutes_available,
-                                     ot_minutes_approved, nd_minutes, day_type, rest_day, status, settings_version, inputs_hash, computed_at)
-         VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+                                     ot_minutes_approved, nd_minutes, day_type, rest_day, status, settings_version, inputs_hash, computed_at, leave_minutes)
+         VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
          ON CONFLICT (tenant_id, employee_id, work_date) DO UPDATE SET shift_id = EXCLUDED.shift_id, scheduled_minutes = EXCLUDED.scheduled_minutes, worked_minutes = EXCLUDED.worked_minutes,
            late_minutes = EXCLUDED.late_minutes, undertime_minutes = EXCLUDED.undertime_minutes, ot_minutes_available = EXCLUDED.ot_minutes_available,
            ot_minutes_approved = EXCLUDED.ot_minutes_approved, nd_minutes = EXCLUDED.nd_minutes, day_type = EXCLUDED.day_type, rest_day = EXCLUDED.rest_day, status = EXCLUDED.status,
-           settings_version = EXCLUDED.settings_version, inputs_hash = EXCLUDED.inputs_hash, computed_at = EXCLUDED.computed_at`,
+           settings_version = EXCLUDED.settings_version, inputs_hash = EXCLUDED.inputs_hash, computed_at = EXCLUDED.computed_at, leave_minutes = EXCLUDED.leave_minutes`,
         [newId(), tenantId, emp["id"], date, sched.shift?.["id"] ?? null, r.scheduledMinutes, r.workedMinutes, r.lateMinutes, r.undertimeMinutes, r.otAvailableMinutes, r.otApprovedMinutes,
-         r.ndMinutes, r.dayType, r.restDay, r.status, settings.version, hash, now],
+         r.ndMinutes, r.dayType, r.restDay, r.status, settings.version, hash, now, r.leaveMinutes],
       );
       result.changed++;
     }
@@ -913,11 +1163,18 @@ export class AttendanceService {
       if (v.workDate < emp["hired_s"]) throw fail(400, "validation_error", "Invalid request: the date is before the hire date.");
       if (daysBetween(this.today(), v.workDate) > 31) throw fail(400, "validation_error", "Invalid request: overtime can be requested at most 31 days ahead.");
       await this.needWorkflow(tx, "overtime_request");
+      // paid, offset or the person's choice, per employee (D270): offset-only people never have overtime paid, paid-only people cannot bank it
+      const handling = (emp["overtime_handling"] ?? "paid") as "paid" | "offset" | "choice";
+      const creditAs = handling === "offset" ? "offset" : handling === "paid" ? "pay" : (v.creditAs ?? "pay");
+      if (v.creditAs !== undefined && v.creditAs !== creditAs) {
+        throw fail(422, "credit_not_allowed", handling === "offset" ? "Your overtime is taken as offset hours, not paid." : "Your overtime is paid; it cannot be taken as offset hours.");
+      }
+      if (creditAs === "offset" && !(await offsetTypeIn(tx))) throw fail(409, "no_offset_type", "HR has not set up a leave type for offset yet, so overtime cannot be taken as offset.");
       const id = newId();
-      await tx.query(`INSERT INTO overtime_request (id, tenant_id, employee_id, work_date, minutes, reason, created_by) VALUES ($1,$2,$3,$4::date,$5,$6,$7)`, [id, tenantId, emp["id"], v.workDate, v.minutes, v.reason ?? null, principal.userId]);
-      const inst = await this.d.workflow.submit(tx, { tenantId, definitionKey: "overtime_request", entityType: "overtime_request", entityId: id, requesterUserId: principal.userId, payload: { minutes: v.minutes, workDate: v.workDate, employeeId: emp["id"] } });
+      await tx.query(`INSERT INTO overtime_request (id, tenant_id, employee_id, work_date, minutes, reason, credit_as, created_by) VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8)`, [id, tenantId, emp["id"], v.workDate, v.minutes, v.reason ?? null, creditAs, principal.userId]);
+      const inst = await this.d.workflow.submit(tx, { tenantId, definitionKey: "overtime_request", entityType: "overtime_request", entityId: id, requesterUserId: principal.userId, payload: { minutes: v.minutes, workDate: v.workDate, employeeId: emp["id"], creditAs } });
       await tx.query(`UPDATE overtime_request SET workflow_instance_id = $2 WHERE id = $1`, [id, inst.id]);
-      await recordAudit(tx, { tenantId, action: "overtime_request.create", entity: "overtime_request", entityId: id, actorUserId: principal.userId, after: { workDate: v.workDate, minutes: v.minutes }, occurredAt: this.d.clock.now() });
+      await recordAudit(tx, { tenantId, action: "overtime_request.create", entity: "overtime_request", entityId: id, actorUserId: principal.userId, after: { workDate: v.workDate, minutes: v.minutes, creditAs }, occurredAt: this.d.clock.now() });
       return otView((await tx.query(`${OT_SQL} WHERE o.id = $1`, [id]))[0]!);
     });
   }
@@ -1175,20 +1432,35 @@ export class AttendanceService {
    */
   async changeOvertimeDecision(tenantId: string, principal: Principal, id: string, input: unknown): Promise<OvertimeView> {
     const b = (input ?? {}) as { to?: unknown; reason?: unknown };
-    if (b.to !== "approved" && b.to !== "rejected") throw fail(400, "validation_error", "Invalid request: to must be approved or rejected.");
-    if (typeof b.reason !== "string" || b.reason.trim().length === 0 || b.reason.length > 500) throw fail(400, "reason_required", "Give a reason for changing the decision (up to 500 characters).");
     if (!isUuid(id)) throw notFound("Overtime request");
-    const to = b.to;
-    const reason = b.reason.trim();
     return this.d.db.withTenant(tenantId, async (tx) => {
       const [r] = await tx.query(`${OT_SQL} WHERE o.id = $1 AND o.deleted_at IS NULL FOR UPDATE OF o`, [id]);
-      if (!r) throw notFound("Overtime request");
+      if (!r) throw notFound("Overtime request"); // first, so another tenant's id is a 404 whatever the body says (AC-01)
+      if (b.to !== "approved" && b.to !== "rejected") throw fail(400, "validation_error", "Invalid request: to must be approved or rejected.");
+      if (typeof b.reason !== "string" || b.reason.trim().length === 0 || b.reason.length > 500) throw fail(400, "reason_required", "Give a reason for changing the decision (up to 500 characters).");
+      const to = b.to;
+      const reason = b.reason.trim();
       if (!["approved", "rejected"].includes(r["status"])) throw fail(409, "not_decided", `A ${r["status"]} request cannot be changed.`);
       if (!(r["work_s"] > this.today())) throw fail(409, "day_passed", "The day of this overtime has come, so the decision can no longer be changed.");
       if (!r["workflow_instance_id"]) throw fail(409, "not_decided", "This request has no approval to change.");
+      const offsetEntries = r["credit_as"] === "offset"
+        ? new Set((await tx.query(`SELECT entry_type FROM leave_ledger WHERE ref_type = 'overtime_request' AND ref_id = $1`, [id])).map((x) => x["entry_type"] as string))
+        : new Set<string>();
+      if (to === "approved" && offsetEntries.has("earned")) throw fail(409, "already_changed", "The offset hours of this overtime were already given once and taken back. Ask the employee to file it again.");
       await this.d.workflow.changeDecisionIn(tx, tenantId, principal.userId, r["workflow_instance_id"], to, reason);
       const now = this.d.clock.now();
       await tx.query(`UPDATE overtime_request SET status = $2, decided_at = $3, updated_by = $4 WHERE id = $1`, [id, to, now, principal.userId]);
+      if (r["credit_as"] === "offset") {
+        if (to === "approved") await this.creditOffset(tx, tenantId, r, principal.userId);
+        else if (offsetEntries.has("earned") && !offsetEntries.has("reversal")) {
+          const [earned] = await tx.query(`SELECT leave_type_id, days FROM leave_ledger WHERE ref_type = 'overtime_request' AND ref_id = $1 AND entry_type = 'earned'`, [id]);
+          await tx.query(
+            `INSERT INTO leave_ledger (id, tenant_id, employee_id, leave_type_id, entry_type, days, ref_type, ref_id, effective_date, reason, created_by)
+             VALUES ($1,$2,$3,$4,'reversal',$5,'overtime_request',$6,$7::date,$8,$9) ON CONFLICT DO NOTHING`,
+            [newId(), tenantId, r["employee_id"], earned!["leave_type_id"], `-${earned!["days"]}`, id, r["work_s"], reason, principal.userId],
+          );
+        }
+      }
       await recordAudit(tx, {
         tenantId, action: "overtime_request.change_decision", entity: "overtime_request", entityId: id, actorUserId: principal.userId, reason,
         before: { status: r["status"] }, after: { status: to }, occurredAt: now,
@@ -1203,6 +1475,25 @@ export class AttendanceService {
 
   register(outbox: OutboxService): void {
     for (const topic of OUTCOME_TOPICS) outbox.register(topic, (m) => this.onWorkflowOutcome(m));
+  }
+
+  /**
+   * Approved overtime taken as offset becomes leave of the company's offset type (D270): the approved minutes, in that type's unit, dated
+   * the work day, pointing at the overtime request. Once per request however often the approval arrives. Credited on approval, before
+   * the minutes are worked; the approver vouches for them (the paid kind is instead capped at the time actually worked).
+   */
+  private async creditOffset(tx: Tx, tenantId: string, r: Row, actor: string | null): Promise<void> {
+    const type = await offsetTypeIn(tx);
+    if (!type) throw fail(409, "no_offset_type", "There is no leave type for offset to credit this overtime to.");
+    const amount = await offsetAmount(tx, type, r["employee_id"], r["work_s"], r["minutes"]);
+    if (Number(amount) <= 0) return;
+    const rows = await tx.query(
+      `INSERT INTO leave_ledger (id, tenant_id, employee_id, leave_type_id, entry_type, days, ref_type, ref_id, effective_date, reason, created_by)
+       VALUES ($1,$2,$3,$4,'earned',$5,'overtime_request',$6,$7::date,$8,$9) ON CONFLICT DO NOTHING RETURNING id`,
+      [newId(), tenantId, r["employee_id"], type["id"], amount, r["id"], r["work_s"], `Overtime of ${r["work_s"]} (${r["minutes"]} minutes) taken as offset`, actor],
+    );
+    if (rows.length === 0) return;
+    await recordAudit(tx, { tenantId, action: "overtime_request.credit_offset", entity: "overtime_request", entityId: r["id"], actorUserId: actor, after: { leaveTypeId: type["id"], amount, unit: type["unit"] }, occurredAt: this.d.clock.now() });
   }
 
   async onWorkflowOutcome(m: OutboxMessage): Promise<void> {
@@ -1254,6 +1545,7 @@ export class AttendanceService {
         );
         if (rows.length > 0) await tx.query(`UPDATE attendance_correction SET time_log_id = $2 WHERE id = $1`, [r["id"], logId]);
       }
+      if (table === "overtime_request" && r["credit_as"] === "offset") await this.creditOffset(tx, m.tenantId, r, decidedBy);
       const [emp] = await tx.query(`SELECT *, to_char(date_hired,'YYYY-MM-DD') AS hired_s, to_char(separated_on,'YYYY-MM-DD') AS sep_s FROM employee WHERE id = $1`, [r["employee_id"]]);
       if (emp) {
         const from = table === "attendance_correction" ? addDaysTo(r["work_s"], -1) : r["work_s"];

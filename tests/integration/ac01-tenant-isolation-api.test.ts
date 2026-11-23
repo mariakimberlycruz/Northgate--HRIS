@@ -77,7 +77,8 @@ beforeAll(async () => {
   const bUserP = await principalOf(ctx, B, bUser.userId);
   const bLeave = await ctx.services.leave.request(B.tenantId, bUserP, { leaveTypeId: bType.id, startDate: "2030-03-04", endDate: "2030-03-04" });
   targets["/v1/leave/holidays/{id}"] = bHoliday.id;
-  for (const p of ["", "/cancel"]) targets[`/v1/leave/requests/{id}${p}`] = bLeave.id;
+  for (const p of ["", "/change-unit"]) targets[`/v1/leave/types/{id}${p}`] = bType.id;
+  for (const p of ["", "/cancel", "/change-decision"]) targets[`/v1/leave/requests/{id}${p}`] = bLeave.id;
   for (const p of ["/balance", "/ledger", "/adjustments"]) targets[`/v1/leave/employees/{id}${p}`] = bLeaveEmp;
   // attendance objects that belong to tenant B: a shift assignment, an overtime request and a correction
   await ctx.services.attendance.setupWorkflows(B.tenantId, bOwnerP);
@@ -86,13 +87,15 @@ beforeAll(async () => {
   const bOt = await ctx.services.attendance.requestOvertime(B.tenantId, bUserP, { workDate: "2025-03-03", minutes: 60 });
   const bCorr = await ctx.services.attendance.requestCorrection(B.tenantId, bUserP, { workDate: "2025-03-03", direction: "in", correctedAt: "2025-03-03T08:00:00+08:00", reason: "B" });
   for (const p of ["/assignments", "/roster", "/punches", "/days", "/recompute"]) targets[`/v1/attendance/employees/{id}${p}`] = bLeaveEmp;
-  targets["/v1/attendance/overtime/{id}/cancel"] = bOt.id;
+  for (const p of ["/cancel", "/change-decision"]) targets[`/v1/attendance/overtime/{id}${p}`] = bOt.id;
   targets["/v1/attendance/corrections/{id}/cancel"] = bCorr.id;
   // a schedule change request of tenant B (D225), and the schedule of its employee
   const soon = new Date(ctx.clock.now().getTime() + 5 * 86_400_000).toISOString().slice(0, 10);
   const bSched = await ctx.services.attendance.requestScheduleChange(B.tenantId, bUserP, { kind: "days", days: [{ date: soon, shiftId: null }], reason: "B" });
   targets["/v1/attendance/schedule-changes/{id}/cancel"] = bSched.id;
   targets["/v1/attendance/employees/{id}/schedule"] = bLeaveEmp;
+  targets["/v1/attendance/shifts/{id}"] = bShift.id; // D277: editing B's shift
+  targets["/v1/employees/{id}/swap-with-manager"] = bLeaveEmp; // D247: a person of tenant B
   // payroll objects that belong to tenant B: a pay group, a pay component, a run, an adjustment and a loan
   const bGroup = await ctx.services.payroll.createGroup(B.tenantId, bOwnerP, { code: "BGRP", name: "B group", frequency: "monthly", hoursPerDay: "8" });
   const bComp = await ctx.services.payroll.createComponent(B.tenantId, bOwnerP, { code: "BALLOW", name: "B allowance", kind: "earning", source: "allowance" });
@@ -113,6 +116,14 @@ beforeAll(async () => {
   const bCoe = await ctx.services.coe.request(B.tenantId, bUserP, { purpose: "B" });
   for (const p of ["/issue", "/reject", "/pdf"]) targets[`/v1/coe/{id}${p}`] = bCoe.id;
   targets["/v1/me/coe/{id}/cancel"] = bCoe.id;
+  // D284: a certificate type of tenant B, and a document attached to one of B's requests
+  const bCertType = await ctx.services.coe.createType(B.tenantId, bOwnerP, { name: "B certificate", delivery: "uploaded", requirements: [{ label: "B document" }] });
+  targets["/v1/certificate-types/{id}"] = bCertType.id;
+  targets["/v1/certificate-types/{id}/template"] = bCertType.id;
+  const bWithFile = await ctx.services.coe.request(B.tenantId, bUserP, {
+    certificateTypeId: bCertType.id, purpose: "B", attachments: [{ requirementKey: bCertType.requirements[0]!.key, filename: "b.pdf", contentType: "application/pdf", contentBase64: Buffer.from("%PDF-1.4 b").toString("base64") }],
+  });
+  targets["/v1/coe/attachments/{id}"] = bWithFile.attachments[0]!.id;
   // Block 12: outputs of a run, a parallel-run import, and downloads (tenant B has no output to point at yet, so an import's id stands in: it is B's, and A must not see it)
   const bImport = await ctx.services.payrollOutputs.importParallel(B.tenantId, bOfficer, { payGroupId: bGroup.id, periodStart: "2025-03-01", periodEnd: "2025-03-15", label: "B import", csv: ["employee_no,component_code,amount", "B1,BASIC,1.00"].join(String.fromCharCode(10)) });
   for (const p of ["/outputs", "/payslips", "/register", "/bank-file", "/journal", "/variance"]) targets[`/v1/payroll/runs/{id}${p}`] = bRun.id;
@@ -137,6 +148,7 @@ beforeAll(async () => {
   targets["/v1/integration/deliveries/{id}/redeliver"] = bHook.id;
   targets["/v1/org/positions/{id}"] = bPos;
   targets["/v1/org/departments/{id}"] = bDept;
+  targets["/v1/org/job-grades/{id}"] = (await ctx.services.org.create(B.tenantId, bOwnerP, "job_grade", { code: "G1", name: "Grade 1", rank: 1, category: "rank_and_file" })).id as string;
   for (const p of ["", "/versions", "/download-link"]) targets[`/v1/documents/{id}${p}`] = bDoc.id;
   const delegation = await wf.createDelegation(B.tenantId, { userId: bUser.userId, canManage: false }, {
     delegateUserId: bOwnerId, startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 86_400_000),
@@ -165,12 +177,13 @@ describe("AC-01 tenant isolation at the API layer", () => {
   it("covers every OpenAPI path that takes an id, so new endpoints cannot be forgotten", () => {
     const paths = Object.keys(ctx.openApi().paths).filter((p) => p.includes("{"));
     expect(paths.length).toBeGreaterThan(0);
-    for (const p of paths) expect(targets[p], `no tenant-B target for ${p}; add one`).toBeDefined();
+    expect(paths.filter((p) => targets[p] === undefined), "paths with no tenant-B target; add one for each").toEqual([]);
   });
 
   it("returns 403/404 for tenant B ids on every endpoint (generated from the spec)", async () => {
     const doc = ctx.openApi();
     let checked = 0;
+    const wrong: string[] = [];
     for (const [template, ops] of Object.entries<any>(doc.paths)) {
       if (!template.includes("{")) continue;
       const id = targets[template]!;
@@ -180,10 +193,11 @@ describe("AC-01 tenant isolation at the API layer", () => {
           token: aToken,
           ...(bodies[m] !== undefined ? { body: bodies[m] } : {}),
         });
-        expect([403, 404], `${m} ${template} returned ${res.status}`).toContain(res.status);
+        if (![403, 404].includes(res.status)) wrong.push(`${m} ${template} returned ${res.status}`);
         checked++;
       }
     }
+    expect(wrong, "endpoints that did not answer 403/404 for a tenant-B id").toEqual([]);
     expect(checked).toBeGreaterThanOrEqual(90);
   });
 

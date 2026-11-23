@@ -332,7 +332,7 @@ describe("Organization", () => {
     await p.waitFor(() => p.text().includes("Accountant"), "the new position");
     // the same entries are in the database, in this company
     expect((await ctx.admin.query(`SELECT count(*)::int AS n FROM department WHERE tenant_id = $1 AND code = 'FIN'`, [T.tenantId])).rows[0].n).toBe(1);
-  });
+  }, 30_000); // chart, list, moves, undo, and several accessibility scans: about 9 s
 
   it("HR uploads the organization (D208): checks it, sees the bad row, applies the good ones, and the chart shows the new team", async () => {
     const boss = (await api("POST", "/v1/employees", personBody("Upa", "Lead"))).body as { id: string; employeeNo: string };

@@ -153,7 +153,7 @@ export function buildServices(o: ServicesOptions): Services {
     orgImport: new OrgImportService(db, clock, new OrgService(db, clock), employees),
     documents: new DocumentService({ db, clock, cipher, outbox, storage: o.storage ?? null, scanner: o.scanner ?? null, secret: o.jwtSecret }),
     documentSettings: new DocumentSettingsService({ db, clock }),
-    coe: new CoeService({ db, clock, cipher, sensitive }),
+    coe: new CoeService({ db, clock, cipher, sensitive, storage: o.storage ?? null, scanner: o.scanner ?? null }),
     rules,
     leave: new LeaveService({ db, clock, workflow, rules }),
     attendance,

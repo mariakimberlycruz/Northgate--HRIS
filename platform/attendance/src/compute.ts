@@ -100,7 +100,13 @@ export interface DayInput {
   openIns: number[];
   orphanOuts: number[];
   approvedOtMin: number;
+  /** Approved leave for the whole day. */
   onLeave: boolean;
+  /**
+   * Approved leave for part of the day (D270): a half day or hours. startMin / endMin place it in the day (minutes from midnight, as a
+   * shift's); null when it cannot be placed (no fixed shift). Its minutes are paid leave: late and undertime inside it are not counted.
+   */
+  partialLeave?: Array<{ startMin: number | null; endMin: number | null; minutes: number }>;
   /** True when the date is before today: an unpaired punch is then "incomplete" and a missed day "absent". */
   isPast: boolean;
   nd: { startMin: number; endMin: number };
@@ -114,6 +120,8 @@ export interface DayResult {
   otAvailableMinutes: number;
   otApprovedMinutes: number;
   ndMinutes: number;
+  /** Paid minutes of part-day leave (0 for a whole day of leave, which the status says). */
+  leaveMinutes: number;
   dayType: DayType;
   restDay: boolean;
   /** null: nothing to record for the day (no punches, nothing scheduled or owed). */
@@ -171,10 +179,41 @@ export function computeDay(i: DayInput): DayResult {
 
   const nd = sorted.reduce((n, s) => n + nightMinutes(s, i.nd), 0);
 
+  // part-day leave (D270): what is late or short inside the leave is excused; a leave that cannot be placed excuses up to its minutes
+  const partial = i.onLeave ? [] : (i.partialLeave ?? []);
+  const leaveMinutes = Math.min(partial.reduce((n, l) => n + l.minutes, 0), scheduledMinutes || Number.MAX_SAFE_INTEGER);
+  if (partial.length > 0) {
+    if (fixed) {
+      const s0 = mid + fixed.startMin;
+      const e0 = mid + fixed.endMin;
+      let unplaced = partial.filter((l) => l.startMin === null).reduce((n, l) => n + l.minutes, 0);
+      if (late > 0) {
+        const lateEnd = s0 + late;
+        const covered = partial.reduce((n, l) => (l.startMin === null ? n : n + overlap(mid + l.startMin, mid + l.endMin!, s0, lateEnd)), 0);
+        late = Math.max(0, late - covered);
+        const used = Math.min(late, unplaced);
+        late -= used;
+        unplaced -= used;
+        if (late <= fixed.graceMin) late = 0;
+      }
+      if (undertime > 0) {
+        const covered = partial.reduce((n, l) => (l.startMin === null ? n : n + overlap(mid + l.startMin, mid + l.endMin!, e0 - undertime, e0)), 0);
+        undertime = Math.max(0, undertime - covered - unplaced);
+      }
+    } else if (flexible && sorted.length > 0 && !incompletePunches) {
+      undertime = Math.max(0, flexible.requiredMin - worked - leaveMinutes);
+    }
+  }
+
   let status: DayStatus | null;
   if (incomplete) status = "incomplete";
   else if (hasWork) status = "present";
   else if (i.onLeave) status = "leave";
+  else if (partial.length > 0) {
+    // part of the day on leave and nothing worked: a leave day, short by what the leave does not cover once the day has passed
+    status = "leave";
+    if (i.isPast) undertime = Math.max(0, scheduledMinutes - leaveMinutes);
+  }
   else if (i.holiday === "regular_holiday" || i.holiday === "special_nonworking") status = "holiday";
   else if (i.restDay) status = "restday";
   else if (i.shift && i.isPast) status = "absent";
@@ -182,7 +221,7 @@ export function computeDay(i: DayInput): DayResult {
 
   return {
     scheduledMinutes, workedMinutes: worked, lateMinutes: late, undertimeMinutes: undertime, otAvailableMinutes: otAvailable,
-    otApprovedMinutes: Math.min(Math.max(0, i.approvedOtMin), otAvailable), ndMinutes: nd,
+    otApprovedMinutes: Math.min(Math.max(0, i.approvedOtMin), otAvailable), ndMinutes: nd, leaveMinutes,
     dayType: i.holiday ?? (i.restDay ? "rest_day" : "ordinary"), restDay: i.restDay, status,
   };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnnouncementBar } from "./announcebar";
 import { BirthdayToasts } from "./birthday";
 import { logout, onSession, request, resume, type Me, type Task } from "./api";
@@ -38,7 +38,7 @@ const ESS_ROUTES: RouteDef[] = [
   { pattern: "/certificates", label: "Certificates", section: "ess", menu: true, gate: (m) => m.employee !== null && can("coe.request")(m), render: ({ me }) => <CertificatesPage me={me} /> },
   { pattern: "/team", label: "My team", section: "ess", menu: true, gate: (m) => m.isManager, render: ({ me }) => <TeamPage me={me} /> },
   { pattern: "/directory", label: "Directory", section: "ess", menu: true, gate: can("directory.read"), render: ({ query }) => <DirectoryPage initial={query.get("q") ?? ""} /> },
-  { pattern: "/notifications", label: "Notifications", section: "ess", menu: true, gate: anyone, render: () => <NotificationsPage /> },
+  { pattern: "/notifications", label: "Notifications", section: "ess", menu: false, gate: anyone, render: () => <NotificationsPage /> },
   { pattern: "/my-data", label: "My data", section: "ess", menu: true, gate: (m) => m.employee !== null, render: () => <MyDataPage /> },
 ];
 export const ALL_ROUTES: RouteDef[] = [...ESS_ROUTES, ...STAFF_ROUTES];
@@ -275,19 +275,7 @@ export function App() {
               <Icon name="logout" />
             </button>
           </header>
-          {sub.length > 1 ? (
-            <nav aria-label={`${SECTION_LABEL[current.section]} screens`} className={`subnav-bar${inSide ? " subnav-side" : ""}`}>
-              <ul>
-                {sub.map((r) => (
-                  <li key={r.pattern}>
-                    <a href={`#${r.pattern}`} aria-current={r === subCurrent ? "page" : undefined}>
-                      {r.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          ) : null}
+          {sub.length > 1 ? <SectionTabs label={`${SECTION_LABEL[current.section]} screens`} side={inSide} items={sub} current={subCurrent} /> : null}
           {/* data-section lets a section carry its own look, for example the Administration pages (D230) */}
           <main id="main" tabIndex={-1} data-section={current?.section ?? "none"}>
             <ErrorNote error={error} />
@@ -326,5 +314,42 @@ export function App() {
       </div>
       {searching && me ? <CommandPalette me={me} routes={ALL_ROUTES.filter((r) => r.menu && r.gate(me))} labelOf={labelOf} onClose={() => setSearching(false)} /> : null}
     </>
+  );
+}
+
+/** The screens of the current section as a strip of tabs. On a narrow screen the strip scrolls sideways: the current tab is scrolled
+ *  into view, and a fade at an edge shows there are more tabs that way (D287). */
+function SectionTabs({ label, side, items, current }: { label: string; side: boolean; items: RouteDef[]; current: RouteDef | undefined }) {
+  const ref = useRef<HTMLUListElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  useEffect(() => {
+    const ul = ref.current;
+    if (!ul) return;
+    const read = () => setEdges((e) => {
+      const n = { left: ul.scrollLeft > 4, right: ul.scrollLeft + ul.clientWidth < ul.scrollWidth - 4 };
+      return n.left === e.left && n.right === e.right ? e : n;
+    });
+    const a = ul.querySelector<HTMLElement>('a[aria-current="page"]');
+    if (a && (a.offsetLeft < ul.scrollLeft || a.offsetLeft + a.offsetWidth > ul.scrollLeft + ul.clientWidth)) ul.scrollLeft = a.offsetLeft - 16;
+    read();
+    ul.addEventListener("scroll", read, { passive: true });
+    window.addEventListener("resize", read);
+    return () => {
+      ul.removeEventListener("scroll", read);
+      window.removeEventListener("resize", read);
+    };
+  }, [current, items.length]);
+  return (
+    <nav aria-label={label} className={`subnav-bar${side ? " subnav-side" : ""}${edges.left ? " fade-l" : ""}${edges.right ? " fade-r" : ""}`}>
+      <ul ref={ref}>
+        {items.map((r) => (
+          <li key={r.pattern}>
+            <a href={`#${r.pattern}`} aria-current={r === current ? "page" : undefined}>
+              {r.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }

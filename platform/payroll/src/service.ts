@@ -888,7 +888,7 @@ export class PayrollService {
         ytd,
         ps: run["ps"], pe: run["pe"], pd: run["pd"], hpd: String(group["hours_per_day"]), freq: group["frequency"], hired: emp["hired_s"], sep: emp["sep_s"],
         comp: [comp["id"], comp["version"], comp["pay_basis"], comp["daily_rate_factor"], comp["is_minimum_wage_earner"], comp["allowances"]],
-        days: days.map((x) => [x["workDate"], x["status"], x["dayType"], x["scheduledMinutes"], x["workedMinutes"], x["lateMinutes"], x["undertimeMinutes"], x["otMinutesApproved"], x["ndMinutes"]]),
+        days: days.map((x) => [x["workDate"], x["status"], x["dayType"], x["scheduledMinutes"], x["workedMinutes"], x["lateMinutes"], x["undertimeMinutes"], x["otMinutesApproved"], x["ndMinutes"], ...(x["leaveMinutes"] ? [x["leaveMinutes"]] : [])]),
         adj: adjustments.map((a) => [a["id"], String(a["amount"]), a["taxable"], a["component_code"] ?? null, a["component_pre_tax"] ?? null]), loans: installments.map((i) => [i["id"], String(i["amount"])]),
         rules: rules.map((r) => [r.code, r.versionId]), allowances: allowanceComps.map((a) => [a.code, a.taxable, a.sortOrder]),
         items: payItems.map((i) => [i["id"], String(i["amount"]), i["code"], i["kind"], i["taxable"], i["pre_tax"], i["sort_order"]]),
@@ -944,11 +944,15 @@ export class PayrollService {
     const daysPresent = present.length;
     const daysAbsent = days.filter((x) => x["status"] === "absent").length;
     const daysLeave = days.filter((x) => x["status"] === "leave").length;
+    // part-day leave (a half day or hours, D270) is paid by the minute on an hourly basis, not as a whole day
+    const partLeaveMinutes = sum(days, (x) => x["leaveMinutes"] ?? 0);
+    const wholeLeaveDays = days.filter((x) => x["status"] === "leave" && !x["leaveMinutes"]).length;
     const regularMinutes = sum(present, (x) => Math.min(x["workedMinutes"], x["scheduledMinutes"]));
     const fraction = employedFraction(periodStart, periodEnd, emp["hired_s"], emp["sep_s"]);
     const payBasis = comp["pay_basis"] as "monthly" | "daily" | "hourly";
     const wp = workPay({
       payBasis, rate: salary, factor: comp["daily_rate_factor"], hoursPerDay: group["hours_per_day"], periodsPerMonth: periodsPerMonth(group["frequency"]), fraction, daysPresent, daysLeave, regularMinutes,
+      ...(partLeaveMinutes > 0 ? { wholeLeaveDays, partLeaveMinutes } : {}),
     });
 
     const ppm = periodsPerMonth(group["frequency"]);

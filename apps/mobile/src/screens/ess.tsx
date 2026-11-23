@@ -1,17 +1,16 @@
 import { useEffect, useState } from "react";
 import { Linking, Platform, Text, View } from "react-native";
-import { can, type Me } from "../lib/access";
-import { download, request, type Announcement, type BalanceLine, type Correction, type DirectoryItem, type LeaveRequest, type Notice, type Overtime, type Payslip, type Task } from "../lib/api";
+import { can, clocksInOut, type Me } from "../lib/access";
+import { download, leaveAmount, request, type Announcement, type BalanceLine, type Correction, type DirectoryItem, type LeaveRequest, type Notice, type Overtime, type Payslip, type Task } from "../lib/api";
 import { addDays, fmtDate, fmtRange, fmtTime, mins, qs, statusLabel, todayIso } from "../lib/format";
 import { go } from "../lib/nav";
 import { flagsOf, type Day } from "../lib/ops";
-import { Badge, Body, Button, Card, Confirm, DateField, Empty, ErrorNote, FormSheet, Grid, Item, List, LoadState, Note, Pager, RowWrap, Segments, SelectField, statusTone, T, TextField, useAction, useDebounced, useLoad, buzz } from "../ui/kit";
+import { Badge, Body, Button, Card, Confirm, DateField, Empty, ErrorNote, FormSheet, Grid, Item, List, LoadState, Note, Pager, RowWrap, Segments, SelectField, statusTone, T, TextField, useAction, useDebounced, useLoad, buzz, IconButton } from "../ui/kit";
 import { useDirectoryNames } from "../ui/shared";
 import { invalidateQueue } from "../ui/shell";
 import { NUM, useTheme } from "../ui/theme";
 import { TeamTimeCard } from "./teamtime";
 import { RequestApprovers } from "../ui/approvers";
-import { LateCard } from "./lates";
 import { AnnouncementsCard, FileTiles, GlanceTiles, HomeHero, isOffsetType, useMyTime, WaitingRow, type Ann } from "./home-parts";
 import { MyScheduleCard, MyScheduleChangesCard, ScheduleChangeItem, ScheduleChangeSheet, useScheduleChanges, type ScheduleChange } from "./schedule";
 import { TimeChart, type FileKind } from "./timechart";
@@ -37,7 +36,7 @@ export function HomeScreen({ me }: { me: Me }) {
   const [filing, setFiling] = useState<null | { kind: FileKind; date: string; direction: "in" | "out"; minutes: number }>(null);
   const [chartTick, setChartTick] = useState(0);
   const [done, setDone] = useState<string | null>(null);
-  const tracks = can("attendance.punch")(me);
+  const tracks = clocksInOut(me);
   const offset = (t.balances.data?.balances ?? []).find((b) => isOffsetType(b)) ?? null;
   const reloadAll = () => {
     t.reload();
@@ -149,10 +148,12 @@ export function ClockCard({ employeeId, compact, onPunch }: { employeeId: string
 
 export function TimeScreen({ me }: { me: Me }) {
   const emp = me.employee;
-  const [view, setView] = useState<"days" | "overtime" | "corrections" | "schedule">("days");
+  // a person who does not clock in and out has no attendance days: no "My days" tab, and none are loaded (D273)
+  const tracks = clocksInOut(me);
+  const [view, setView] = useState<"days" | "overtime" | "corrections" | "schedule">(tracks ? "days" : "overtime");
   const [from, setFrom] = useState(addDays(todayIso(), -14));
   const to = todayIso();
-  const days = useLoad(() => (emp ? request<{ days: Day[] }>("GET", `/v1/attendance/employees/${emp.id}/days${qs({ from, to })}`) : Promise.resolve({ days: [] })), [emp?.id, from]);
+  const days = useLoad(() => (emp && tracks ? request<{ days: Day[] }>("GET", `/v1/attendance/employees/${emp.id}/days${qs({ from, to })}`) : Promise.resolve({ days: [] })), [emp?.id, from, tracks]);
   const ot = useLoad(() => (emp ? request<{ items: Overtime[] }>("GET", `/v1/attendance/overtime${qs({ employeeId: emp.id })}`) : Promise.resolve({ items: [] })), [emp?.id]);
   const corr = useLoad(() => (emp ? request<{ items: Correction[] }>("GET", `/v1/attendance/corrections${qs({ employeeId: emp.id })}`) : Promise.resolve({ items: [] })), [emp?.id]);
   const [sheet, setSheet] = useState<null | "ot" | "corr" | "sched">(null);
@@ -166,19 +167,16 @@ export function TimeScreen({ me }: { me: Me }) {
   return (
     <Body>
       <Grid min={400}>
-        {can("attendance.punch")(me) ? <ClockCard employeeId={emp.id} onPunch={t.reload} /> : null}
+        {tracks ? <ClockCard employeeId={emp.id} onPunch={t.reload} /> : null}
         <View style={{ gap: 10 }}>
           <FileTiles me={me} title="Requests" balances={t.balances.data?.balances ?? null} onOvertime={() => setSheet("ot")} onFix={() => setSheet("corr")} onSchedule={() => setSheet("sched")} />
           <WaitingRow t={t} />
         </View>
       </Grid>
-      <Grid min={400}>
-        <MyScheduleCard employeeId={emp.id} reloadKey={schedTick} />
-        <LateCard employeeId={emp.id} />
-      </Grid>
-      <Segments items={[{ key: "days", label: "My days" }, { key: "overtime", label: "Overtime" }, { key: "corrections", label: "Corrections" }, ...(canAsk ? [{ key: "schedule" as const, label: "Schedule changes" }] : [])]} value={view} onChange={setView} />
+      <MyScheduleCard employeeId={emp.id} reloadKey={schedTick} />
+      <Segments items={[...(tracks ? [{ key: "days" as const, label: "My days" }] : []), { key: "overtime", label: "Overtime" }, { key: "corrections", label: "Corrections" }, ...(canAsk ? [{ key: "schedule" as const, label: "Schedule changes" }] : [])]} value={view} onChange={setView} />
       {view === "schedule" ? <MyScheduleChangesCard data={sched} onChanged={() => { sched.reload(); setSchedTick((n) => n + 1); }} /> : null}
-      {view === "days" ? (
+      {view === "days" && tracks ? (
         <Card title="My attendance" right={<Button small kind="ghost" label={from === addDays(todayIso(), -14) ? "Show 60 days" : "Show 14 days"} onPress={() => setFrom(from === addDays(todayIso(), -14) ? addDays(todayIso(), -60) : addDays(todayIso(), -14))} />}>
           <LoadState l={days} what="your days" empty="No attendance days yet." isEmpty={(d) => d.days.length === 0} />
           <List>
@@ -194,7 +192,7 @@ export function TimeScreen({ me }: { me: Me }) {
           <LoadState l={ot} what="overtime requests" empty="No overtime requests." isEmpty={(d) => d.items.length === 0} />
           <List>
             {ot.data?.items.map((o) => (
-              <Item key={o.id} title={fmtDate(o.workDate)} sub={`${mins(o.minutes)}${o.reason ? ` · ${o.reason}` : ""}`} extra={<RequestApprovers instanceId={o.workflowInstanceId} status={o.status} label={`overtime on ${fmtDate(o.workDate)}`} />} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={o.status} tone={statusTone(o.status)} />{o.status === "pending" ? <Button small label="Cancel" onPress={() => setCancel({ kind: "overtime", id: o.id, what: `the overtime request for ${fmtDate(o.workDate)}` })} /> : null}</View>} />
+              <Item key={o.id} title={fmtDate(o.workDate)} sub={`${mins(o.minutes)}${o.reason ? ` · ${o.reason}` : ""}`} extra={<RequestApprovers instanceId={o.workflowInstanceId} status={o.status} label={`overtime on ${fmtDate(o.workDate)}`} />} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={o.status} tone={statusTone(o.status)} />{o.status === "pending" ? <IconButton icon="close-circle-outline" label={`Cancel the overtime request for ${fmtDate(o.workDate)}`} onPress={() => setCancel({ kind: "overtime", id: o.id, what: `the overtime request for ${fmtDate(o.workDate)}` })} /> : null}</View>} />
             ))}
           </List>
         </Card>
@@ -204,7 +202,7 @@ export function TimeScreen({ me }: { me: Me }) {
           <LoadState l={corr} what="corrections" empty="No correction requests." isEmpty={(d) => d.items.length === 0} />
           <List>
             {corr.data?.items.map((x) => (
-              <Item key={x.id} title={`${fmtDate(x.workDate)} · time ${x.direction}`} sub={`Set to ${fmtTime(x.correctedAt)} · ${x.reason}`} extra={<RequestApprovers instanceId={x.workflowInstanceId} status={x.status} label={`punch fix on ${fmtDate(x.workDate)}`} />} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={x.status} tone={statusTone(x.status)} />{x.status === "pending" ? <Button small label="Cancel" onPress={() => setCancel({ kind: "corrections", id: x.id, what: `the correction for ${fmtDate(x.workDate)}` })} /> : null}</View>} />
+              <Item key={x.id} title={`${fmtDate(x.workDate)} · time ${x.direction}`} sub={`Set to ${fmtTime(x.correctedAt)} · ${x.reason}`} extra={<RequestApprovers instanceId={x.workflowInstanceId} status={x.status} label={`punch fix on ${fmtDate(x.workDate)}`} />} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={x.status} tone={statusTone(x.status)} />{x.status === "pending" ? <IconButton icon="close-circle-outline" label={`Cancel the correction for ${fmtDate(x.workDate)}`} onPress={() => setCancel({ kind: "corrections", id: x.id, what: `the correction for ${fmtDate(x.workDate)}` })} /> : null}</View>} />
             ))}
           </List>
         </Card>
@@ -223,16 +221,25 @@ export function TimeScreen({ me }: { me: Me }) {
 
 function OvertimeSheet({ onClose, onDone, initial }: { onClose: () => void; onDone: () => void; initial?: { date: string; minutes?: number } }) {
   const m0 = initial?.minutes && initial.minutes > 0 ? Math.min(720, initial.minutes) : 60;
-  const [f, setF] = useState({ date: initial?.date ?? todayIso(), hours: String(Math.floor(m0 / 60)), minutes: String(m0 % 60), reason: "" });
+  const [f, setF] = useState({ date: initial?.date ?? todayIso(), hours: String(Math.floor(m0 / 60)), minutes: String(m0 % 60), reason: "", creditAs: "pay" });
   const act = useAction();
   const total = Number(f.hours || 0) * 60 + Number(f.minutes || 0);
+  // paid, offset, or the person's choice, set by HR per employee (D270)
+  const me = useLoad(() => request<Me>("GET", "/v1/me"), []);
+  const handling = me.data?.employee?.overtimeHandling ?? "paid";
+  const body = () => ({ workDate: f.date, minutes: total, ...(f.reason.trim() ? { reason: f.reason.trim() } : {}), ...(handling === "choice" ? { creditAs: f.creditAs } : {}) });
   return (
-    <FormSheet title="Request overtime" submit="Send request" busy={act.busy} error={act.error} disabled={!(total >= 1 && total <= 720)} onClose={onClose} onSubmit={async () => { if (await act.run(() => request("POST", "/v1/attendance/overtime", { workDate: f.date, minutes: total, ...(f.reason.trim() ? { reason: f.reason.trim() } : {}) }))) onDone(); }}>
+    <FormSheet title="Request overtime" submit="Send request" busy={act.busy} error={act.error} disabled={!(total >= 1 && total <= 720)} onClose={onClose} onSubmit={async () => { if (await act.run(() => request("POST", "/v1/attendance/overtime", body()))) onDone(); }}>
       <DateField label="Date" value={f.date} onChange={(v) => setF({ ...f, date: v })} hint="Up to 31 days ahead" />
       <RowWrap>
         <View style={{ flex: 1 }}><TextField label="Hours" value={f.hours} onChange={(v) => setF({ ...f, hours: v.replace(/\D/g, "") })} keyboard="number-pad" /></View>
         <View style={{ flex: 1 }}><TextField label="Minutes" value={f.minutes} onChange={(v) => setF({ ...f, minutes: v.replace(/\D/g, "") })} keyboard="number-pad" /></View>
       </RowWrap>
+      {handling === "choice" ? (
+        <SelectField label="Take this overtime as" value={f.creditAs} onChange={(v) => setF({ ...f, creditAs: v })} options={[{ value: "pay", label: "Pay" }, { value: "offset", label: "Offset hours (time off to use later)" }]} />
+      ) : handling === "offset" ? (
+        <T v="small">Your overtime is not paid: once approved, these hours are added to your offset, to take as time off.</T>
+      ) : null}
       <TextField label="Reason (optional)" value={f.reason} onChange={(v) => setF({ ...f, reason: v })} multiline maxLength={500} />
       <T v="small">It goes to your manager's approvals. Up to 12 hours.</T>
     </FormSheet>
@@ -275,6 +282,8 @@ export function LeaveScreen({ me, initialType, initialDate }: { me: Me; initialT
   const [start, setStart] = useState(initialDate ?? todayIso());
   const [end, setEnd] = useState(initialDate ?? todayIso());
   const [part, setPart] = useState("full");
+  const [fromT, setFromT] = useState("08:00");
+  const [toT, setToT] = useState("12:00");
   const [reason, setReason] = useState("");
   const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
   const act = useAction();
@@ -282,12 +291,21 @@ export function LeaveScreen({ me, initialType, initialDate }: { me: Me; initialT
   useEffect(() => {
     if (!typeId && balances.data?.balances[0]) setType(balances.data.balances[0].leaveTypeId);
   }, [balances.data, typeId]);
+  // a type counted in hours (D270) is filed from a time to a time by default; whole days stay possible
+  const chosen = balances.data?.balances.find((b) => b.leaveTypeId === typeId);
+  const inHours = chosen?.unit === "hours";
+  useEffect(() => {
+    setPart(inHours ? "hours" : "full");
+  }, [typeId, inHours]);
+  const byTime = inHours && part === "hours";
   if (!me.employee) return <Body><Empty text="Your account has no employee record, so you cannot request leave." /></Body>;
   async function submit() {
-    const r = await act.run(() => request<LeaveRequest>("POST", "/v1/leave/requests", { leaveTypeId: typeId, startDate: start, endDate: end, ...(part !== "full" ? { dayPart: part } : {}), ...(reason.trim() ? { reason: reason.trim() } : {}) }));
+    const when = byTime ? { startDate: start, endDate: start, startTime: fromT, endTime: toT } : { startDate: start, endDate: end, ...(part !== "full" ? { dayPart: part } : {}) };
+    const r = await act.run(() => request<LeaveRequest>("POST", "/v1/leave/requests", { leaveTypeId: typeId, ...when, ...(reason.trim() ? { reason: reason.trim() } : {}) }));
     if (r && typeof r === "object") {
       act.clear();
-      setDone(`Your request for ${r.days} ${Number(r.days) === 1 ? "day" : "days"} (${fmtRange(r.startDate, r.endDate)}) was sent to your manager.`);
+      const span = r.startTime && r.endTime ? `${fmtRange(r.startDate, r.endDate)}, ${r.startTime} to ${r.endTime}` : fmtRange(r.startDate, r.endDate);
+      setDone(`Your request for ${leaveAmount(r.days, r.unit)} (${span}) was sent to your manager.`);
       setReason("");
       mine.reload();
       balances.reload();
@@ -298,10 +316,28 @@ export function LeaveScreen({ me, initialType, initialDate }: { me: Me; initialT
     <Body>
       <FileTiles me={me} balances={balances.data?.balances ?? null} onOvertime={() => setSheet("ot")} onFix={() => setSheet("corr")} onSchedule={() => setSheet("sched")} leaveHere={() => setDone(null)} />
       <Card title="Request leave">
-        <SelectField label="Type of leave" value={typeId} onChange={setType} options={(balances.data?.balances ?? []).map((b) => ({ value: b.leaveTypeId, label: `${b.name} (${b.available} days available)` }))} />
-        <DateField label="From" value={start} onChange={(v) => { setStart(v); if (v > end) setEnd(v); }} />
-        <DateField label="To" value={end} onChange={setEnd} />
-        <SelectField label="Which part of the day" hint="Half days only apply to a single day, where the leave type allows them" value={part} onChange={setPart} options={[{ value: "full", label: "Whole day" }, { value: "am", label: "Morning only" }, { value: "pm", label: "Afternoon only" }]} />
+        <SelectField label="Type of leave" value={typeId} onChange={setType} options={(balances.data?.balances ?? []).map((b) => ({ value: b.leaveTypeId, label: `${b.name} (${leaveAmount(b.available, b.unit)} available)` }))} />
+        <SelectField
+          label="How much"
+          hint={inHours ? "This leave is counted in hours. Whole days count each day's shift hours." : "Half days only apply to a single day, where the leave type allows them"}
+          value={part}
+          onChange={setPart}
+          options={[...(inHours ? [{ value: "hours", label: "Some hours (from a time to a time)" }] : []), { value: "full", label: "Whole days" }, { value: "am", label: "Morning only" }, { value: "pm", label: "Afternoon only" }]}
+        />
+        {byTime ? (
+          <>
+            <DateField label="Date" value={start} onChange={(v) => { setStart(v); setEnd(v); }} />
+            <RowWrap>
+              <View style={{ flex: 1 }}><DateField label="From" mode="time" value={fromT} onChange={setFromT} /></View>
+              <View style={{ flex: 1 }}><DateField label="To" mode="time" value={toT} onChange={setToT} /></View>
+            </RowWrap>
+          </>
+        ) : (
+          <>
+            <DateField label="From" value={start} onChange={(v) => { setStart(v); if (v > end) setEnd(v); }} />
+            <DateField label="To" value={end} onChange={setEnd} />
+          </>
+        )}
         <TextField label="Reason (optional)" value={reason} onChange={setReason} multiline maxLength={500} />
         <ErrorNote error={act.error} />
         <Note message={done} />
@@ -312,9 +348,9 @@ export function LeaveScreen({ me, initialType, initialDate }: { me: Me; initialT
         <LoadState l={mine} what="requests" />
         {(() => {
           const rows = [
-            ...(kind === "all" || kind === "leave" ? (mine.data?.items ?? []).map((r) => ({ key: `l${r.id}`, date: r.startDate, node: <Item key={`l${r.id}`} title={fmtRange(r.startDate, r.endDate)} sub={`Leave · ${r.leaveType} · ${r.days} ${Number(r.days) === 1 ? "day" : "days"}`} extra={<RequestApprovers instanceId={r.workflowInstanceId} status={r.status} label={`leave, ${fmtRange(r.startDate, r.endDate)}`} />} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={r.status} tone={statusTone(r.status)} />{r.status === "pending" || r.status === "approved" ? <Button small label="Cancel" a11y={`Cancel the request for ${fmtRange(r.startDate, r.endDate)}`} onPress={() => setCancelling(r)} /> : null}</View>} /> })) : []),
-            ...(kind === "all" || kind === "overtime" ? (ot.data?.items ?? []).map((o) => ({ key: `o${o.id}`, date: o.workDate, node: <Item key={`o${o.id}`} title={fmtDate(o.workDate)} sub={`Overtime · ${mins(o.minutes)}${o.reason ? ` · ${o.reason}` : ""}`} extra={<RequestApprovers instanceId={o.workflowInstanceId} status={o.status} label={`overtime on ${fmtDate(o.workDate)}`} />} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={o.status} tone={statusTone(o.status)} />{o.status === "pending" ? <Button small label="Cancel" a11y={`Cancel the overtime request for ${fmtDate(o.workDate)}`} onPress={() => setCancelAtt({ kind: "overtime", id: o.id, what: `the overtime request for ${fmtDate(o.workDate)}` })} /> : null}</View>} /> })) : []),
-            ...(kind === "all" || kind === "fix" ? (corr.data?.items ?? []).map((x) => ({ key: `c${x.id}`, date: x.workDate, node: <Item key={`c${x.id}`} title={`${fmtDate(x.workDate)} · time ${x.direction}`} sub={`Punch fix · set to ${fmtTime(x.correctedAt)} · ${x.reason}`} extra={<RequestApprovers instanceId={x.workflowInstanceId} status={x.status} label={`punch fix on ${fmtDate(x.workDate)}`} />} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={x.status} tone={statusTone(x.status)} />{x.status === "pending" ? <Button small label="Cancel" a11y={`Cancel the correction for ${fmtDate(x.workDate)}`} onPress={() => setCancelAtt({ kind: "corrections", id: x.id, what: `the correction for ${fmtDate(x.workDate)}` })} /> : null}</View>} /> })) : []),
+            ...(kind === "all" || kind === "leave" ? (mine.data?.items ?? []).map((r) => ({ key: `l${r.id}`, date: r.startDate, node: <Item key={`l${r.id}`} title={fmtRange(r.startDate, r.endDate)} sub={`Leave · ${r.leaveType} · ${r.startTime && r.endTime ? `${r.startTime} to ${r.endTime} · ` : ""}${leaveAmount(r.days, r.unit)}`} extra={<RequestApprovers instanceId={r.workflowInstanceId} status={r.status} label={`leave, ${fmtRange(r.startDate, r.endDate)}`} />} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={r.status} tone={statusTone(r.status)} />{r.status === "pending" || r.status === "approved" ? <IconButton icon="close-circle-outline" label={`Cancel the request for ${fmtRange(r.startDate, r.endDate)}`} onPress={() => setCancelling(r)} /> : null}</View>} /> })) : []),
+            ...(kind === "all" || kind === "overtime" ? (ot.data?.items ?? []).map((o) => ({ key: `o${o.id}`, date: o.workDate, node: <Item key={`o${o.id}`} title={fmtDate(o.workDate)} sub={`Overtime · ${mins(o.minutes)}${o.creditAs === "offset" ? " · as offset" : ""}${o.reason ? ` · ${o.reason}` : ""}`} extra={<RequestApprovers instanceId={o.workflowInstanceId} status={o.status} label={`overtime on ${fmtDate(o.workDate)}`} />} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={o.status} tone={statusTone(o.status)} />{o.status === "pending" ? <IconButton icon="close-circle-outline" label={`Cancel the overtime request for ${fmtDate(o.workDate)}`} onPress={() => setCancelAtt({ kind: "overtime", id: o.id, what: `the overtime request for ${fmtDate(o.workDate)}` })} /> : null}</View>} /> })) : []),
+            ...(kind === "all" || kind === "fix" ? (corr.data?.items ?? []).map((x) => ({ key: `c${x.id}`, date: x.workDate, node: <Item key={`c${x.id}`} title={`${fmtDate(x.workDate)} · time ${x.direction}`} sub={`Punch fix · set to ${fmtTime(x.correctedAt)} · ${x.reason}`} extra={<RequestApprovers instanceId={x.workflowInstanceId} status={x.status} label={`punch fix on ${fmtDate(x.workDate)}`} />} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={x.status} tone={statusTone(x.status)} />{x.status === "pending" ? <IconButton icon="close-circle-outline" label={`Cancel the correction for ${fmtDate(x.workDate)}`} onPress={() => setCancelAtt({ kind: "corrections", id: x.id, what: `the correction for ${fmtDate(x.workDate)}` })} /> : null}</View>} /> })) : []),
             ...(kind === "all" || kind === "schedule" ? (sched.data?.items ?? []).map((x) => ({ key: `s${x.id}`, date: x.kind === "regular" ? x.effectiveFrom : x.days[0]?.date ?? x.effectiveFrom, node: <ScheduleChangeItem key={`s${x.id}`} c={x} shifts={sched.data!.shifts} onCancel={() => setCancelSched(x)} /> })) : []),
           ].sort((p, q) => q.date.localeCompare(p.date));
           return mine.data && rows.length === 0 ? <Empty text="You have no requests of this kind yet." /> : <List>{rows.map((r) => r.node)}</List>;
@@ -335,7 +371,7 @@ export function LeaveScreen({ me, initialType, initialDate }: { me: Me; initialT
       ) : null}
       {cancelling ? (
         <Confirm title="Cancel this leave?" confirmLabel="Cancel the request" busy={cancelAct.busy} error={cancelAct.error} onCancel={() => setCancelling(null)} onConfirm={async () => { if (await cancelAct.run(() => request("POST", `/v1/leave/requests/${cancelling.id}/cancel`, {}))) { setCancelling(null); setDone("The request was cancelled."); mine.reload(); balances.reload(); } }}>
-          {`${cancelling.leaveType}, ${fmtRange(cancelling.startDate, cancelling.endDate)}. The days go back to your balance.`}
+          {`${cancelling.leaveType}, ${fmtRange(cancelling.startDate, cancelling.endDate)}. The ${cancelling.unit === "hours" ? "hours go" : "days go"} back to your balance.`}
         </Confirm>
       ) : null}
     </Body>
@@ -359,7 +395,7 @@ export function PayslipsScreen() {
         <LoadState l={slips} what="payslips" empty="You have no payslips yet." isEmpty={(d) => d.items.length === 0} />
         <List>
           {slips.data?.items.map((p) => (
-            <Item key={p.id} title={`Pay date ${fmtDate(p.payDate)}`} sub={fmtRange(p.periodStart, p.periodEnd)} right={<Button small icon="download-outline" label="PDF" a11y={`Download the payslip for ${fmtDate(p.payDate)}`} busy={act.busy} onPress={() => void act.run(() => download(`/v1/me/payslips/${p.id}/download`, `payslip-${p.payDate}.pdf`), `Your payslip for ${fmtDate(p.payDate)} is ready.`)} />} />
+            <Item key={p.id} title={`Pay date ${fmtDate(p.payDate)}`} sub={fmtRange(p.periodStart, p.periodEnd)} right={<IconButton icon="download-outline" label={`Download the payslip for ${fmtDate(p.payDate)}`} onPress={() => void act.run(() => download(`/v1/me/payslips/${p.id}/download`, `payslip-${p.payDate}.pdf`), `Your payslip for ${fmtDate(p.payDate)} is ready.`)} busy={act.busy} />} />
           ))}
         </List>
       </Card>
@@ -422,7 +458,7 @@ export function DirectoryScreen({ initial }: { initial?: string }) {
       <Card>
         <List>
           {r.data?.items.map((p) => (
-            <Item key={p.id} title={p.name} sub={[p.position, p.department].filter(Boolean).join(" · ")} lines={[p.manager ? `Manager: ${p.manager}` : null]} right={<Button small kind="ghost" icon="mail-outline" label="Email" a11y={`Email ${p.name}`} onPress={() => void Linking.openURL(`mailto:${p.email}`)} />} />
+            <Item key={p.id} title={p.name} sub={[p.position, p.department].filter(Boolean).join(" · ")} lines={[p.manager ? `Manager: ${p.manager}` : null]} right={<IconButton icon="mail-outline" label={`Email ${p.name}`} onPress={() => void Linking.openURL(`mailto:${p.email}`)} />} />
           ))}
         </List>
         {r.data ? <Pager total={r.data.total} limit={size} offset={page * size} onOffset={(o) => setPage(Math.floor(o / size))} /> : null}
@@ -456,7 +492,7 @@ export function NotificationsScreen() {
           </RowWrap>
           <T>{x.body}</T>
           <T v="small">{fmtDate(x.createdAt)}</T>
-          {x.readAt ? null : <Button small label="Mark as read" a11y={`Mark "${x.title}" as read`} onPress={() => void act.run(async () => { await request("POST", `/v1/notifications/${x.id}/read`, {}); n.reload(); invalidateQueue(); })} />}
+          {x.readAt ? null : <IconButton icon="checkmark-done-outline" label={`Mark "${x.title}" as read`} onPress={() => void act.run(async () => { await request("POST", `/v1/notifications/${x.id}/read`, {}); n.reload(); invalidateQueue(); })} />}
         </Card>
       ))}
     </Body>
