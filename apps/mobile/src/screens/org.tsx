@@ -5,6 +5,7 @@ import type { Me } from "../lib/access";
 import { readPicked, request, saveText } from "../lib/api";
 import { go } from "../lib/nav";
 import { Body, Button, Card, Empty, ErrorNote, FormSheet, Item, List, LoadState, Note, RowWrap, Segments, SelectField, T, TextField, useAction, useLoad, IconButton } from "../ui/kit";
+import { Intro } from "../ui/intro";
 import { orgLabel, useOrg, type OrgItem, type OrgKindPath, type OrgLists } from "../ui/shared";
 import { MONO, useTheme } from "../ui/theme";
 
@@ -240,7 +241,7 @@ export function ImportScreen() {
   return (
     <Body>
       <Card title="1. Choose the file">
-        <T v="muted">One row per employee. Required columns: first_name, last_name, birth_date, sex, email_work, date_hired, employment_type. Optional: employee_no, middle_name, civil_status, mobile, company_code, department_code, position_code, branch_code, cost_center_code, job_grade_code, level (like Supervisory 3), manager_employee_no, approver_1 to approver_5 (in order; employee number or staff e-mail), sss_no, philhealth_no, pagibig_no, tin. Dates are written like 2025-01-06.</T>
+        <Intro v="muted" text={"One row per employee. Required columns: first_name, last_name, birth_date, sex, email_work, date_hired, employment_type. Optional: employee_no, middle_name, civil_status, mobile, company_code, department_code, position_code, branch_code, cost_center_code, job_grade_code, level (like Supervisory 3), manager_employee_no, approver_1 to approver_5 (in order; employee number or staff e-mail), sss_no, philhealth_no, pagibig_no, tin. Dates are written like 2025-01-06."} />
         <RowWrap>
           <Button small icon="share-outline" label="Get a template" onPress={() => void act.run(() => saveText("employee-import-template.csv", TEMPLATE))} />
           <Button small icon="document-outline" label="Choose a CSV file" onPress={() => void act.run(async () => { const t = await pickCsv(); if (t !== null) { setCsv(t); setReport(null); setChecked(null); } })} />

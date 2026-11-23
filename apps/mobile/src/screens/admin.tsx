@@ -6,6 +6,7 @@ import { download, request } from "../lib/api";
 import { fmtDate, fmtInstant, qs, statusLabel } from "../lib/format";
 import { go } from "../lib/nav";
 import { Badge, Body, Button, Card, Check, Confirm, DateField, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, MultiCheck, Note, Pager, RowWrap, SecretBox, Segments, SelectField, Sheet, statusTone, T, TextField, useAction, useLoad, IconButton } from "../ui/kit";
+import { Intro } from "../ui/intro";
 import { GenericRows } from "./payroll-setup";
 
 // Administration: reports and the dashboard, announcements, company settings, users and roles, rules and the Country Pack, integrations
@@ -434,7 +435,7 @@ export function UsersScreen({ me }: { me: Me }) {
           ))}
         </List>
       </Card>
-      <T v="small">An owner can change anyone except themselves. An HR administrator can manage people who do not hold a privileged role. Disabling a person ends their sessions at once and frees the seat.</T>
+      <Intro v="small" text={"An owner can change anyone except themselves. An HR administrator can manage people who do not hold a privileged role. Disabling a person ends their sessions at once and frees the seat."} />
       {open ? (
         <Sheet title={open.displayName} onClose={() => setOpen(null)}>
           <Facts rows={[["Email", open.email], ["Status", statusLabel(open.status)], ["Roles", open.roles.map(roleName).join(", ")]]} />
@@ -525,7 +526,7 @@ export function RulesScreen() {
   const sets = useLoad(() => request<{ sets: RuleSet[] }>("GET", "/v1/rules/sets"), []);
   return (
     <Body>
-      <T v="muted">The rules payroll, leave and attendance use. A Country Pack holds a country's statutory rules as data, installed from official documents and checked by a payroll specialist. Until then a statutory rule is unverified, and payroll output is for development use only.</T>
+      <Intro v="muted" text={"The rules payroll, leave and attendance use. A Country Pack holds a country's statutory rules as data, installed from official documents and checked by a payroll specialist. Until then a statutory rule is unverified, and payroll output is for development use only."} />
       <Card>
         <LoadState l={sets} what="rules" empty="No rules yet." isEmpty={(d) => d.sets.length === 0} />
         <List>
@@ -595,7 +596,7 @@ export function PlatformPackScreen() {
   const versionOptions = (rules.data?.sets ?? []).flatMap((s) => s.versions.map((v) => ({ value: v.id, label: `${s.key} v${v.version} (${statusLabel(v.status)}, ${v.verification}, from ${fmtDate(v.effectiveFrom)})` })));
   return (
     <Body>
-      <T v="muted">For the vendor's platform staff. A pack is installed for one company by one administrator and published by a different one. A payroll specialist then verifies the rules one version at a time. Nothing here types or changes a rate, bracket or ceiling.</T>
+      <Intro v="muted" text={"For the vendor's platform staff. A pack is installed for one company by one administrator and published by a different one. A payroll specialist then verifies the rules one version at a time. Nothing here types or changes a rate, bracket or ceiling."} />
       {tenants.error ? <TextField label="Company id" hint="The company list could not be loaded. Paste the company's id." value={company} onChange={setCompany} autoCapitalize="none" mono /> : <SelectField label="Company" value={company} onChange={setCompany} options={(tenants.data?.companies ?? []).map((t) => ({ value: t.id, label: t.name }))} empty="Choose a company" />}
       <Card title="Install and publish a pack">
         <TextField label="Pack manifest (JSON)" hint="The pack document, as prepared from the official issuances and listed in the sources register." value={manifest} onChange={setManifest} multiline rows={6} autoCapitalize="none" mono />
@@ -623,7 +624,7 @@ export function PlatformPackScreen() {
         <Note message={verify.done} />
       </Card>
       <Card title="Production mode">
-        <T v="small">A company may only run payroll for real once every statutory rule it uses is verified. Turning production mode on is refused, naming the rules, while any is not.</T>
+        <Intro v="small" text={"A company may only run payroll for real once every statutory rule it uses is verified. Turning production mode on is refused, naming the rules, while any is not."} />
         <ErrorNote error={prod.error} />
         <Note message={prod.done} />
         <RowWrap>
@@ -708,7 +709,7 @@ function ApiKeys() {
   const act = useAction();
   return (
     <>
-      <T v="muted">An API key lets another system read, or read and change, parts of the company's records. A key never sees government numbers, bank accounts or salaries. Give each system its own key and only the scopes it needs.</T>
+      <Intro v="muted" text={"An API key lets another system read, or read and change, parts of the company's records. A key never sees government numbers, bank accounts or salaries. Give each system its own key and only the scopes it needs."} />
       <Button kind="primary" icon="key-outline" label="New API key" onPress={() => setCreating(true)} />
       <Card>
         <LoadState l={clients} what="API keys" empty="No API keys yet." isEmpty={(d) => d.items.length === 0} />
@@ -757,7 +758,7 @@ function Webhooks() {
   const nameOf = (id: string) => eps.data?.items.find((e) => e.id === id)?.name ?? "(removed)";
   return (
     <>
-      <T v="muted">A webhook tells another system, at an https address you give, when something happens. Each message is signed with the endpoint's secret. A message that fails is tried again after 1, 5, 30 minutes, 2 and 6 hours.</T>
+      <Intro v="muted" text={"A webhook tells another system, at an https address you give, when something happens. Each message is signed with the endpoint's secret. A message that fails is tried again after 1, 5, 30 minutes, 2 and 6 hours."} />
       <ErrorNote error={act.error} />
       <Note message={act.done} />
       <Button kind="primary" icon="git-network-outline" label="New webhook" onPress={() => setCreating(true)} />
@@ -834,7 +835,7 @@ export function AuditScreen() {
   const [filters, setFilters] = useState(false);
   return (
     <Body>
-      <T v="muted">Every change and sign-in event in the company, newest first. Append-only, each entry chained to the one before it. It holds who, what and when, never the value of a hidden detail.</T>
+      <Intro v="muted" text={"Every change and sign-in event in the company, newest first. Append-only, each entry chained to the one before it. It holds who, what and when, never the value of a hidden detail."} />
       <Card title="Is the log intact?">
         <Button icon="shield-checkmark-outline" label="Check the chain" busy={chain.busy} onPress={async () => { const r = await chain.run(() => request<NonNullable<typeof result>>("GET", "/v1/audit-log/verification")); if (r && typeof r === "object") setResult(r); }} />
         <ErrorNote error={chain.error} />
@@ -879,7 +880,7 @@ export function AccessLogScreen() {
   const list = useLoad(() => request<{ items: Array<{ id: string; occurredAt: string; actorUserId: string; actorRole: string | null; entity: string; entityId: string; fields: string[]; reason: string }>; total: number }>("GET", `/v1/access-log${qs({ ...applied, limit: 25, offset })}`), [applied, offset]);
   return (
     <Body>
-      <T v="muted">Each time someone showed hidden details (government numbers, bank accounts, salary) or opened a document: who, which fields, and the reason they gave. The values themselves are never recorded.</T>
+      <Intro v="muted" text={"Each time someone showed hidden details (government numbers, bank accounts, salary) or opened a document: who, which fields, and the reason they gave. The values themselves are never recorded."} />
       <Card title="Find entries">
         <TextField label="Kind of record" hint="For example employee" value={f.entity} onChange={(v) => setF({ ...f, entity: v })} autoCapitalize="none" />
         <DateField label="From" value={f.from} onChange={(v) => setF({ ...f, from: v })} optional />

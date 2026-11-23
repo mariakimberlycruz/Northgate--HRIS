@@ -6,6 +6,7 @@ import { clock12, fmtDate, fmtRange, fmtTime, mins, monthRange, qs, statusLabel,
 import { go } from "../lib/nav";
 import { flagsOf, type Day } from "../lib/ops";
 import { Badge, Body, Button, Card, Check, Confirm, DateField, ErrorNote, FormSheet, Item, List, LoadState, MultiCheck, Note, RowWrap, Segments, SelectField, statusTone, T, TextField, useAction, useLoad, IconButton } from "../ui/kit";
+import { Intro } from "../ui/intro";
 import { EmployeePicker, usePeople } from "../ui/shared";
 
 // Time and leave administration: leave types, policies, holidays and rest days; balances, the ledger and adjustments; the leave calendar;
@@ -153,7 +154,7 @@ function UnitSheet({ type, onClose, onSaved }: { type: LeaveType; onClose: () =>
   const act = useAction();
   return (
     <FormSheet title={`Count ${type.name} in ${to}`} submit={`Count in ${to}`} busy={act.busy} error={act.error} disabled={!f.reason.trim() || !(Number(f.hoursPerDay) > 0)} onClose={onClose} onSubmit={async () => { if (await act.run(() => request("POST", `/v1/leave/types/${type.id}/change-unit`, { unit: to, hoursPerDay: f.hoursPerDay.trim(), reason: f.reason.trim() }))) onSaved(); }}>
-      <T v="small">{`Everyone's balance, the policies of this type and its requests (waiting or booked ahead too) are converted at the hours a day you give, with an entry in each person's ledger.`}</T>
+      <Intro v="small" text={`Everyone's balance, the policies of this type and its requests (waiting or booked ahead too) are converted at the hours a day you give, with an entry in each person's ledger.`} />
       <TextField label="Hours in one day" hint={to === "hours" ? "For example 8: 2 days left become 16 hours." : "For example 8: 16 hours left become 2 days."} value={f.hoursPerDay} onChange={(v) => setF({ ...f, hoursPerDay: v })} keyboard="decimal-pad" />
       <TextField label="Reason" value={f.reason} onChange={(v) => setF({ ...f, reason: v })} />
     </FormSheet>
@@ -461,7 +462,7 @@ export function AttendanceScreen({ me }: { me: Me }) {
             <DayItem key={d.workDate} d={d} name={people.nameOf(d.employeeId)} />
           ))}
         </List>
-        <T v="small">Days are worked out from the punches, the shift and the holiday calendar. Days that payroll has already used are locked and are not changed by a recompute.</T>
+        <Intro v="small" text={"Days are worked out from the punches, the shift and the holiday calendar. Days that payroll has already used are locked and are not changed by a recompute."} />
       </Card>
       {confirm ? (
         <Confirm title="Recompute these days?" confirmLabel="Recompute days" busy={act.busy} error={act.error} onCancel={() => setConfirm(false)} onConfirm={async () => { const r = await act.run(() => request("POST", `/v1/attendance/employees/${emp}/recompute`, { from, to })); setConfirm(false); if (r) { setShown({ emp, from, to }); one.reload(); everyone.reload(); } }}>

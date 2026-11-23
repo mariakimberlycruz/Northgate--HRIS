@@ -6,6 +6,7 @@ import { fmtDate, fmtInstant, qs, statusLabel } from "../lib/format";
 import { go } from "../lib/nav";
 import { MyDetailsCard } from "./mydetails";
 import { Badge, Banner, Body, Button, Card, Check, Confirm, DateField, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, Note, Pager, RowWrap, Segments, SelectField, statusTone, T, TextField, useAction, useLoad } from "../ui/kit";
+import { Intro } from "../ui/intro";
 
 // Privacy tooling for the data protection officer, HR and the owner (BRS 7.5): data subject requests, retention and purge, consent and
 // legal basis, and the breach register with its 72-hour clock; plus "My data" for everyone. No screen shows a government number, bank
@@ -102,7 +103,7 @@ export function PrivacyRequestsScreen({ me }: { me: Me }) {
   return (
     <Body>
       <PrivacyNav current="requests" />
-      <T v="muted">Requests from people to see, correct or erase their data. Each has a due date, a handler and a timeline. Erasure is refused while a legal retention hold applies.</T>
+      <Intro v="muted" text={"Requests from people to see, correct or erase their data. Each has a due date, a handler and a timeline. Erasure is refused while a legal retention hold applies."} />
       <OverviewStrip />
       {canManage ? <Button kind="primary" icon="add" label="New request" onPress={() => setCreating(true)} /> : null}
       <SelectField label="Status" value={f.status} onChange={(v) => { setOffset(0); setF({ ...f, status: v }); }} options={["received", "in_progress", "completed", "refused", "withdrawn"].map((s) => ({ value: s, label: statusLabel(s) }))} empty="Any status" />
@@ -322,7 +323,7 @@ export function RetentionScreen({ me }: { me: Me }) {
         </List>
       </Card>
       <Card title="Dry run">
-        <T v="small">Shows what would be purged, by class, without deleting anything. A purge is approved from a dry run by someone other than the person who ran it, within 7 days.</T>
+        <Intro v="small" text={"Shows what would be purged, by class, without deleting anything. A purge is approved from a dry run by someone other than the person who ran it, within 7 days."} />
         {manage ? <Button kind="primary" label="Run a dry run" busy={act.busy} onPress={() => void act.run(async () => { setDry((await request<{ runs: PurgeRun[] }>("POST", "/v1/privacy/purge/dry-run", {})).runs); runs.reload(); }, "Dry run finished. Nothing was deleted.")} /> : null}
         <Note message={act.done} />
         <List>
@@ -437,7 +438,7 @@ export function ConsentScreen({ me }: { me: Me }) {
   return (
     <Body>
       <PrivacyNav current="consent" />
-      <T v="muted">For each person and purpose, the legal basis the company relies on and, where it is consent, whether it was given or withdrawn. Statements are never edited: a change is a new statement. A withdrawal never deletes anything.</T>
+      <Intro v="muted" text={"For each person and purpose, the legal basis the company relies on and, where it is consent, whether it was given or withdrawn. Statements are never edited: a change is a new statement. A withdrawal never deletes anything."} />
       <Note message={notice} />
       {actions.data && actions.data.items.length > 0 ? (
         <Card title="Withdrawals waiting for a person">
@@ -638,7 +639,7 @@ function AssessCard({ b, onSaved }: { b: Breach; onSaved: () => void }) {
   const act = useAction();
   return (
     <Card title="Assessment">
-      <T v="small">The Commission needs to be told when all three are so: sensitive personal information (or data that could enable identity fraud) is involved, it is reasonably believed to have been acquired by an unauthorised person, and the breach is likely to give rise to a real risk of serious harm.</T>
+      <Intro v="small" text={"The Commission needs to be told when all three are so: sensitive personal information (or data that could enable identity fraud) is involved, it is reasonably believed to have been acquired by an unauthorised person, and the breach is likely to give rise to a real risk of serious harm."} />
       <SelectField label="Sensitive information, or data that could enable identity fraud, involved" value={v.sensitive} onChange={(x) => setV({ ...v, sensitive: x })} options={TRI} empty="Not answered" />
       <SelectField label="Reasonably believed acquired by an unauthorised person" value={v.acquired} onChange={(x) => setV({ ...v, acquired: x })} options={TRI} empty="Not answered" />
       <SelectField label="Likely to give rise to a real risk of serious harm" value={v.harm} onChange={(x) => setV({ ...v, harm: x })} options={TRI} empty="Not answered" />
@@ -693,10 +694,10 @@ export function MyDataScreen() {
   const send = useAction();
   return (
     <Body>
-      <T v="muted">What the company holds about you, and how to ask for a copy, a correction or an erasure. Erasure is not possible where the law requires the company to keep a record, and you will be told which.</T>
+      <Intro v="muted" text={"What the company holds about you, and how to ask for a copy, a correction or an erasure. Erasure is not possible where the law requires the company to keep a record, and you will be told which."} />
       <MyDetailsCard />
       <Card title="Download my data">
-        <T>The file holds your profile, employment history, pay details, government numbers, documents list, leave, attendance, payslips, notices, consent statements and requests. Reading them is logged as read by you. Keep the file somewhere safe.</T>
+        <Intro title="Download my data" text="A copy of everything the company holds about you. The file holds your profile, employment history, pay details, government numbers, documents list, leave, attendance, payslips, notices, consent statements and requests. Reading them is logged as read by you. Keep the file somewhere safe." />
         <SelectField label="Format" value={format} onChange={setFormat} options={[{ value: "text", label: "Readable text" }, { value: "json", label: "JSON" }]} />
         <ErrorNote error={dl.error} />
         <Button kind="primary" icon="download-outline" label="Download my data" busy={dl.busy} onPress={() => void dl.run(async () => { const r = await request<{ filename: string; content: string; format: string }>("GET", `/v1/me/data-export${qs({ format })}`); await saveText(r.filename, r.content, r.format === "json" ? "application/json" : "text/plain"); })} />

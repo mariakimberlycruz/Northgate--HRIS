@@ -4,6 +4,7 @@ import type { Me } from "../lib/access";
 import { ApiError, download, messageOf, request, type PayGroup, type Run } from "../lib/api";
 import { fmtDate, peso, statusLabel, todayIso } from "../lib/format";
 import { Badge, Button, Card, Check, Confirm, DateField, ErrorNote, Facts, FormSheet, Item, List, LoadState, Note, RowWrap, SelectField, statusTone, T, TextField, useAction, useLoad, IconButton } from "../ui/kit";
+import { Intro } from "../ui/intro";
 import { EmployeePicker, usePeople, type PersonLite } from "../ui/shared";
 import { pickCsv } from "./org";
 import { extOf, PayBody } from "./payroll";
@@ -84,7 +85,7 @@ export function ComponentsScreen({ me }: { me: Me }) {
   const [adding, setAdding] = useState(false);
   return (
     <PayBody>
-      <T v="muted">The parts of pay: allowances, deductions, contributions and tax. A component that gets its figure from a rule names the rule here; rules are published and verified elsewhere, never typed into this screen.</T>
+      <Intro v="muted" text={"The parts of pay: allowances, deductions, contributions and tax. A component that gets its figure from a rule names the rule here; rules are published and verified elsewhere, never typed into this screen."} />
       <Card title="Pay components" right={canManage ? <Button small icon="add" label="Add" onPress={() => setAdding(true)} /> : null}>
         <LoadState l={comps} what="components" empty="No components yet." isEmpty={(d) => d.items.length === 0} />
         <List>
@@ -270,7 +271,7 @@ export function OpeningYtdScreen({ me }: { me: Me }) {
   }
   return (
     <PayBody>
-      <T v="muted">For a company that starts part-way through a year: the taxable income and tax already withheld by the previous payroll, up to the last day it covers. A person's figures can be replaced until they have a locked run in that year.</T>
+      <Intro v="muted" text={"For a company that starts part-way through a year: the taxable income and tax already withheld by the previous payroll, up to the last day it covers. A person's figures can be replaced until they have a locked run in that year."} />
       <Card title="Loaded figures">
         <LoadState l={list} what="the figures" empty="Nothing has been loaded." isEmpty={(d) => d.items.length === 0} />
         <List>
@@ -281,7 +282,7 @@ export function OpeningYtdScreen({ me }: { me: Me }) {
       </Card>
       {canManage ? (
         <Card title="Load figures">
-          <T v="small">Taxable income means taxable earnings less the deductions taken before tax. Ask the payroll specialist what the previous provider's register includes before loading real figures.</T>
+          <Intro v="small" text={"Taxable income means taxable earnings less the deductions taken before tax. Ask the payroll specialist what the previous provider's register includes before loading real figures."} />
           <TextField label="Source of the figures" hint="Where they came from, for example the previous provider's register for January to June" value={source} onChange={(v) => { setSource(v); setChecked(null); }} />
           <Button small icon="document-outline" label="Choose a CSV file" onPress={async () => { try { const t = await pickCsv(); if (t !== null) { setCsv(t); setChecked(null); } } catch (e) { setFailure(messageOf(e)); } }} />
           <TextField label="Rows (CSV)" hint="First line: employee_no,tax_year,through_date,taxable_income,tax_withheld" value={csv} onChange={(v) => { setCsv(v); setChecked(null); setResult(null); }} multiline rows={6} autoCapitalize="none" mono />
@@ -456,7 +457,7 @@ export function ParallelScreen({ me }: { me: Me }) {
   const scalars = result ? Object.entries(result).filter(([, v]) => !Array.isArray(v) && typeof v !== "object") : [];
   return (
     <PayBody>
-      <T v="muted">While the old payroll is still the real one, the same people are worked out here and the two results compared. Go-live waits until the differences are explained and within tolerance for consecutive cycles.</T>
+      <Intro v="muted" text={"While the old payroll is still the real one, the same people are worked out here and the two results compared. Go-live waits until the differences are explained and within tolerance for consecutive cycles."} />
       {canMake ? (
         <Card title="Import the old provider's results">
           <SelectField label="Pay group" value={f.group} onChange={(v) => setF({ ...f, group: v })} options={groupOpts} empty="Choose a pay group" />

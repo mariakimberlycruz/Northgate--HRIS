@@ -4,6 +4,7 @@ import { leaveAmount, request, type Correction, type LeaveRequest, type Overtime
 import { fmtDate, fmtRange, fmtTime, mins, statusLabel, todayIso } from "../lib/format";
 import { go } from "../lib/nav";
 import { Avatar, Badge, Body, Button, Card, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, Note, Segments, Sheet, Split, T, TextField, useAction, useLoad, buzz, type Tone } from "../ui/kit";
+import { Intro } from "../ui/intro";
 import { useLayout, useTheme } from "../ui/theme";
 import { useDirectoryNames } from "../ui/shared";
 import { invalidateQueue } from "../ui/shell";
@@ -306,7 +307,7 @@ export function WorkflowsScreen() {
   const defs = useLoad(() => request<{ definitions: DefinitionRow[] }>("GET", "/v1/workflows/definitions"), []);
   return (
     <Body>
-      <T v="muted">How each kind of request is approved. Read only: definitions are changed through the API by someone who manages workflows, and a published version never changes.</T>
+      <Intro v="muted" text={"How each kind of request is approved. Read only: definitions are changed through the API by someone who manages workflows, and a published version never changes."} />
       <Card>
         <LoadState l={defs} what="workflows" empty="No workflows yet." isEmpty={(d) => d.definitions.length === 0} />
         <List>
