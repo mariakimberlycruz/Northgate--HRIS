@@ -275,6 +275,8 @@ export function LeaveScreen({ me, initialType, initialDate }: { me: Me; initialT
   const corr = useLoad(() => (me.employee && canAtt ? request<{ items: Correction[] }>("GET", `/v1/attendance/corrections${qs({ employeeId: me.employee.id })}`).catch(() => ({ items: [] as Correction[] })) : Promise.resolve({ items: [] as Correction[] })), [me.employee?.id]);
   const sched = useScheduleChanges(me.employee?.id, canAtt);
   const [kind, setKind] = useState<"all" | "leave" | "overtime" | "fix" | "schedule">("all");
+  // the newest requests first, 15 at a time, so a long history does not make the screen endless (D296)
+  const [allReq, setAllReq] = useState(false);
   const [sheet, setSheet] = useState<null | "ot" | "corr" | "sched">(null);
   const [cancelSched, setCancelSched] = useState<ScheduleChange | null>(null);
   const [cancelAtt, setCancelAtt] = useState<{ kind: "overtime" | "corrections"; id: string; what: string } | null>(null);
@@ -353,7 +355,14 @@ export function LeaveScreen({ me, initialType, initialDate }: { me: Me; initialT
             ...(kind === "all" || kind === "fix" ? (corr.data?.items ?? []).map((x) => ({ key: `c${x.id}`, date: x.workDate, node: <Item key={`c${x.id}`} title={`${fmtDate(x.workDate)} · time ${x.direction}`} sub={`Punch fix · set to ${fmtTime(x.correctedAt)} · ${x.reason}`} extra={<RequestApprovers instanceId={x.workflowInstanceId} status={x.status} label={`punch fix on ${fmtDate(x.workDate)}`} />} right={<View style={{ alignItems: "flex-end", gap: 6 }}><Badge text={x.status} tone={statusTone(x.status)} />{x.status === "pending" ? <IconButton icon="close-circle-outline" label={`Cancel the correction for ${fmtDate(x.workDate)}`} onPress={() => setCancelAtt({ kind: "corrections", id: x.id, what: `the correction for ${fmtDate(x.workDate)}` })} /> : null}</View>} /> })) : []),
             ...(kind === "all" || kind === "schedule" ? (sched.data?.items ?? []).map((x) => ({ key: `s${x.id}`, date: x.kind === "regular" ? x.effectiveFrom : x.days[0]?.date ?? x.effectiveFrom, node: <ScheduleChangeItem key={`s${x.id}`} c={x} shifts={sched.data!.shifts} onCancel={() => setCancelSched(x)} /> })) : []),
           ].sort((p, q) => q.date.localeCompare(p.date));
-          return mine.data && rows.length === 0 ? <Empty text="You have no requests of this kind yet." /> : <List>{rows.map((r) => r.node)}</List>;
+          if (mine.data && rows.length === 0) return <Empty text="You have no requests of this kind yet." />;
+          const shown = allReq ? rows : rows.slice(0, 15);
+          return (
+            <>
+              <List>{shown.map((r) => r.node)}</List>
+              {rows.length > 15 ? <Button small kind="ghost" label={allReq ? "Show fewer" : `Show all ${rows.length}`} onPress={() => setAllReq((x) => !x)} /> : null}
+            </>
+          );
         })()}
       </Card>
       {sheet === "ot" ? <OvertimeSheet onClose={() => setSheet(null)} onDone={() => { setSheet(null); setDone("Your overtime request was sent to your manager."); ot.reload(); }} /> : null}

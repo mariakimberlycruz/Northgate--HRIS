@@ -167,6 +167,15 @@ function ScheduleSheet({ saved, onClose, onDone }: { saved: Saved; onClose: () =
 }
 
 const UNIT: Record<string, string> = { people: "people", percent: "%", years: "years", pesos: "pesos" };
+/** A figure written the way people read it, as on the website (apps/web admin-reports.tsx metricText, D230, D296): display only. */
+function metricText(m: { unit: string; value: string | number | null }): string {
+  if (m.value === null) return "—";
+  const n = Number(m.value);
+  if (!Number.isFinite(n)) return `${m.value} ${UNIT[m.unit] ?? m.unit}`;
+  if (m.unit === "pesos") return `₱${n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (m.unit === "percent") return `${n.toLocaleString("en-PH", { maximumFractionDigits: 2 })}%`;
+  return `${n.toLocaleString("en-PH", { maximumFractionDigits: 2 })} ${UNIT[m.unit] ?? m.unit}`;
+}
 export function DashboardScreen() {
   const d = useLoad(() => request<{ asOf: string; people: number; metrics: Array<{ key: string; label: string; definition: string; unit: string; value: string | number | null }> }>("GET", "/v1/dashboard"), []);
   return (
@@ -178,9 +187,8 @@ export function DashboardScreen() {
           <RowWrap gap={10} style={{ alignItems: "stretch" }}>
             {d.data.metrics.map((m) => (
               <Card key={m.key} title={m.label} style={{ flexBasis: "47%", flexGrow: 1 }}>
-                <T v="big" style={{ fontSize: 24 }}>{m.value === null ? "—" : `${m.value}${m.unit === "percent" ? "%" : ""}`}</T>
-                {m.unit !== "percent" && m.value !== null ? <T v="mono">{UNIT[m.unit] ?? m.unit}</T> : null}
-                <T v="small">{m.definition}</T>
+                <T v="big" style={{ fontSize: 22 }}>{metricText(m)}</T>
+                <T v="small" numberOfLines={2}>{m.definition}</T>
               </Card>
             ))}
           </RowWrap>
@@ -399,6 +407,7 @@ export function UsersScreen({ me }: { me: Me }) {
   const seats = useLoad(() => request<{ limit: number; used: number; available: number }>("GET", "/v1/tenant/seats").catch(() => null), []);
   const [inviting, setInviting] = useState(false);
   const [open, setOpen] = useState<UserRow | null>(null);
+  const [find, setFind] = useState("");
   const [rolesFor, setRolesFor] = useState<UserRow | null>(null);
   const [target, setTarget] = useState<{ user: UserRow; action: Action } | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -417,9 +426,11 @@ export function UsersScreen({ me }: { me: Me }) {
       {canManage ? <Button kind="primary" icon="person-add-outline" label="Invite a user" onPress={() => setInviting(true)} /> : null}
       <Card title="People who can sign in">
         <LoadState l={users} what="people" />
+        {/* finds a person in the loaded list as you type (D296); the list itself is unchanged */}
+        {(users.data?.users.length ?? 0) > 8 ? <TextField label="Find a person" value={find} onChange={setFind} placeholder="Name, e-mail or role" autoCapitalize="none" /> : null}
         <List>
-          {users.data?.users.map((u) => (
-            <Item key={u.id} title={u.displayName} sub={u.email} lines={[u.roles.map(roleName).join(", "), `Two-step ${u.mfaEnrolled ? "on" : "not set up"}`]} right={<Badge text={u.id === me.userId ? "you" : u.status} tone={statusTone(u.status)} />} onPress={u.id !== me.userId && mayAct(u) ? () => setOpen(u) : undefined} />
+          {users.data?.users.filter((u) => !find.trim() || `${u.displayName} ${u.email} ${u.roles.map(roleName).join(" ")}`.toLowerCase().includes(find.trim().toLowerCase())).map((u) => (
+            <Item key={u.id} title={u.displayName} sub={u.email} lines={[u.roles.map(roleName).join(", "), u.mfaEnrolled ? null : "Two-step not set up"]} right={<Badge text={u.id === me.userId ? "you" : u.status} tone={statusTone(u.status)} />} onPress={u.id !== me.userId && mayAct(u) ? () => setOpen(u) : undefined} />
           ))}
         </List>
       </Card>
@@ -801,9 +812,15 @@ function NewWebhook({ onClose, onDone }: { onClose: () => void; onDone: (secret:
 // ---------------------------------------------------------------------------------------------------------------------
 
 const short = (id: string | null) => (id ? id.slice(0, 8) : "");
+/** The entry's detail as "Key: value" pairs instead of raw JSON (D296); cut at 140 characters. */
 const brief = (v: unknown): string => {
   if (v === null || v === undefined) return "";
-  const s = JSON.stringify(v);
+  const s =
+    typeof v === "object" && !Array.isArray(v)
+      ? Object.entries(v as Record<string, unknown>)
+          .map(([k, x]) => `${statusLabel(k.replace(/([A-Z])/g, "_$1").toLowerCase())}: ${x !== null && typeof x === "object" ? JSON.stringify(x) : String(x)}`)
+          .join(" · ")
+      : JSON.stringify(v);
   return s.length > 140 ? `${s.slice(0, 140)}…` : s;
 };
 

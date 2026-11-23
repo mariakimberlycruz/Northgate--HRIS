@@ -303,7 +303,14 @@ export function LoansPage({ me }: { me: Me }) {
   const act = useAction();
   return (
     <PayrollFrame me={me}>
-      <PageHeading>Loans</PageHeading>
+      <div className="page-head">
+        <PageHeading>Loans</PageHeading>
+        {canPrepare ? (
+          <button type="button" className="primary page-head-action" onClick={() => setAdding(true)}>
+            Add loan…
+          </button>
+        ) : null}
+      </div>
       {loans.loading ? <Loading what="loans" /> : <ErrorNote error={loans.error} />}
       {loans.data ? (
         <DataTable caption="Employee loans taken from pay">
@@ -344,11 +351,6 @@ export function LoansPage({ me }: { me: Me }) {
             )}
           </tbody>
         </DataTable>
-      ) : null}
-      {canPrepare ? (
-        <button type="button" onClick={() => setAdding(true)}>
-          Add loan…
-        </button>
       ) : null}
       {adding ? <LoanDialog people={people.list} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); loans.reload(); }} /> : null}
       {cancel ? (
@@ -394,7 +396,14 @@ export function AdjustmentsPage({ me }: { me: Me }) {
   const act = useAction();
   return (
     <PayrollFrame me={me}>
-      <PageHeading info={<p>One-off amounts added to or taken from a person's pay in the next run that covers their date. Each one needs a reason.</p>}>Adjustments</PageHeading>
+      <div className="page-head">
+        <PageHeading info={<p>One-off amounts added to or taken from a person's pay in the next run that covers their date. Each one needs a reason.</p>}>Adjustments</PageHeading>
+        {canPrepare ? (
+          <button type="button" className="primary page-head-action" onClick={() => setAdding(true)}>
+            Add adjustment…
+          </button>
+        ) : null}
+      </div>
       {adj.loading ? <Loading what="adjustments" /> : <ErrorNote error={adj.error} />}
       {adj.data ? (
         <DataTable caption="Pay adjustments">
@@ -435,11 +444,6 @@ export function AdjustmentsPage({ me }: { me: Me }) {
             )}
           </tbody>
         </DataTable>
-      ) : null}
-      {canPrepare ? (
-        <button type="button" onClick={() => setAdding(true)}>
-          Add adjustment…
-        </button>
       ) : null}
       {adding ? <AdjustmentDialog people={people.list} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); adj.reload(); }} /> : null}
       {cancel ? (

@@ -517,7 +517,8 @@ export function DateField({ label, value, onChange, hint, mode = "date", optiona
     : /^\d{4}-\d{2}-\d{2}[ T]([01]\d|2[0-3]):[0-5]\d$/.test(value) && isIsoDate(value.slice(0, 10));
   return (
     <View style={{ gap: 6 }}>
-      <TextField label={label} value={value} onChange={onChange} hint={hint ? `${hint} (${fmt})` : fmt} placeholder={fmt} keyboard="numbers-and-punctuation" autoCapitalize="none" mono error={ok ? null : `Write it as ${fmt}.`} />
+      {/* the format is the placeholder, and a wrong value says it again as an error: no format line under every date (D296) */}
+      <TextField label={label} value={value} onChange={onChange} {...(hint ? { hint } : {})} placeholder={fmt} keyboard="numbers-and-punctuation" autoCapitalize="none" mono error={ok ? null : `Write it as ${fmt}.`} />
       {mode === "date" ? (
         <RowWrap gap={6}>
           <Button small label="Today" onPress={() => onChange(todayIso())} />

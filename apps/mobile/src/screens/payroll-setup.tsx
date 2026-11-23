@@ -89,7 +89,7 @@ export function ComponentsScreen({ me }: { me: Me }) {
         <LoadState l={comps} what="components" empty="No components yet." isEmpty={(d) => d.items.length === 0} />
         <List>
           {comps.data?.items.map((c) => (
-            <Item key={c.id} title={`${c.name} (${c.code})`} sub={`${statusLabel(c.kind)} · ${c.ruleKey ?? "a fixed allowance"}`} lines={[`Taxable ${c.taxable ? "yes" : "no"} · before tax ${c.preTax ? "yes" : "no"} · applies ${statusLabel(c.applyWhen).toLowerCase()}${c.remitAgency ? ` · remitted to ${c.remitAgency.toUpperCase()}` : ""}`]} />
+            <Item key={c.id} title={`${c.name} (${c.code})`} sub={`${statusLabel(c.kind)} · ${c.ruleKey ?? "a fixed allowance"}`} lines={[c.applyWhen === "always" ? null : `Applies: ${statusLabel(c.applyWhen).toLowerCase()}`]} extra={<RowWrap gap={4}>{c.taxable ? <Badge text="Taxable" tone="info" /> : null}{c.preTax ? <Badge text="Before tax" /> : null}{c.remitAgency ? <Badge text={`Remitted to ${c.remitAgency.toUpperCase()}`} /> : null}</RowWrap>} />
           ))}
         </List>
       </Card>
