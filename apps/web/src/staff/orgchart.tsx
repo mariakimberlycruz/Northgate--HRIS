@@ -89,7 +89,8 @@ interface Undo {
 export function ChartCard({ org, canMove, title = "Org chart", rootLabel, teamOnly = false }: { org: OrgLists | null; canMove: boolean; title?: string; rootLabel?: string; teamOnly?: boolean }) {
   // teamOnly: the viewer and their reporting line only (D248), for My team even when HR may see everyone
   const chart = useLoad(() => request<{ people: ChartPerson[] }>("GET", `/v1/org/chart${teamOnly ? "?team=mine" : ""}`), [teamOnly]);
-  const [view, setView] = useState<"chart" | "list">("chart");
+  // a phone starts on the list: a wide chart does not fit a narrow screen (D291); the chart is one press away
+  const [view, setView] = useState<"chart" | "list">(() => (typeof window !== "undefined" && window.matchMedia?.("(max-width: 40rem)").matches ? "list" : "chart"));
   const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
   const setPrefs = (patch: Partial<Prefs>) => setPrefsState((p) => { const n = { ...p, ...patch }; savePrefs(n); return n; });
   const [folded, setFolded] = useState<Set<string>>(new Set());

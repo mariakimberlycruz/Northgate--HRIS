@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ApiError, request, qs, type Me } from "../api";
-import { Confirm, Dialog, Form, SelectField, TextField, peso, statusLabel, useAction, StatusPill } from "../kit";
+import { Confirm, Dialog, Form, SelectField, TextField, peso, statusLabel, useAction, StatusPill, IconAction } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, messageOf, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { PayrollFrame } from "./payroll";
 import { EmployeePicker, usePeople } from "./shared";
@@ -71,6 +71,8 @@ export function GroupsPage({ me }: { me: Me }) {
   return (
     <PayrollFrame me={me}>
       <PageHeading>Pay groups</PageHeading>
+      {/* the groups and who is in the chosen one side by side (D291); a row's people icon opens its members */}
+      <div className="pair-row">
       <Card title="Groups">
         {groups.loading ? <Loading what="pay groups" /> : <ErrorNote error={groups.error} />}
         {groups.data ? (
@@ -81,12 +83,13 @@ export function GroupsPage({ me }: { me: Me }) {
                 <th scope="col">Name</th>
                 <th scope="col">Paid</th>
                 <th scope="col">Hours a day</th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
               {groups.data.items.length === 0 ? (
                 <tr>
-                  <td colSpan={4}>No pay groups yet.</td>
+                  <td colSpan={5}>No pay groups yet.</td>
                 </tr>
               ) : (
                 groups.data.items.map((g) => (
@@ -95,6 +98,9 @@ export function GroupsPage({ me }: { me: Me }) {
                     <th scope="row">{g.name}</th>
                     <td>{g.frequency === "monthly" ? "Monthly" : "Twice a month"}</td>
                     <td>{g.hoursPerDay}</td>
+                    <td>
+                      <IconAction icon="people" tip="Members" label={`Show the members of ${g.name}`} onClick={() => setGid(g.id)} />
+                    </td>
                   </tr>
                 ))
               )}
@@ -154,6 +160,7 @@ export function GroupsPage({ me }: { me: Me }) {
           </Form>
         ) : null}
       </Card>
+      </div>
       {adding ? <GroupDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); groups.reload(); }} /> : null}
     </PayrollFrame>
   );
@@ -193,7 +200,14 @@ export function ComponentsPage({ me }: { me: Me }) {
   const [adding, setAdding] = useState(false);
   return (
     <PayrollFrame me={me}>
-      <PageHeading info={<p>The parts of pay: allowances, deductions, contributions and tax. A component that gets its figure from a rule names the rule here; the rules themselves are published and verified elsewhere, never typed into this screen.</p>}>Pay components</PageHeading>
+      <div className="page-head">
+        <PageHeading info={<p>The parts of pay: allowances, deductions, contributions and tax. A component that gets its figure from a rule names the rule here; the rules themselves are published and verified elsewhere, never typed into this screen.</p>}>Pay components</PageHeading>
+        {canManage ? (
+          <button type="button" className="primary page-head-action" onClick={() => setAdding(true)}>
+            Add component…
+          </button>
+        ) : null}
+      </div>
       {comps.loading ? <Loading what="components" /> : <ErrorNote error={comps.error} />}
       {comps.data ? (
         <DataTable caption="Pay components in use">
@@ -230,11 +244,6 @@ export function ComponentsPage({ me }: { me: Me }) {
             )}
           </tbody>
         </DataTable>
-      ) : null}
-      {canManage ? (
-        <button type="button" onClick={() => setAdding(true)}>
-          Add component…
-        </button>
       ) : null}
       {adding ? <ComponentDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); comps.reload(); }} /> : null}
     </PayrollFrame>
@@ -326,9 +335,7 @@ export function LoansPage({ me }: { me: Me }) {
                   {canPrepare ? (
                     <td>
                       {l.status === "active" ? (
-                        <button type="button" onClick={() => setCancel(l)} aria-label={`Cancel loan: ${l.description}`}>
-                          Cancel
-                        </button>
+                        <IconAction icon="x" tip="Cancel" label={`Cancel loan: ${l.description}`} onClick={() => setCancel(l)} />
                       ) : null}
                     </td>
                   ) : null}
@@ -419,9 +426,7 @@ export function AdjustmentsPage({ me }: { me: Me }) {
                   {canPrepare ? (
                     <td>
                       {a.status === "pending" ? (
-                        <button type="button" onClick={() => setCancel(a)} aria-label={`Cancel adjustment: ${a.description}`}>
-                          Cancel
-                        </button>
+                        <IconAction icon="x" tip="Cancel" label={`Cancel adjustment: ${a.description}`} onClick={() => setCancel(a)} />
                       ) : null}
                     </td>
                   ) : null}

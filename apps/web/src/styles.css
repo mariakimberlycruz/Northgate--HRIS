@@ -2446,3 +2446,76 @@ button:disabled, button.primary:disabled, .button[aria-disabled="true"], .button
 @media (prefers-reduced-motion: reduce) { .ia[data-tip]::after { transition: none; } }
 .ia, .ia:hover, .ia:focus-visible { box-shadow: none; }
 @media (max-width: 40rem) { .dt-cards tbody tr > td:first-child[data-label]::before, .dt-cards tbody tr > th:first-child[data-label]::before { display: none; } }
+
+/* UI step 3, screen by screen (D291) */
+/* Certificates: the chosen certificate's description and what it needs, under the drop-down */
+.ct-sel-meta { display: flex; flex-direction: column; gap: 2px; margin: -4px 0 12px; font-size: var(--fs-sm); color: var(--muted); max-width: 40rem; }
+/* every file field: the browser's "Choose file" drawn like the app's secondary button */
+input[type="file"] { font-size: var(--fs-sm); color: var(--muted); max-width: 100%; }
+input[type="file"]::file-selector-button { height: 32px; margin-right: 10px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: 600 var(--fs-sm) var(--sans); cursor: pointer; }
+input[type="file"]::file-selector-button:hover { background: var(--surface2); }
+@media (pointer: coarse), (max-width: 40rem) { input[type="file"]::file-selector-button { height: 44px; } }
+/* Organization: the title and the part switcher on one line (org.tsx) */
+.org-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.org-head h1 { margin: 0; }
+@media (max-width: 40rem) { .org-head .seg { width: 100%; overflow-x: auto; } }
+/* Reports: compact tiles, one line of description, the actions at the bottom of every tile so a row lines up (admin-reports.tsx) */
+.rp-grid { gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
+.rp-tile { gap: 10px; padding: 14px 16px; border-radius: var(--radius); border-color: var(--border); }
+.rp-title-row { display: flex; align-items: center; gap: 6px; }
+.rp-title-row h2 { margin: 0; }
+.rp-title-row .info-tip > summary { min-height: 24px; padding: 0 4px; border: 0; background: transparent; }
+.rp-desc { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-opts { padding: 10px; gap: 4px 10px; }
+.rp-actions { margin-top: auto; }
+/* Privacy: "Needs attention" as count tiles that link to their section (privacy.tsx OverviewStrip) */
+.pv-tiles { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); margin: 4px 0 0; }
+.pv-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; height: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--ink); text-decoration: none; }
+a.pv-tile:hover, a.pv-tile:focus-visible { border-color: var(--brand); background: var(--brand-soft); }
+.pv-l { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+.pv-n { font-size: var(--fs-xl); font-weight: 650; line-height: 1.2; }
+.pv-s { font-size: var(--fs-xs); color: var(--muted); }
+@media (max-width: 40rem) { .pv-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ret-why { display: block; margin-top: 2px; }
+/* page header with a main action at the right (Users and roles): title, a small fact chip, then the button */
+.page-head:has(.page-head-action) { align-items: center; justify-content: flex-start; margin-bottom: 12px; }
+.page-head-action { margin-left: auto; }
+.seat-chip { font-size: var(--fs-sm); color: var(--muted); padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); white-space: nowrap; }
+.seat-chip strong { color: var(--ink); font-weight: 600; }
+@media (max-width: 40rem) { .page-head-action { margin-left: 0; width: 100%; } }
+/* phones: a row of filter chips scrolls sideways with a fade at the edge instead of cutting the last chip (Leave, Approvals, People) */
+@media (max-width: 40rem) {
+  .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 85%, transparent); mask-image: linear-gradient(to right, #000 85%, transparent); padding-right: 24px; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips > * { flex: 0 0 auto; }
+  /* Approvals: the search on its own line, the three pickers two to a line and readable */
+  .ap-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ap-filters select { height: 44px; min-height: 44px; font-size: 16px; }
+}
+@media (max-width: 40rem) {
+  .dt-cards tbody td .badge, .dt-cards tbody th .badge, .dt-cards tbody td .pill, .dt-cards tbody th .pill { white-space: normal; max-width: 100%; }
+  .card-info .info-t { display: none; }
+  .card-info > summary { padding: 0 4px; }
+}
+/* side menu with its own soft slate background; the current page sits on a raised white chip with a brand bar */
+.nv[aria-current], .nv-s[aria-current="page"] { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), inset 0 0 0 1px var(--hair); }
+.nv[aria-current]::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand); }
+.nv[aria-current] svg { color: var(--brand); }
+.pv-tiles > li { margin: 0; }
+@media (min-width: 64rem) { .pv-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+/* the "i" for more information: a quiet outlined circle, brand blue on hover or when open (D291, same on every screen) */
+.info-i { width: 18px; height: 18px; background: transparent; color: var(--muted); border: 1.5px solid currentColor; font: 700 11px/1 var(--sans); font-style: normal; }
+.info-tip > summary:hover .info-i, .info-tip[open] > summary .info-i, .info-tip > summary:focus-visible .info-i { color: var(--brand); }
+.title-info .info-tip > summary, .card-info > summary { border-color: transparent; background: transparent; padding: 0 4px; min-height: 28px; }
+.title-info .info-tip > summary:hover, .card-info > summary:hover, .title-info .info-tip[open] > summary, .card-info[open] > summary { background: var(--brand-soft); }
+/* side menu: a minimal abstract backdrop (soft colour glows and a faint dot grid), CSS only, no images */
+.side {
+  background-color: var(--side);
+  background-image:
+    radial-gradient(circle at 115% -5%, color-mix(in srgb, var(--brand) 22%, transparent) 0, transparent 42%),
+    radial-gradient(circle at -20% 62%, color-mix(in srgb, #8b5cf6 14%, transparent) 0, transparent 38%),
+    radial-gradient(circle at 120% 105%, color-mix(in srgb, #06b6d4 16%, transparent) 0, transparent 40%),
+    radial-gradient(color-mix(in srgb, var(--side-text) 9%, transparent) 1px, transparent 1.2px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 14px 14px;
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat;
+}

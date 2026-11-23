@@ -608,7 +608,7 @@ export function RequestsPage({ me }: { me: Me }) {
       <Card title="Overtime requests">
         {ot.loading ? <Loading what="overtime requests" /> : <ErrorNote error={ot.error} />}
         {ot.data ? (
-          <DataTable caption="Overtime requests list">
+          <DataTable caption="Overtime requests list" limit={10}>
             <thead>
               <tr>
                 <th scope="col">Employee</th>
@@ -647,7 +647,7 @@ export function RequestsPage({ me }: { me: Me }) {
       <Card title="Punch corrections">
         {corr.loading ? <Loading what="corrections" /> : <ErrorNote error={corr.error} />}
         {corr.data ? (
-          <DataTable caption="Punch correction requests list">
+          <DataTable caption="Punch correction requests list" limit={10}>
             <thead>
               <tr>
                 <th scope="col">Employee</th>
@@ -688,7 +688,7 @@ export function RequestsPage({ me }: { me: Me }) {
       <Card title="Schedule changes">
         {sched.loading ? <Loading what="schedule changes" /> : <ErrorNote error={sched.error} />}
         {sched.data ? (
-          <DataTable caption="Schedule change requests list">
+          <DataTable caption="Schedule change requests list" limit={10}>
             <thead>
               <tr>
                 <th scope="col">Employee</th>

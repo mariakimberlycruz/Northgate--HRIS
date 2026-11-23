@@ -315,6 +315,8 @@ describe("Organization", () => {
     await p.click(p.button("Ask first"));
     await expectAccessible(p, "Organization");
 
+    // the lists are one part of the page at a time (D291)
+    await p.click(p.button("Structure"));
     await p.click(p.button("Add department…"));
     expect(await p.axe()).toEqual([]);
     await p.type(p.field("Code"), "FIN");
@@ -325,6 +327,7 @@ describe("Organization", () => {
     await p.type(p.field("Name"), "Finance and Accounting");
     await p.click(p.button("Save"));
     await p.waitFor(() => p.text().includes("Finance and Accounting"), "the renamed department");
+    await p.click(p.button("Positions"));
     await p.click(p.button("Add position…"));
     await p.type(p.field("Code"), "ACC");
     await p.type(p.field("Title"), "Accountant");
@@ -338,6 +341,8 @@ describe("Organization", () => {
     const boss = (await api("POST", "/v1/employees", personBody("Upa", "Lead"))).body as { id: string; employeeNo: string };
     const member = (await api("POST", "/v1/employees", personBody("Upa", "Member"))).body as { id: string; employeeNo: string };
     const p = await open(hr, "#/org");
+    await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Organization", "the page");
+    await p.click(p.button("Import"));
     await p.waitFor(() => p.text().includes("Upload the organization"), "the upload card");
     const csv = [
       "kind,code,name,parent_code,department_code,reports_to,position_code",
@@ -355,6 +360,7 @@ describe("Organization", () => {
     expect(await p.axe()).toEqual([]);
     await p.click(p.button("Apply the good rows"));
     await p.waitFor(() => p.text().includes("Organization updated."), "the upload applied");
+    await p.click(p.button("Org chart"));
     // the chart is drawn again: the member is now under the lead
     await p.waitFor(() => [...p.host.querySelectorAll(".oc li")].some((li) => li.querySelector(":scope > .oc-node .oc-name")?.textContent === "Upa Lead" && li.textContent!.includes("Upa Member")), "the new team on the chart");
   });

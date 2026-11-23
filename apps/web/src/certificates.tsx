@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { download, request, type Me } from "./api";
-import { Form, TextField, useAction, StatusPill, IconAction } from "./kit";
+import { Form, SelectField, TextField, useAction, StatusPill, IconAction } from "./kit";
 import { readBase64 } from "./staff/shared";
 import { DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, useLoad } from "./ui";
 
@@ -124,23 +124,16 @@ export function CertificatesPage({ me }: { me: Me }) {
         {types.loading ? <Loading what="the certificates you can ask for" /> : <ErrorNote error={types.error} />}
         {types.data && type ? (
           <Form label="Ask for a certificate" onSubmit={submit}>
-            <fieldset className="ct-choice">
-              <legend>Which certificate?</legend>
-              {types.data.items.map((t) => (
-                <label key={t.id} className={`ct-opt${t.id === type.id ? " on" : ""}`}>
-                  <input type="radio" name="certificate-type" value={t.id} checked={t.id === type.id} onChange={() => setTypeId(t.id)} />
-                  <span className="ct-opt-text">
-                    <strong>{t.name}</strong>
-                    {t.description ? <span className="muted">{t.description}</span> : null}
-                    <span className="ct-meta">
-                      {t.requirements.length > 0 ? `${t.requirements.length} document${t.requirements.length === 1 ? "" : "s"} to attach` : "Nothing to attach"}
-                      {t.delivery === "uploaded" ? " · HR sends the file" : t.delivery === "template" ? " · a Word file" : ""}
-                      {t.statesSalary ? " · states your salary" : ""}
-                    </span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
+            {/* one drop-down instead of a card per certificate (D291): the chosen one's description and what it needs show under it */}
+            <SelectField label="Which certificate?" value={type.id} onChange={setTypeId} options={types.data.items.map((t) => ({ value: t.id, label: t.name }))} />
+            <p className="ct-sel-meta">
+              {type.description ? <span>{type.description}</span> : null}
+              <span className="ct-meta">
+                {type.requirements.length > 0 ? `${type.requirements.length} document${type.requirements.length === 1 ? "" : "s"} to attach` : "Nothing to attach"}
+                {type.delivery === "uploaded" ? " · HR sends the file" : type.delivery === "template" ? " · a Word file" : ""}
+                {type.statesSalary ? " · states your salary" : ""}
+              </span>
+            </p>
             <TextField label="What is it for?" value={purpose} onChange={setPurpose} required maxLength={200} hint="For example: a bank loan application, a new employer, a visa" />
             {type.allowSalary ? (
               <label className="check">
@@ -231,17 +224,15 @@ export function CertificatesPage({ me }: { me: Me }) {
                       {c.status === "issued" ? (
                         <IconAction icon="download" tip="Download" label={`Download ${c.certificateName} ${c.referenceNo ?? ""}`} onClick={() => void act.run(() => download(`/v1/coe/${c.id}/pdf`, c.downloadName ?? `${c.referenceNo ?? "certificate"}.pdf`))} />
                       ) : c.status === "pending" ? (
-                        <button
-                          type="button"
-                          className="small"
+                        <IconAction
+                          icon="x"
+                          tip="Cancel"
+                          label={`Cancel request for ${c.purpose}`}
                           onClick={async () => {
                             const r = await act.run(() => request("POST", `/v1/me/coe/${c.id}/cancel`));
                             if (r !== undefined) mine.reload();
                           }}
-                          aria-label={`Cancel request for ${c.purpose}`}
-                        >
-                          Cancel
-                        </button>
+                        />
                       ) : null}
                     </td>
                   </tr>

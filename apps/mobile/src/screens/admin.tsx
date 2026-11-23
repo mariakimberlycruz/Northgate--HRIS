@@ -60,7 +60,7 @@ export function ReportsScreen({ me }: { me: Me }) {
           <LoadState l={cat} what="reports" />
           <List>
             {cat.data?.items.map((r) => (
-              <Item key={r.key} title={r.title} sub={r.description} onPress={() => setOpen(r)} />
+              <Item key={r.key} title={r.title} sub={r.description.split(/(?<=\.)\s/)[0]} onPress={() => setOpen(r)} />
             ))}
           </List>
         </Card>

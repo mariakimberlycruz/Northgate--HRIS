@@ -48,7 +48,7 @@ describe("requests", () => {
     expect(p.text()).toContain("Retention and purge");
     await p.waitFor(() => p.text().includes("Needs attention"), "the officer's overview");
     expect(p.text()).toMatch(/weekly retention check has not run yet|weekly retention check,/i);
-    expect(p.text()).toMatch(/Stored files waiting to be removed: \d+/);
+    expect(p.text()).toMatch(/Stored files to remove\s*\d+/); // a count tile (D291)
     await p.click(p.button("New request…"));
     expect(await p.axe()).toEqual([]);
     expect(p.keyboardChecks()).toEqual([]);

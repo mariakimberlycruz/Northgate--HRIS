@@ -12,6 +12,7 @@ import {
   statusLabel,
   useAction,
   StatusPill,
+  IconAction,
 } from "../kit";
 import {
   Card,
@@ -106,59 +107,47 @@ function OverviewStrip() {
   const o = useLoad(() => request<Overview>("GET", "/v1/privacy/overview"), []);
   if (!o.data) return o.error ? <ErrorNote error={o.error} /> : null;
   const d = o.data;
+  const check = d.lastScheduledCheck;
+  // counts that link to their section instead of six sentences (D291); the long explanations sit behind the card's "i"
+  const tiles: Array<{ label: string; value: number | string; warn?: string | null; sub?: string; href?: string }> = [
+    { label: "Requests open", value: d.requests.open, warn: d.requests.overdue ? `${d.requests.overdue} overdue` : null, href: "#/privacy" },
+    { label: "Breaches open", value: d.breaches.open, warn: d.breaches.overdue ? `${d.breaches.overdue} past the 72 hours` : null, href: "#/privacy/breaches" },
+    { label: "Consent withdrawals waiting", value: d.consentActions.open, href: "#/privacy/consent" },
+    { label: "Stored files to remove", value: d.fileRemovals.pending, warn: d.fileRemovals.failed ? `${d.fileRemovals.failed} failed, will retry` : null },
+    { label: "Erasure ledger entries to write", value: d.ledger.pending, warn: d.ledger.failed ? `${d.ledger.failed} failed, will retry` : null },
+    {
+      label: "Past retention, could be purged",
+      value: check ? check.totalPurgeable : "—",
+      sub: check ? `Checked ${fmtInstant(check.at)} · ${check.reviewed ? "reviewed" : "not reviewed yet"}` : "The weekly check has not run yet",
+      href: "#/privacy/retention",
+    },
+  ];
   return (
-    <Card title="Needs attention">
-      <ul className="plain">
-        <li>
-          Requests: {d.requests.open} open
-          {d.requests.overdue ? (
-            <strong>, {d.requests.overdue} overdue</strong>
-          ) : (
-            ""
-          )}
-          . <a href="#/privacy">Requests</a>
-        </li>
-        <li>
-          Breaches: {d.breaches.open} open
-          {d.breaches.overdue ? (
-            <strong>, {d.breaches.overdue} past the 72 hours</strong>
-          ) : (
-            ""
-          )}
-          . <a href="#/privacy/breaches">Breach register</a>
-        </li>
-        <li>
-          Consent withdrawals waiting for a person: {d.consentActions.open}.{" "}
-          <a href="#/privacy/consent">Consent</a>
-        </li>
-        <li>
-          Stored files waiting to be removed: {d.fileRemovals.pending}
-          {d.fileRemovals.failed ? (
-            <strong>
-              {" "}
-              ({d.fileRemovals.failed} failed and will be retried)
-            </strong>
-          ) : (
-            ""
-          )}
-          .
-        </li>
-        <li>
-          Erasure ledger entries waiting to be written to storage:{" "}
-          {d.ledger.pending}
-          {d.ledger.failed ? (
-            <strong> ({d.ledger.failed} failed and will be retried)</strong>
-          ) : (
-            ""
-          )}
-          . These are the record that lets a restore be repaired.
-        </li>
-        <li>
-          {d.lastScheduledCheck
-            ? `Weekly retention check, ${fmtInstant(d.lastScheduledCheck.at)}: ${d.lastScheduledCheck.totalPurgeable} records are past their period and could be purged; ${d.lastScheduledCheck.totalReportOnly} more are past theirs but are never purged by the job. Nothing was purged. ${d.lastScheduledCheck.reviewed ? "It has been reviewed." : "Nobody has reviewed it yet."}`
-            : "The weekly retention check has not run yet."}{" "}
-          <a href="#/privacy/retention">Retention and purge</a>
-        </li>
+    <Card
+      title="Needs attention"
+      info={
+        <>
+          <p>Erasure ledger entries are the record that lets a restore be repaired; they are written to storage by a job, and a failed one is retried.</p>
+          <p>
+            {check
+              ? `Weekly retention check, ${fmtInstant(check.at)}: ${check.totalPurgeable} records are past their period and could be purged; ${check.totalReportOnly} more are past theirs but are never purged by the job. Nothing was purged.`
+              : "The weekly retention check has not run yet."}
+          </p>
+        </>
+      }
+    >
+      <ul className="plain pv-tiles">
+        {tiles.map((t) => {
+          const body = (
+            <>
+              <span className="pv-l">{t.label}</span>
+              <strong className="pv-n">{t.value}</strong>
+              {t.warn ? <span className="pill pill-err">{t.warn}</span> : null}
+              {t.sub ? <span className="pv-s">{t.sub}</span> : null}
+            </>
+          );
+          return <li key={t.label}>{t.href ? <a href={t.href} className="pv-tile">{body}</a> : <div className="pv-tile">{body}</div>}</li>;
+        })}
       </ul>
     </Card>
   );
@@ -1160,16 +1149,22 @@ export function RetentionPage({ me }: { me: Me }) {
         Payroll, time records and the audit log are never purged by this job.
       </Banner>
       {ov.data ? (
-        <Card title="Weekly check">
+        <Card
+          title="Weekly check"
+          info={
+            <p>
+              To purge from a weekly check, one person reviews it (below, in the
+              log) and a different person approves the purge.
+            </p>
+          }
+        >
           <p>
             {ov.data.lastScheduledCheck
               ? `The last weekly check ran ${fmtInstant(ov.data.lastScheduledCheck.at)}. ${ov.data.lastScheduledCheck.totalPurgeable} records are past their period and could be purged; ${ov.data.lastScheduledCheck.totalReportOnly} more are past theirs but are never purged by the job. It is a dry run: nothing was purged. ${ov.data.lastScheduledCheck.reviewed ? "It has been reviewed." : "Nobody has reviewed it yet."}`
               : "The weekly check has not run yet. It runs by itself every Monday as a dry run; it never purges anything."}
           </p>
           <p className="muted">
-            To purge from a weekly check, one person reviews it (below, in the
-            log) and a different person approves the purge. Stored files waiting
-            to be removed: {ov.data.fileRemovals.pending}
+            Stored files waiting to be removed: {ov.data.fileRemovals.pending}
             {ov.data.fileRemovals.failed
               ? `, of which ${ov.data.fileRemovals.failed} failed and will be retried`
               : ""}
@@ -1205,36 +1200,32 @@ export function RetentionPage({ me }: { me: Me }) {
                 </th>
                 <td>{periodLabel(p)}</td>
                 <td>{p.isDefault ? "BRS default" : "Set by the company"}</td>
+                {/* status words as pills and the two actions as icons (D291); the reason a class is never purged stays readable */}
                 <td>
-                  {p.counselConfirmed
-                    ? `Confirmed: ${p.counselConfirmed.ref}`
-                    : "Not confirmed"}
+                  {p.counselConfirmed ? (
+                    <span className="pill pill-ok">Confirmed: {p.counselConfirmed.ref}</span>
+                  ) : (
+                    <span className="pill pill-warn">Not confirmed</span>
+                  )}
                 </td>
                 <td className="wrap">
-                  {p.protected
-                    ? `Never purges. ${p.protectedWhy}`
-                    : "May purge, with a second person's approval"}
+                  {p.protected ? (
+                    <>
+                      <span className="pill pill-muted">Never purges</span>
+                      <span className="muted sm ret-why">{p.protectedWhy}</span>
+                    </>
+                  ) : (
+                    <span className="pill pill-info">Purge with approval</span>
+                  )}
                 </td>
                 <td>
                   {manage ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setEdit({ kind: "set", p })}
-                      >
-                        Set period…{" "}
-                        <span className="sr-only">for {p.label}</span>
-                      </button>{" "}
+                    <span className="ia-group">
+                      <IconAction icon="edit" tip="Set period" label={`Set period… for ${p.label}`} onClick={() => setEdit({ kind: "set", p })} />
                       {p.periodValue ? (
-                        <button
-                          type="button"
-                          onClick={() => setEdit({ kind: "confirm", p })}
-                        >
-                          Record counsel's confirmation…{" "}
-                          <span className="sr-only">for {p.label}</span>
-                        </button>
+                        <IconAction icon="check" tip="Record counsel's confirmation" label={`Record counsel's confirmation… for ${p.label}`} onClick={() => setEdit({ kind: "confirm", p })} />
                       ) : null}
-                    </>
+                    </span>
                   ) : null}
                 </td>
               </tr>
@@ -2841,100 +2832,112 @@ export function MyDataPage() {
     <>
       <PageHeading
         info={
-          <p>
-            What the company holds about you, and how to ask for a copy, a
-            correction or an erasure.
-          </p>
+          <>
+            <p>
+              What the company holds about you, and how to ask for a copy, a
+              correction or an erasure.
+            </p>
+            <p>
+              Erasure is not possible where the law requires the company to keep
+              a record, and you will be told which.
+            </p>
+          </>
         }
       >
         My data
       </PageHeading>
-      <p className="muted">
-        Erasure is not possible where the law requires the company to keep a
-        record, and you will be told which.
-      </p>
       <MyDetailsCard />
-      <Card title="Download my data">
-        <p>
-          The file holds your profile, employment history, pay details,
-          government numbers, documents list, leave, attendance, payslips,
-          notices, consent statements and requests. Your government numbers,
-          bank account and salary are in it, and reading them is logged as read
-          by you. Keep the file somewhere safe.
-        </p>
-        <Form
-          label="Download my data"
-          onSubmit={async () => {
-            const r = await dl.run(() =>
-              request<{ filename: string; content: string; format: string }>(
-                "GET",
-                `/v1/me/data-export${qs({ format })}`,
-              ),
-            );
-            if (r)
-              saveText(
-                r.filename,
-                r.content,
-                r.format === "json" ? "application/json" : "text/plain",
+      {/* the two short forms side by side on a wide screen; the long explanations behind each card's "i" (D291) */}
+      <div className="pair-row">
+        <Card
+          title="Download my data"
+          info={
+            <p>
+              The file holds your profile, employment history, pay details,
+              government numbers, documents list, leave, attendance, payslips,
+              notices, consent statements and requests. Your government numbers,
+              bank account and salary are in it, and reading them is logged as
+              read by you. Keep the file somewhere safe.
+            </p>
+          }
+        >
+          <p className="muted">
+            A copy of everything the company holds about you.
+          </p>
+          <Form
+            label="Download my data"
+            onSubmit={async () => {
+              const r = await dl.run(() =>
+                request<{ filename: string; content: string; format: string }>(
+                  "GET",
+                  `/v1/me/data-export${qs({ format })}`,
+                ),
               );
-          }}
-        >
-          <SelectField
-            label="Format"
-            value={format}
-            onChange={setFormat}
-            options={[
-              { value: "text", label: "Readable text" },
-              { value: "json", label: "JSON" },
-            ]}
-          />
-          <ErrorNote error={dl.error} />
-          <button type="submit" className="primary" disabled={dl.busy}>
-            Download my data
-          </button>
-        </Form>
-      </Card>
-      <Card title="Ask about my data">
-        <Form
-          label="Ask about my data"
-          onSubmit={async () => {
-            if (
-              await send.run(
-                () => request("POST", "/v1/me/privacy-requests", ask),
-                "Your request was sent. You will see its status below.",
-              )
-            ) {
-              setAsk({ ...ask, details: "" });
-              mine.reload();
-            }
-          }}
-        >
-          <SelectField
-            label="What do you want"
-            value={ask.requestType}
-            onChange={(x) => setAsk({ ...ask, requestType: x })}
-            options={Object.entries(TYPE_LABEL).map(([value, label]) => ({
-              value,
-              label,
-            }))}
-          />
-          <TextArea
-            label="Tell us what you need"
-            value={ask.details}
-            onChange={(x) => setAsk({ ...ask, details: x })}
-            hint="Do not type a government number, bank account or salary."
-          />
-          <ErrorNote error={send.error} />
-          <Status message={send.done} />
-          <button
-            type="submit"
-            className="primary"
-            disabled={send.busy || ask.details.trim().length < 3}
+              if (r)
+                saveText(
+                  r.filename,
+                  r.content,
+                  r.format === "json" ? "application/json" : "text/plain",
+                );
+            }}
           >
-            Send request
-          </button>
-        </Form>
-      </Card>
+            <SelectField
+              label="Format"
+              value={format}
+              onChange={setFormat}
+              options={[
+                { value: "text", label: "Readable text" },
+                { value: "json", label: "JSON" },
+              ]}
+            />
+            <ErrorNote error={dl.error} />
+            <button type="submit" className="primary" disabled={dl.busy}>
+              Download my data
+            </button>
+          </Form>
+        </Card>
+        <Card title="Ask about my data">
+          <Form
+            label="Ask about my data"
+            onSubmit={async () => {
+              if (
+                await send.run(
+                  () => request("POST", "/v1/me/privacy-requests", ask),
+                  "Your request was sent. You will see its status below.",
+                )
+              ) {
+                setAsk({ ...ask, details: "" });
+                mine.reload();
+              }
+            }}
+          >
+            <SelectField
+              label="What do you want"
+              value={ask.requestType}
+              onChange={(x) => setAsk({ ...ask, requestType: x })}
+              options={Object.entries(TYPE_LABEL).map(([value, label]) => ({
+                value,
+                label,
+              }))}
+            />
+            <TextArea
+              label="Tell us what you need"
+              value={ask.details}
+              onChange={(x) => setAsk({ ...ask, details: x })}
+              hint="Do not type a government number, bank account or salary."
+            />
+            <ErrorNote error={send.error} />
+            <Status message={send.done} />
+            <button
+              type="submit"
+              className="primary"
+              disabled={send.busy || ask.details.trim().length < 3}
+            >
+              Send request
+            </button>
+          </Form>
+        </Card>
+      </div>
       {mine.loading ? (
         <Loading what="your requests" />
       ) : (
@@ -2943,75 +2946,79 @@ export function MyDataPage() {
       {/* my requests and my consents side by side on a wide screen, one under the other on a narrow one */}
       <div className="pair-row">
         {mine.data ? (
-          <DataTable caption="My requests">
-            <thead>
-              <tr>
-                <th scope="col">Asked</th>
-                <th scope="col">What</th>
-                <th scope="col">Status</th>
-                <th scope="col">Due</th>
-                <th scope="col">Answer</th>
-              </tr>
-            </thead>
-            <tbody>
-              {mine.data.items.length === 0 ? (
+          <Card title="My requests">
+            <DataTable caption="My requests about my data">
+              <thead>
                 <tr>
-                  <td colSpan={5}>You have not asked anything yet.</td>
+                  <th scope="col">Asked</th>
+                  <th scope="col">What</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Due</th>
+                  <th scope="col">Answer</th>
                 </tr>
-              ) : (
-                mine.data.items.map((r) => (
-                  <tr key={r.id}>
-                    <td>{fmtDate(r.receivedOn)}</td>
-                    <th scope="row">{statusLabel(r.requestType)}</th>
-                    <td>
-                      <StatusPill status={r.status} />
-                    </td>
-                    <td>{fmtDate(r.dueOn)}</td>
-                    <td className="wrap">
-                      {r.decision
-                        ? `${statusLabel(r.decision)}: ${r.decisionReason ?? ""}`
-                        : ""}
-                    </td>
+              </thead>
+              <tbody>
+                {mine.data.items.length === 0 ? (
+                  <tr>
+                    <td colSpan={5}>You have not asked anything yet.</td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </DataTable>
+                ) : (
+                  mine.data.items.map((r) => (
+                    <tr key={r.id}>
+                      <td>{fmtDate(r.receivedOn)}</td>
+                      <th scope="row">{statusLabel(r.requestType)}</th>
+                      <td>
+                        <StatusPill status={r.status} />
+                      </td>
+                      <td>{fmtDate(r.dueOn)}</td>
+                      <td className="wrap">
+                        {r.decision
+                          ? `${statusLabel(r.decision)}: ${r.decisionReason ?? ""}`
+                          : ""}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </DataTable>
+          </Card>
         ) : null}
         {consent.data ? (
-          <DataTable caption="Why the company holds my data, and my consent">
-            <thead>
-              <tr>
-                <th scope="col">Purpose</th>
-                <th scope="col">Basis</th>
-                <th scope="col">Status</th>
-                <th scope="col">Since</th>
-              </tr>
-            </thead>
-            <tbody>
-              {consent.data.current.length === 0 ? (
+          <Card title="Why the company holds my data">
+            <DataTable caption="Why the company holds my data, and my consent">
+              <thead>
                 <tr>
-                  <td colSpan={4}>
-                    Nothing is recorded yet. Ask HR or the data protection
-                    officer.
-                  </td>
+                  <th scope="col">Purpose</th>
+                  <th scope="col">Basis</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Since</th>
                 </tr>
-              ) : (
-                consent.data.current.map((c) => (
-                  <tr key={c.id}>
-                    <th scope="row">{c.purposeLabel}</th>
-                    <td>{statusLabel(c.legalBasis)}</td>
-                    <td>
-                      {c.status === "not_required"
-                        ? "No consent needed"
-                        : statusLabel(c.status)}
+              </thead>
+              <tbody>
+                {consent.data.current.length === 0 ? (
+                  <tr>
+                    <td colSpan={4}>
+                      Nothing is recorded yet. Ask HR or the data protection
+                      officer.
                     </td>
-                    <td>{fmtDate(c.effectiveOn)}</td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </DataTable>
+                ) : (
+                  consent.data.current.map((c) => (
+                    <tr key={c.id}>
+                      <th scope="row">{c.purposeLabel}</th>
+                      <td>{statusLabel(c.legalBasis)}</td>
+                      <td>
+                        {c.status === "not_required"
+                          ? "No consent needed"
+                          : statusLabel(c.status)}
+                      </td>
+                      <td>{fmtDate(c.effectiveOn)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </DataTable>
+          </Card>
         ) : null}
       </div>
     </>

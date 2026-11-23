@@ -27,7 +27,9 @@ describe("certificates (D284)", () => {
     pages.push(p);
     await p.waitFor(() => p.text().includes("Certificate of Clearance"), "the certificates on offer");
     await expectAccessible(p, "Certificates");
-    await p.click(p.host.querySelector<HTMLInputElement>('input[type="radio"][value]:not([value="coe"])')!);
+    // the certificate is chosen from one drop-down (D291)
+    const which = p.field("Which certificate?") as HTMLSelectElement;
+    await p.choose(which, [...which.options].find((o) => o.textContent?.includes("Certificate of Clearance"))!.value);
     await p.waitFor(() => p.text().includes("Signed clearance form"), "the document it asks for");
     await p.type(p.field("What is it for?"), "a new employer (test)");
     const send = p.button("Send request") as HTMLButtonElement;

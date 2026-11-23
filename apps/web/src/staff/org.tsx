@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { request, saveText, type Me } from "../api";
-import { Dialog, Form, SelectField, TextField, useAction, IconAction } from "../kit";
+import { Dialog, Form, SelectField, TextField, useAction, IconAction, StatusPill } from "../kit";
 import { Card, DataTable, ErrorNote, Field, Loading, PageHeading } from "../ui";
 import { Icon } from "../icons";
 import { InfoTip } from "./infotip";
@@ -36,16 +36,34 @@ export function OrgPage({ me }: { me: Me }) {
   const [adding, setAdding] = useState<OrgKindPath | null>(null);
   const [editing, setEditing] = useState<{ path: Editable; item: OrgItem } | null>(null);
   const [version, setVersion] = useState(0); // a finished upload redraws the chart
+  // one part of the organization at a time (D291): the chart, the structure lists, the positions, or the upload
+  const [view, setView] = useState<"chart" | "structure" | "positions" | "import">("chart");
+  const VIEWS: Array<{ key: typeof view; label: string }> = [
+    { key: "chart", label: "Org chart" },
+    { key: "structure", label: "Structure" },
+    { key: "positions", label: "Positions" },
+    ...(canManage ? [{ key: "import" as const, label: "Import" }] : []),
+  ];
+  const shown = KINDS.filter((k) => (view === "positions" ? k.path === "positions" : view === "structure" ? k.path !== "positions" : false));
   return (
     <>
-      <PageHeading>Organization</PageHeading>
+      <div className="org-head">
+        <PageHeading>Organization</PageHeading>
+        <div className="seg" role="group" aria-label="Show">
+          {VIEWS.map((v) => (
+            <button key={v.key} type="button" aria-pressed={view === v.key} onClick={() => setView(v.key)}>
+              {v.label}
+            </button>
+          ))}
+        </div>
+      </div>
       {org.loading ? <Loading what="the organization" /> : <ErrorNote error={org.error} />}
-      <ChartCard key={version} org={org.data} canMove={me.permissions.includes("employee.manage")} />
-      {canManage ? <OrgUploadCard onApplied={() => { org.reload(); setVersion((v) => v + 1); }} /> : null}
+      {view === "chart" ? <ChartCard key={version} org={org.data} canMove={me.permissions.includes("employee.manage")} /> : null}
+      {view === "import" && canManage ? <OrgUploadCard onApplied={() => { org.reload(); setVersion((v) => v + 1); }} /> : null}
       {/* the lists two to a row on a wide screen; departments and positions, which have the most columns, take the whole row (D236) */}
       <div className="org-lists">
       {org.data
-        ? KINDS.map((k) => (
+        ? shown.map((k) => (
             <div key={k.path} className={k.path === "departments" || k.path === "positions" ? "org-list org-list-wide" : "org-list"}>
             <Card title={k.label}>
               <DataTable caption={`${k.label} list`}>
@@ -84,7 +102,7 @@ export function OrgPage({ me }: { me: Me }) {
                             <td>{org.data!.departments.find((d) => d.id === i.departmentId)?.name ?? ""}</td>
                             <td>{positionLevel(org.data!, i)}</td>
                             <td>{i.headcount ?? ""}</td>
-                            <td>{i.status ?? ""}</td>
+                            <td>{i.status ? <StatusPill status={i.status} /> : ""}</td>
                           </>
                         ) : null}
                         {k.path === "job-grades" ? <td>{levelLabel(i.category, i.rank)}</td> : null}

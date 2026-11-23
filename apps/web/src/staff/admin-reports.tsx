@@ -3,6 +3,7 @@ import { download, request, type Me } from "../api";
 import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, IconAction } from "../kit";
 import { DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
 import { Icon } from "../icons";
+import { InfoTip } from "./infotip";
 
 // 13b-4: reports and the dashboard, over the reporting layer. What a person sees is decided by the API from their role: rows they may not
 // see are not returned, and a column they may not see comes back masked (the screen says which). Saved reports, schedules and exports use
@@ -133,8 +134,25 @@ export function ReportsPage({ me }: { me: Me }) {
                   <Icon name={iconFor(r)} />
                 </span>
                 <div className="rp-title">
-                  <h2 id={`rp-${r.key}`}>{r.title}</h2>
-                  <p>{r.description}</p>
+                  {/* one line of description on the tile; the whole text and what an empty option means behind the "i" (D291) */}
+                  <div className="rp-title-row">
+                    <h2 id={`rp-${r.key}`}>{r.title}</h2>
+                    <InfoTip label={`About ${r.title}`}>
+                      <p>{r.description}</p>
+                      {r.params.some((p) => PARAM_HINT[p.name]) ? (
+                        <ul>
+                          {r.params
+                            .filter((p) => PARAM_HINT[p.name])
+                            .map((p) => (
+                              <li key={p.name}>
+                                {PARAM_LABEL[p.name] ?? statusLabel(p.name)}: {PARAM_HINT[p.name]!.replace(/^Empty: /, "left empty means ")}
+                              </li>
+                            ))}
+                        </ul>
+                      ) : null}
+                    </InfoTip>
+                  </div>
+                  <p className="rp-desc">{r.description}</p>
                 </div>
               </div>
               {r.params.length > 0 ? (
@@ -155,7 +173,6 @@ export function ReportsPage({ me }: { me: Me }) {
                         {...(NUMBER_PARAMS.has(p.name) ? { inputMode: "numeric" as const } : {})}
                         value={val(p.name)}
                         onChange={(v) => set(p.name, NUMBER_PARAMS.has(p.name) ? v.replace(/\D/g, "") : v)}
-                        {...(PARAM_HINT[p.name] ? { hint: PARAM_HINT[p.name] } : {})}
                       />
                     ),
                   )}

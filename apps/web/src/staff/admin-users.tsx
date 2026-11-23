@@ -42,17 +42,34 @@ export function UsersPage({ me }: { me: Me }) {
 
   return (
     <>
-      <PageHeading info={<p>An owner can change anyone except themselves. An HR administrator can manage people who do not hold a privileged role (owner, HR administrator, payroll officer, payroll approver). Disabling a person ends their sessions at once and frees the seat; it cannot be undone from here.</p>}>Users and roles</PageHeading>
+      {/* title, seats and the main action on one line (D291); the explanations behind the "i" */}
+      <div className="page-head">
+        <PageHeading
+          info={
+            <>
+              <p>An owner can change anyone except themselves. An HR administrator can manage people who do not hold a privileged role (owner, HR administrator, payroll officer, payroll approver). Disabling a person ends their sessions at once and frees the seat; it cannot be undone from here.</p>
+              <p>A seat is each active employee, whether or not they have a sign-in; this list shows only the people who can sign in.</p>
+            </>
+          }
+        >
+          Users and roles
+        </PageHeading>
+        {seats.data ? (
+          <span className="seat-chip">
+            <strong>
+              {seats.data.used} of {seats.data.limit} seats in use
+            </strong>{" "}
+            · {seats.data.available} free
+          </span>
+        ) : null}
+        {canManage ? (
+          <button type="button" className="primary page-head-action" onClick={() => setInviting(true)}>
+            Invite a user…
+          </button>
+        ) : null}
+      </div>
       <Status message={note} />
       <ErrorNote error={problem} />
-      {seats.data ? (
-        <p>
-          <strong>
-            {seats.data.used} of {seats.data.limit} seats in use
-          </strong>{" "}
-          ({seats.data.available} free). A seat is each active employee, whether or not they have a sign-in; this list shows only the people who can sign in.
-        </p>
-      ) : null}
       {canManage ? <EmployeeAccountsCard onChanged={() => users.reload()} /> : null}
       {users.loading ? <Loading what="people" /> : <ErrorNote error={users.error} />}
       {users.data ? (
@@ -77,7 +94,7 @@ export function UsersPage({ me }: { me: Me }) {
                   <StatusPill status={u.status} />
                   {u.startingPassword ? <span className="muted sm"> Starting password</span> : null}
                 </td>
-                <td>{u.mfaEnrolled ? "On" : "Not set up"}</td>
+                <td>{u.mfaEnrolled ? <span className="pill pill-ok">On</span> : <span className="pill pill-warn">Not set up</span>}</td>
                 <td>
                   {u.id === me.userId ? (
                     <span className="muted">This is you</span>
@@ -131,11 +148,6 @@ export function UsersPage({ me }: { me: Me }) {
             ))}
           </tbody>
         </DataTable>
-      ) : null}
-      {canManage ? (
-        <button type="button" className="primary" onClick={() => setInviting(true)}>
-          Invite a user…
-        </button>
       ) : null}
       {inviting && roles.data ? (
         <InviteDialog
@@ -275,12 +287,16 @@ function EmployeeAccountsCard({ onChanged }: { onChanged: () => void }) {
   const mismatch = again !== "" && pw !== again;
   const changed = pw !== "" || (s.data !== null && autoNow !== s.data.autoCreate);
   return (
-    <Card title="Accounts for employees">
-      <p className="muted">
-        Every employee can have their own sign-in without e-mail. Their work e-mail is the sign-in name, and the first password is the company&apos;s starting password below. At the first
-        sign-in they must choose their own. A starting password that is not used within {s.data?.validDays ?? 14} days stops working; you can give it again from the person&apos;s More menu.
-        Tell people the starting password in person or by private message, never where others can read it.
-      </p>
+    <Card
+      title="Accounts for employees"
+      info={
+        <p>
+          Every employee can have their own sign-in without e-mail. Their work e-mail is the sign-in name, and the first password is the company&apos;s starting password below. At the first
+          sign-in they must choose their own. A starting password that is not used within {s.data?.validDays ?? 14} days stops working; you can give it again from the person&apos;s More menu.
+          Tell people the starting password in person or by private message, never where others can read it.
+        </p>
+      }
+    >
       {s.loading ? <Loading what="the account settings" /> : <ErrorNote error={s.error} />}
       {s.data ? (
         <>

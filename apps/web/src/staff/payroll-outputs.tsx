@@ -323,6 +323,8 @@ export function ParallelPage({ me }: { me: Me }) {
           </Form>
         </Card>
       ) : null}
+      {/* the imports and the cycles compared so far side by side (D291) */}
+      <div className="pair-row">
       <Card title="Imports">
         {imports.loading ? <Loading what="imports" /> : <ErrorNote error={imports.error} />}
         {imports.data ? (
@@ -362,6 +364,12 @@ export function ParallelPage({ me }: { me: Me }) {
           </DataTable>
         ) : null}
       </Card>
+      <Card title="Cycles and convergence">
+        <SelectField label="Pay group to look at" value={conv} onChange={setConv} options={(groups.data?.items ?? []).map((g) => ({ value: g.id, label: `${g.name} (${g.code})` }))} empty="Choose a pay group" />
+        {conv && convergence.data ? <GenericTable caption="Compared cycles for this pay group" rows={convergence.data.cycles} /> : null}
+        {conv && convergence.data && convergence.data.cycles.length === 0 ? <p className="muted">No cycle has been compared yet.</p> : null}
+      </Card>
+      </div>
       {result ? (
         <Card title="Comparison">
           <dl className="facts">
@@ -377,11 +385,6 @@ export function ParallelPage({ me }: { me: Me }) {
           ))}
         </Card>
       ) : null}
-      <Card title="Cycles and convergence">
-        <SelectField label="Pay group to look at" value={conv} onChange={setConv} options={(groups.data?.items ?? []).map((g) => ({ value: g.id, label: `${g.name} (${g.code})` }))} empty="Choose a pay group" />
-        {conv && convergence.data ? <GenericTable caption="Compared cycles for this pay group" rows={convergence.data.cycles} /> : null}
-        {conv && convergence.data && convergence.data.cycles.length === 0 ? <p className="muted">No cycle has been compared yet.</p> : null}
-      </Card>
       {cmp ? (
         <Dialog title={`Compare: ${cmp.label}`} onClose={() => setCmp(null)}>
           <Form label="Compare with a run" onSubmit={doCompare}>
