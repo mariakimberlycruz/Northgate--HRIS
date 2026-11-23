@@ -21,7 +21,7 @@ function Frame({ title, intro, children }: { title: string; intro?: string; chil
       <Body>
         <View style={{ width: "100%", maxWidth: 460, alignSelf: "center", gap: 12 }}>
         <View style={{ alignItems: "center", gap: 10, marginTop: 32, marginBottom: 8 }}>
-          <Image source={LOGO} style={{ width: 64, height: 64, borderRadius: 14 }} accessibilityLabel="Northgate HRIS" />
+          <Image source={LOGO} style={{ width: 64, height: 64, borderRadius: 8 }} accessibilityLabel="Northgate HRIS" />
           <T v="h1">{title}</T>
           {intro ? (
             <T v="muted" style={{ textAlign: "center" }}>

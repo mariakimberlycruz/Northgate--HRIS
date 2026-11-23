@@ -188,7 +188,7 @@ function QueueRow({ d, selected, onPress }: { d: Described; selected: boolean; o
       accessibilityRole="button"
       accessibilityState={{ selected }}
       accessibilityLabel={`${d.title}, ${kind.text}${d.due ? `, ${d.due === "today" ? "due today" : "overdue"}` : ""}`}
-      style={(s) => ({ flexDirection: "row", gap: 10, alignItems: "center", padding: 12, borderRadius: 10, marginBottom: 4, backgroundColor: selected ? c.accentSoft : (s as { hovered?: boolean }).hovered ? c.surface2 : "transparent", borderLeftWidth: 3, borderLeftColor: selected ? c.accent : "transparent" })}
+      style={(s) => ({ flexDirection: "row", gap: 10, alignItems: "center", padding: 12, borderRadius: 8, marginBottom: 4, backgroundColor: selected ? c.accentSoft : (s as { hovered?: boolean }).hovered ? c.surface2 : "transparent", borderLeftWidth: 3, borderLeftColor: selected ? c.accent : "transparent" })}
     >
       <Avatar name={d.who || d.title} />
       <View style={{ flex: 1, minWidth: 0, gap: 1 }}>

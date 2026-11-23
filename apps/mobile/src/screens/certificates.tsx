@@ -49,7 +49,7 @@ interface Picked {
   blob?: File;
 }
 
-const LABEL: Record<string, string> = { pending: "Waiting", issued: "Issued", rejected: "Declined", cancelled: "Cancelled" };
+const LABEL: Record<string, string> = { pending: "Pending", issued: "Issued", rejected: "Rejected", cancelled: "Cancelled" };
 const MAX_FILE = 5 * 1024 * 1024;
 const TYPES = ["application/pdf", "image/png", "image/jpeg", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);

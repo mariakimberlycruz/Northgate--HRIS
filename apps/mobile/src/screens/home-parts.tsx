@@ -1,7 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useId } from "react";
 import { Pressable, Text, View, type PressableStateCallbackType } from "react-native";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { can, type Me } from "../lib/access";
 import { leaveAmount, request, type Announcement, type BalanceLine, type Correction, type LeaveRequest, type Overtime } from "../lib/api";
 import { addDays, fmtDate, mins, qs, todayIso } from "../lib/format";
@@ -28,38 +26,24 @@ const LEAVE_TONES: Tone[] = ["info", "ok", "accent", "warn", "danger"];
 // ---------------------------------------------------------------------------------------------------------------------
 
 export function HomeHero({ me, unread, lastPay, toApprove }: { me: Me; unread: number | null; lastPay: string | null; toApprove: number | null }) {
+  const { c } = useTheme();
   const { wide } = useLayout();
-  // each banner its own gradient name: two of the same id on a web page (after a theme switch) left the banner without its colour
-  const gid = `hero${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const now = new Date();
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: "Asia/Manila" }).format(now));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const longDate = new Intl.DateTimeFormat("en-PH", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Manila" }).format(now);
   const sub = me.employee ? `${me.employee.position ? `${me.employee.position} · ` : ""}${me.employee.department ?? "no department yet"}` : "Your account has no employee record, so leave and payslips are not available.";
+  // a light, flat welcome band like the website's (D279, D288): no dark gradient, the chips on one line where they fit
   return (
-    <View accessibilityLabel="Welcome" style={{ backgroundColor: "#1E3A8A", borderRadius: 16, overflow: "hidden", padding: wide ? 24 : 18, gap: 6, minHeight: wide ? 200 : undefined, justifyContent: "space-between", shadowColor: "#0F172A", shadowOpacity: 0.25, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 4 }}>
-      {/* the same deep navy to blue as the website's banner, in both themes */}
-      <Svg style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} width="100%" height="100%" preserveAspectRatio="none" aria-hidden>
-        <Defs>
-          <LinearGradient id={gid} x1="0" y1="1" x2="1" y2="0">
-            <Stop offset="0" stopColor="#0B1A45" />
-            <Stop offset="0.55" stopColor="#1E3A8A" />
-            <Stop offset="1" stopColor="#3B82F6" />
-          </LinearGradient>
-        </Defs>
-        <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${gid})`} />
-      </Svg>
-      <View style={{ gap: 4 }}>
-        <Text style={{ color: "#BFDBFE", fontSize: 12.5, fontWeight: "700" }}>
-          {greeting} · {longDate}
-        </Text>
-        <Text accessibilityRole="header" style={{ color: "#FFFFFF", fontSize: wide ? 30 : 26, fontWeight: "800", letterSpacing: -0.6 }}>
-          Hello, {me.displayName ?? me.employee?.name ?? "there"}
-        </Text>
-        <View style={{ width: 44, height: 3, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.55)" }} />
-        <Text style={{ color: "#DBEAFE", fontSize: 14.5, marginTop: 2 }}>{sub}</Text>
-      </View>
-      <RowWrap gap={8} style={{ marginTop: 12 }}>
+    <View accessibilityLabel="Welcome" style={{ backgroundColor: c.surface, borderColor: c.border, borderWidth: 1, borderRadius: 8, padding: wide ? 18 : 14, gap: 4 }}>
+      <Text style={{ color: c.muted, fontSize: 12.5, fontWeight: "600" }}>
+        {greeting} · {longDate}
+      </Text>
+      <Text accessibilityRole="header" style={{ color: c.text, fontSize: wide ? 22 : 20, fontWeight: "700", letterSpacing: -0.3 }}>
+        Hello, {me.displayName ?? me.employee?.name ?? "there"}
+      </Text>
+      <Text style={{ color: c.muted, fontSize: 13.5 }}>{sub}</Text>
+      <RowWrap gap={8} style={{ marginTop: 8 }}>
         <Chip icon="notifications-outline" strong={unread === null ? "…" : String(unread)} text=" unread" onPress={() => go("/notifications")} />
         {lastPay ? <Chip icon="receipt-outline" text="Last pay " strong={fmtDate(lastPay)} onPress={() => go("/payslips")} /> : null}
         {toApprove !== null && (me.isManager || toApprove > 0) ? <Chip icon="file-tray-outline" strong={String(toApprove)} text=" to approve" onPress={() => go("/approvals")} /> : null}
@@ -69,14 +53,15 @@ export function HomeHero({ me, unread, lastPay, toApprove }: { me: Me; unread: n
 }
 
 function Chip({ icon, text, strong, onPress }: { icon: Icon; text: string; strong: string; onPress: () => void }) {
+  const { c } = useTheme();
   // "5 unread" puts the number first; "Last pay Nov 5" puts it last
   const numberFirst = text.startsWith(" ");
   return (
-    <Pressable onPress={onPress} accessibilityRole="link" accessibilityLabel={numberFirst ? `${strong}${text}` : `${text}${strong}`} style={(s: WebState) => ({ flexDirection: "row", alignItems: "center", gap: 7, borderRadius: 999, borderWidth: 1, borderColor: "rgba(255,255,255,0.35)", backgroundColor: s.hovered || s.pressed ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.08)", paddingHorizontal: 13, minHeight: 36 })}>
-      <Ionicons name={icon} size={15} color="#FFFFFF" />
-      <Text style={{ color: "#FFFFFF", fontSize: 13 }}>
-        {numberFirst ? <Text style={{ fontWeight: "800" }}>{strong}</Text> : text}
-        {numberFirst ? text : <Text style={{ fontWeight: "800" }}>{strong}</Text>}
+    <Pressable onPress={onPress} accessibilityRole="link" accessibilityLabel={numberFirst ? `${strong}${text}` : `${text}${strong}`} style={(s: WebState) => ({ flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, borderWidth: 1, borderColor: c.border, backgroundColor: s.hovered || s.pressed ? c.surface2 : c.bg, paddingHorizontal: 12, minHeight: 36 })}>
+      <Ionicons name={icon} size={15} color={c.muted} />
+      <Text style={{ color: c.text, fontSize: 13 }}>
+        {numberFirst ? <Text style={{ fontWeight: "700" }}>{strong}</Text> : text}
+        {numberFirst ? text : <Text style={{ fontWeight: "700" }}>{strong}</Text>}
       </Text>
     </Pressable>
   );
@@ -110,7 +95,7 @@ export function AnnouncementsCard({ items }: { items: Ann[] }) {
             key={a.id}
             style={{
               borderWidth: 1,
-              borderRadius: 10,
+              borderRadius: 8,
               padding: 14,
               gap: 4,
               borderColor: bday ? (c.mode === "dark" ? "#BE185D" : "#F0ABFC") : c.border,
@@ -172,9 +157,9 @@ function Tile({ icon, tone, title, sub, onPress, disabled }: { icon: Icon; tone:
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
       accessibilityLabel={`${title}. ${sub}`}
-      style={(s: WebState) => ({ flexGrow: 1, flexBasis: "45%", minWidth: 160, flexDirection: "row", alignItems: "center", gap: 11, padding: 12, minHeight: 64, borderRadius: 12, borderWidth: 1, borderColor: s.hovered ? c.faint : c.border, backgroundColor: s.pressed ? c.surface2 : c.bg, opacity: disabled ? 0.55 : 1 })}
+      style={(s: WebState) => ({ flexGrow: 1, flexBasis: "45%", minWidth: 160, flexDirection: "row", alignItems: "center", gap: 11, padding: 12, minHeight: 64, borderRadius: 8, borderWidth: 1, borderColor: s.hovered ? c.faint : c.border, backgroundColor: s.pressed ? c.surface2 : c.bg, opacity: disabled ? 0.55 : 1 })}
     >
-      <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: t.bg, alignItems: "center", justifyContent: "center" }}>
+      <View style={{ width: 38, height: 38, borderRadius: 8, backgroundColor: t.bg, alignItems: "center", justifyContent: "center" }}>
         <Ionicons name={icon} size={19} color={t.fg} />
       </View>
       {/* minWidth 0 lets the words shrink to the tile instead of spilling past its edge; they wrap rather than cut off */}
@@ -286,7 +271,7 @@ function Kpi({ label, value, sub, tone, onPress, children }: { label: string; va
       <Text style={{ color: c.muted, fontSize: 12 }}>{sub}</Text>
     </>
   );
-  const box = { flexGrow: 1, flexBasis: "45%" as const, minWidth: 150, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 12, padding: 14, gap: 6 };
+  const box = { flexGrow: 1, flexBasis: "45%" as const, minWidth: 150, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 14, gap: 6 };
   return onPress ? (
     <Pressable onPress={onPress} accessibilityRole="link" accessibilityLabel={`${label}: ${value}, ${sub}`} style={(s: WebState) => [box, s.hovered || s.pressed ? { borderColor: c.faint } : null]}>
       {body}
@@ -335,7 +320,7 @@ export function WaitingRow({ t }: { t: MyTime }) {
   return (
     <RowWrap gap={10}>
       {rows.filter((r) => r.show).map((r) => (
-        <Pressable key={r.text} onPress={() => go("/leave")} accessibilityRole="link" accessibilityLabel={`${r.n} ${r.text}`} style={{ flexGrow: 1, flexBasis: "30%", minWidth: 100, backgroundColor: c.surface2, borderRadius: 10, borderLeftWidth: 3, borderLeftColor: toneColors(c, r.tone).fg, padding: 12, gap: 2 }}>
+        <Pressable key={r.text} onPress={() => go("/leave")} accessibilityRole="link" accessibilityLabel={`${r.n} ${r.text}`} style={{ flexGrow: 1, flexBasis: "30%", minWidth: 100, backgroundColor: c.surface2, borderRadius: 8, borderLeftWidth: 3, borderLeftColor: toneColors(c, r.tone).fg, padding: 12, gap: 2 }}>
           <Text style={{ color: c.text, fontSize: 20, fontWeight: "800", ...NUM }}>{r.n}</Text>
           <Text style={{ color: c.muted, fontSize: 12 }}>{r.text}</Text>
         </Pressable>

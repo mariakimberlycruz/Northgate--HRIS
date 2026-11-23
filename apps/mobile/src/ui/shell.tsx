@@ -7,7 +7,7 @@ import { logout, request, type DirectoryItem, type Task } from "../lib/api";
 import { back, go, tab } from "../lib/nav";
 import { SECTION_LABEL, table, type RouteDef, type Section } from "../lib/routeTable";
 import { useSession } from "../lib/session";
-import { Avatar, Badge, Item, List, Sheet, T, TextField, useDebounced, useLoad } from "./kit";
+import { Avatar, Badge, Item, List, Sheet, T, TextField, toneColors, useDebounced, useLoad } from "./kit";
 import { useRulesStatus } from "./shared";
 import { useLayout, useTheme } from "./theme";
 
@@ -28,21 +28,21 @@ export interface TabDef {
   icon: Icon;
   badge?: "queue";
 }
+/** The four tabs, in the website's order (apps/web/src/App.tsx TAB_ORDER, D288): Home or Overview, Approvals, People, Payroll, then
+ *  the person's own Time clock, Requests, Payslips and Directory, the first four that apply; More is always last. */
+const TAB_ORDER = ["/", "/approvals", "/people", "/payroll", "/time", "/leave", "/payslips", "/directory"];
 export function tabsFor(me: Me): TabDef[] {
-  const t: TabDef[] = [];
-  if (isStaff(me)) {
-    t.push({ path: "/", label: "Overview", icon: "grid-outline" });
-    t.push(staffCan("employee.read")(me) ? { path: "/people", label: "People", icon: "people-outline" } : { path: "/directory", label: "Directory", icon: "people-outline" });
-    if (approver(me)) t.push({ path: "/approvals", label: "Approvals", icon: "checkbox-outline", badge: "queue" });
-    t.push(staffCan("payroll.read")(me) ? { path: "/payroll", label: "Payroll", icon: "cash-outline" } : { path: "/time", label: "Time", icon: "time-outline" });
-  } else {
-    t.push({ path: "/", label: "Home", icon: "home-outline" });
-    // the website's order (Home, Time clock, Requests, Payslips); someone who approves gets Approvals in place of Requests
-    if (me.employee && can("attendance.punch", "attendance.request")(me)) t.push({ path: "/time", label: "Time clock", icon: "time-outline" });
-    t.push(approver(me) ? { path: "/approvals", label: "Approvals", icon: "checkbox-outline", badge: "queue" } : { path: "/leave", label: "Requests", icon: "create-outline" });
-    if (can("payslip.read")(me)) t.push({ path: "/payslips", label: "Payslips", icon: "receipt-outline" });
-  }
-  return [...t.slice(0, 4), { path: "/more", label: "More", icon: "menu-outline" }];
+  const staff = isStaff(me);
+  const t: TabDef[] = [{ path: "/", label: staff ? "Overview" : "Home", icon: "grid-outline" }];
+  if (approver(me)) t.push({ path: "/approvals", label: "Approvals", icon: "checkbox-outline", badge: "queue" });
+  if (staff && staffCan("employee.read")(me)) t.push({ path: "/people", label: "People", icon: "people-outline" });
+  if (staff && staffCan("payroll.read")(me)) t.push({ path: "/payroll", label: "Payroll", icon: "wallet-outline" });
+  if (me.employee && can("attendance.punch", "attendance.request")(me)) t.push({ path: "/time", label: "Time clock", icon: "time-outline" });
+  if (me.employee) t.push({ path: "/leave", label: "Requests", icon: "create-outline" });
+  if (can("payslip.read")(me)) t.push({ path: "/payslips", label: "Payslips", icon: "receipt-outline" });
+  t.push({ path: "/directory", label: "Directory", icon: "book-outline" });
+  const rank = (x: TabDef) => TAB_ORDER.indexOf(x.path);
+  return [...t.sort((x, y) => rank(x) - rank(y)).slice(0, 4), { path: "/more", label: "More", icon: "menu-outline" }];
 }
 
 let queueCache: { at: number; n: number } | null = null;
@@ -80,7 +80,7 @@ function Bell() {
     <View>
       <IconButton icon="notifications-outline" label={n ? `Notifications, ${n} unread` : "Notifications"} onPress={() => go("/notifications")} />
       <View pointerEvents="none" style={{ position: "absolute", top: -5, right: -5 }}>
-        <CountBubble n={n} color={c.mode === "dark" ? "#DC2626" : c.danger} ring={c.bg} />
+        <CountBubble n={n} color={c.mode === "dark" ? "#DC2626" : c.danger} ring={c.bg} cap={9} />
       </View>
     </View>
   );
@@ -95,10 +95,12 @@ function activeFor(path: string, items: RouteDef[]): string | null {
   for (const r of items) if (r.pattern !== "/" && (path === r.pattern || path.startsWith(`${r.pattern}/`)) && (!best || r.pattern.length > best.pattern.length)) best = r;
   return best?.pattern ?? null;
 }
-const CountBubble = ({ n, color, ring }: { n: number; color: string; ring: string }) =>
+/** A count on an icon. The bell's is red and stops at 9+; the approvals count is amber with dark text, as on the website (D288). */
+const AMBER = "#F59E0B";
+const CountBubble = ({ n, color, ring, cap = 99 }: { n: number; color: string; ring: string; cap?: number }) =>
   n > 0 ? (
     <View style={{ minWidth: 18, height: 18, borderRadius: 9, backgroundColor: color, alignItems: "center", justifyContent: "center", paddingHorizontal: 4, borderWidth: 2, borderColor: ring }}>
-      <Text style={{ color: "#fff", fontSize: 10, fontWeight: "800" }}>{n > 99 ? "99+" : n}</Text>
+      <Text style={{ color: color === AMBER ? "#1A1200" : "#fff", fontSize: 10, fontWeight: "800" }}>{n > cap ? `${cap}+` : n}</Text>
     </View>
   ) : null;
 
@@ -122,7 +124,7 @@ function TabBar({ current }: { current: string }) {
             <View>
               <Ionicons name={(on ? t.icon.replace("-outline", "") : t.icon) as Icon} size={23} color={on ? c.accent : c.muted} />
               <View style={{ position: "absolute", top: -6, left: 14 }}>
-                <CountBubble n={count} color={c.mode === "dark" ? "#DC2626" : c.danger} ring={c.surface} />
+                <CountBubble n={count} color={AMBER} ring={c.surface} />
               </View>
             </View>
             <Text style={{ color: on ? c.accent : c.muted, fontSize: 10.5, fontWeight: on ? "700" : "600" }}>{t.label}</Text>
@@ -133,51 +135,62 @@ function TabBar({ current }: { current: string }) {
   );
 }
 
-function RulesBadge() {
+/** The Country Pack warning in the phone header: a warning icon, as on the website's phone view (D288); every payroll screen
+ *  still carries the warning in words (PayrollBanner). */
+function RulesBadge({ icon }: { icon?: boolean }) {
+  const { c } = useTheme();
   const { me } = useSession();
   const seePay = staffCan("payroll.read")(me);
   const rules = useRulesStatus(seePay);
   const unverified = rules.data === null || (rules.data?.length ?? 0) > 0;
   if (!seePay || !unverified || rules.loading) return null;
-  return <Badge tone="warn" text={rules.data === null ? "Rules not checked · dev" : "Rules unverified · dev only"} />;
+  if (!icon) return <Badge tone="warn" text={rules.data === null ? "Rules not checked · dev" : "Rules unverified · dev only"} />;
+  const t = toneColors(c, "warn");
+  const label = rules.data === null ? "Country Pack rules not checked: development only" : "Country Pack rules unverified: development only";
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel={label} style={{ width: 32, height: 32, borderRadius: 8, borderWidth: 1, borderColor: t.fg, backgroundColor: t.bg, alignItems: "center", justifyContent: "center", marginRight: 2 }}>
+      <Ionicons name="warning-outline" size={16} color={t.fg} />
+    </View>
+  );
 }
 
 function IconButton({ icon, label, onPress, dark }: { icon: Icon; label: string; onPress: () => void; dark?: boolean }) {
   const { c } = useTheme();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={6} style={(s: WebState) => ({ width: 40, height: 40, borderRadius: 10, borderWidth: 1, borderColor: dark ? "transparent" : c.border, backgroundColor: s.hovered || s.pressed ? c.surface2 : c.surface, alignItems: "center", justifyContent: "center" })}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={6} style={(s: WebState) => ({ width: 40, height: 40, borderRadius: 8, backgroundColor: s.hovered || s.pressed ? c.surface2 : dark ? "transparent" : "transparent", alignItems: "center", justifyContent: "center" })}>
       <Ionicons name={icon} size={19} color={c.text} />
     </Pressable>
   );
 }
 
 function PhoneHeader({ title, sub, top, onSearch }: { title: string; sub: string; top: boolean; onSearch: () => void }) {
-  const { c, toggle } = useTheme();
+  const { c } = useTheme();
   const { me } = useSession();
   const insets = useSafeAreaInsets();
   return (
-    <View style={{ backgroundColor: c.bg, paddingTop: insets.top + 8, paddingBottom: 10, paddingHorizontal: 14, gap: 8 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+    // one compact row like the website's phone header (D288): title, the rules warning when it applies, search, bell, avatar; the
+    // light/dark switch is in More → Appearance
+    <View style={{ backgroundColor: c.bg, paddingTop: insets.top + 6, paddingBottom: 6, paddingHorizontal: 12, borderBottomWidth: 1, borderBottomColor: c.border }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         {top ? null : <IconButton icon="chevron-back" label="Back" onPress={() => back()} />}
-        <View style={{ flex: 1 }}>
-          <Text accessibilityRole="header" numberOfLines={1} style={{ color: c.text, fontSize: top ? 24 : 20, fontWeight: "700", letterSpacing: -0.4 }}>
+        <View style={{ flex: 1, paddingLeft: top ? 2 : 0 }}>
+          <Text accessibilityRole="header" numberOfLines={1} style={{ color: c.text, fontSize: 18, fontWeight: "700", letterSpacing: -0.3 }}>
             {title}
           </Text>
-          <Text numberOfLines={1} style={{ color: c.muted, fontSize: 12.5 }}>
-            {sub}
-          </Text>
+          {top ? null : (
+            <Text numberOfLines={1} style={{ color: c.muted, fontSize: 12 }}>
+              {sub}
+            </Text>
+          )}
         </View>
+        <RulesBadge icon />
         <IconButton icon="search" label="Search people and screens" onPress={onSearch} />
         <Bell />
-        {top ? <IconButton icon={c.mode === "dark" ? "sunny-outline" : "moon-outline"} label={c.mode === "dark" ? "Switch to the light theme" : "Switch to the dark theme"} onPress={toggle} /> : null}
         {top ? (
-          <Pressable onPress={() => go("/more")} accessibilityRole="button" accessibilityLabel="Your account and settings">
-            <Avatar name={initialsOf(me)} size={40} />
+          <Pressable onPress={() => go("/more")} accessibilityRole="button" accessibilityLabel="Your account and settings" style={{ marginLeft: 4 }}>
+            <Avatar name={initialsOf(me)} size={34} />
           </Pressable>
         ) : null}
-      </View>
-      <View style={{ flexDirection: "row" }}>
-        <RulesBadge />
       </View>
     </View>
   );
@@ -209,31 +222,31 @@ function Sidebar({ path, rail }: { path: string; rail: boolean }) {
         style={(s: WebState) => ({ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: rail ? 0 : 10, justifyContent: rail ? "center" : "flex-start", height: rail ? 44 : 36, borderRadius: 8, backgroundColor: on ? c.sideActive : s.hovered || s.pressed ? c.sideHover : "transparent" })}
       >
         <View>
-          <Ionicons name={((on ? (r.icon ?? "ellipse-outline").replace("-outline", "") : r.icon) ?? "ellipse-outline") as Icon} size={rail ? 21 : 17} color={on ? "#fff" : c.sideMuted} />
+          <Ionicons name={((on ? (r.icon ?? "ellipse-outline").replace("-outline", "") : r.icon) ?? "ellipse-outline") as Icon} size={rail ? 21 : 17} color={on ? c.sideOn : c.sideMuted} />
           {rail && count ? (
             <View style={{ position: "absolute", top: -7, left: 12 }}>
-              <CountBubble n={count} color="#DC2626" ring={c.side} />
+              <CountBubble n={count} color={AMBER} ring={c.side} />
             </View>
           ) : null}
         </View>
         {rail ? null : (
           <>
-            <Text numberOfLines={1} style={{ flex: 1, color: on ? "#fff" : c.sideText, fontSize: 13.5, fontWeight: on ? "600" : "500" }}>
+            <Text numberOfLines={1} style={{ flex: 1, color: on ? c.sideOn : c.sideText, fontSize: 13.5, fontWeight: on ? "600" : "500" }}>
               {r.label}
             </Text>
-            <CountBubble n={count} color="#DC2626" ring={on ? c.sideActive : c.side} />
+            <CountBubble n={count} color={AMBER} ring={on ? c.sideActive : c.side} />
           </>
         )}
       </Pressable>
     );
   };
   return (
-    <View accessibilityRole="navigation" style={{ width: rail ? 76 : 248, backgroundColor: c.side, paddingTop: insets.top + 14, paddingBottom: insets.bottom + 10 }}>
+    <View accessibilityRole="navigation" style={{ width: rail ? 76 : 248, backgroundColor: c.side, borderRightWidth: 1, borderRightColor: c.border, paddingTop: insets.top + 14, paddingBottom: insets.bottom + 10 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: rail ? 0 : 16, justifyContent: rail ? "center" : "flex-start", marginBottom: 14 }}>
         <Image source={LOGO} style={{ width: 34, height: 34, borderRadius: 9 }} accessibilityIgnoresInvertColors accessibilityLabel="Northgate HRIS" />
         {rail ? null : (
           <View style={{ flex: 1 }}>
-            <Text style={{ color: "#fff", fontWeight: "700", fontSize: 15 }}>Northgate</Text>
+            <Text style={{ color: c.sideText, fontWeight: "700", fontSize: 15 }}>Northgate</Text>
             <Text numberOfLines={1} style={{ color: c.sideMuted, fontSize: 11.5 }}>
               {company || "HRIS"}
             </Text>
@@ -253,12 +266,12 @@ function Sidebar({ path, rail }: { path: string; rail: boolean }) {
         onPress={() => tab("/more")}
         accessibilityRole="link"
         accessibilityLabel="Your account and settings"
-        style={(s: WebState) => ({ flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 12, marginTop: 6, padding: rail ? 6 : 8, justifyContent: rail ? "center" : "flex-start", borderRadius: 10, borderTopWidth: 0, backgroundColor: path === "/more" ? c.sideActive : s.hovered ? c.sideHover : "transparent" })}
+        style={(s: WebState) => ({ flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 12, marginTop: 6, padding: rail ? 6 : 8, justifyContent: rail ? "center" : "flex-start", borderRadius: 8, borderTopWidth: 0, backgroundColor: path === "/more" ? c.sideActive : s.hovered ? c.sideHover : "transparent" })}
       >
         <Avatar name={initialsOf(me)} size={34} />
         {rail ? null : (
           <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={{ color: "#fff", fontSize: 12.5, fontWeight: "600" }}>
+            <Text numberOfLines={1} style={{ color: c.sideText, fontSize: 12.5, fontWeight: "600" }}>
               {me.displayName ?? me.email}
             </Text>
             <Text numberOfLines={1} style={{ color: c.sideMuted, fontSize: 11 }}>
@@ -297,7 +310,7 @@ function TopBar({ title, crumb, top, onSearch }: { title: string; crumb: string;
       </View>
       <RulesBadge />
       {desktop ? (
-        <Pressable onPress={onSearch} accessibilityRole="search" accessibilityLabel="Search people and screens (Control K)" style={(s: WebState) => ({ width: 300, height: 40, borderRadius: 10, borderWidth: 1, borderColor: s.hovered ? c.faint : c.border, backgroundColor: c.bg, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12 })}>
+        <Pressable onPress={onSearch} accessibilityRole="search" accessibilityLabel="Search people and screens (Control K)" style={(s: WebState) => ({ width: 300, height: 40, borderRadius: 8, borderWidth: 1, borderColor: s.hovered ? c.faint : c.border, backgroundColor: c.bg, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12 })}>
           <Ionicons name="search" size={16} color={c.muted} />
           <Text style={{ flex: 1, color: c.muted, fontSize: 13.5 }}>Search people and screens…</Text>
           <Text style={{ color: c.muted, fontSize: 11, borderWidth: 1, borderColor: c.border, borderRadius: 5, paddingHorizontal: 5, paddingVertical: 1 }}>{Platform.OS === "web" ? "Ctrl K" : "⌘K"}</Text>

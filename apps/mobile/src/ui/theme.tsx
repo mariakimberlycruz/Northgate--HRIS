@@ -26,21 +26,24 @@ export interface Palette {
   ok: string;
   okSoft: string;
   bar: string;
-  /** The sidebar on tablets and the web: dark slate in both themes. */
+  /** The sidebar on tablets and the web: light in the light theme, dark slate in the dark theme (D288). */
   side: string;
   sideText: string;
   sideMuted: string;
   sideActive: string;
   sideHover: string;
+  /** Text and icon of the current menu item: brand blue on the light tint, white on the dark one. */
+  sideOn: string;
   focus: string;
 }
 
 export const LIGHT: Palette = {
   mode: "light",
-  bg: "#F6F8FB",
+  bg: "#F7F8FA",
   surface: "#FFFFFF",
   surface2: "#F1F5F9",
-  border: "#E2E8F0",
+  // the website's quiet edge for cards and buttons (D279, D288)
+  border: "#D5DBE4",
   text: "#0F172A",
   // the website's values (apps/web/src/styles.css), darkened there so muted and faint text reach 4.5:1 on every background
   muted: "#55657C",
@@ -57,11 +60,13 @@ export const LIGHT: Palette = {
   ok: "#15803D",
   okSoft: "#DCFCE7",
   bar: "#E2E8F0",
-  side: "#0F172A",
-  sideText: "#E2E8F0",
-  sideMuted: "#94A3B8",
-  sideActive: "#1E3A8A",
-  sideHover: "#1E293B",
+  // a light side menu like the website's in the light theme (D279, D288); the dark theme keeps its dark one
+  side: "#FBFBFC",
+  sideText: "#1E293B",
+  sideMuted: "#55657C",
+  sideActive: "#EFF6FF",
+  sideHover: "#F1F5F9",
+  sideOn: "#2563EB",
   focus: "#2563EB",
 };
 export const DARK: Palette = {
@@ -90,6 +95,7 @@ export const DARK: Palette = {
   sideMuted: "#8A98AF",
   sideActive: "#1E3A8A",
   sideHover: "#141D30",
+  sideOn: "#FFFFFF",
   focus: "#60A5FA",
 };
 

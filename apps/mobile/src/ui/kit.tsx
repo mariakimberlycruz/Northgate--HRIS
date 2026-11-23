@@ -175,7 +175,7 @@ export function Body({ children, padded = true }: { children: ReactNode; padded?
 export function Card({ title, right, children, style, accent }: { title?: string; right?: ReactNode; children?: ReactNode; style?: StyleProp<ViewStyle>; accent?: Tone }) {
   const { c } = useTheme();
   return (
-    <View style={[{ backgroundColor: c.surface, borderColor: c.border, borderWidth: 1, borderRadius: 12, padding: 14, gap: 10 }, accent ? { borderLeftWidth: 3, borderLeftColor: toneColors(c, accent).fg } : null, style]}>
+    <View style={[{ backgroundColor: c.surface, borderColor: c.border, borderWidth: 1, borderRadius: 8, padding: 14, gap: 10 }, accent ? { borderLeftWidth: 3, borderLeftColor: toneColors(c, accent).fg } : null, style]}>
       {title || right ? (
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 24 }}>
           {title ? <View style={{ flex: 1 }}><Text accessibilityRole="header" style={{ color: c.text, fontSize: 14.5, fontWeight: "700" }}>{title}</Text></View> : <View />}
@@ -233,7 +233,7 @@ export function Button({ label, onPress, kind = "secondary", disabled, busy, sma
       accessibilityLabel={a11y ?? label}
       accessibilityState={{ disabled: !!off, busy: !!busy }}
       style={({ pressed }) => [
-        { backgroundColor: bg, borderRadius: 10, paddingVertical: small ? 7 : 11, paddingHorizontal: small ? 12 : 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, opacity: off ? 0.45 : pressed ? 0.82 : 1, minHeight: small ? 36 : 44 },
+        { backgroundColor: bg, borderRadius: 8, paddingVertical: small ? 7 : 11, paddingHorizontal: small ? 12 : 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, opacity: off ? 0.45 : pressed ? 0.82 : 1, minHeight: small ? 36 : 44 },
         kind === "secondary" ? { borderWidth: 1, borderColor: c.mode === "dark" ? c.border : "#CBD5E1" } : null,
         style,
       ]}
@@ -308,7 +308,7 @@ export function ErrorNote({ error }: { error: string | null | undefined }) {
   const { c } = useTheme();
   if (!error) return null;
   return (
-    <View accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{ backgroundColor: c.dangerSoft, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, flexDirection: "row", gap: 8 }}>
+    <View accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{ backgroundColor: c.dangerSoft, borderRadius: 8, paddingVertical: 10, paddingHorizontal: 12, flexDirection: "row", gap: 8 }}>
       <Ionicons name="alert-circle" size={16} color={c.danger} />
       <Text style={{ color: c.danger, flex: 1, fontSize: 13.5 }}>{error}</Text>
     </View>
@@ -319,7 +319,7 @@ export function Note({ message, tone = "ok" }: { message: string | null | undefi
   if (!message) return null;
   const t = toneColors(c, tone);
   return (
-    <View accessibilityLiveRegion="polite" style={{ backgroundColor: t.bg, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, flexDirection: "row", gap: 8 }}>
+    <View accessibilityLiveRegion="polite" style={{ backgroundColor: t.bg, borderRadius: 8, paddingVertical: 10, paddingHorizontal: 12, flexDirection: "row", gap: 8 }}>
       <Ionicons name={tone === "warn" ? "warning" : tone === "info" ? "information-circle" : tone === "danger" ? "alert-circle" : "checkmark-circle"} size={16} color={t.fg} />
       <Text style={{ color: t.fg, flex: 1, fontSize: 13.5 }}>{message}</Text>
     </View>
@@ -492,7 +492,7 @@ export function TextField({ label, value, onChange, hint, error, secure, keyboar
           backgroundColor: c.surface,
           borderColor: error ? c.danger : c.mode === "dark" ? c.border : "#CBD5E1",
           borderWidth: 1,
-          borderRadius: 10,
+          borderRadius: 8,
           paddingHorizontal: 12,
           paddingVertical: Platform.OS === "ios" ? 11 : 8,
           color: c.text,
@@ -548,7 +548,7 @@ export function SelectField({ label, value, onChange, options, empty, hint, erro
         onPress={() => setOpen(true)}
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${current}`}
-        style={{ backgroundColor: c.surface, borderColor: c.mode === "dark" ? c.border : "#CBD5E1", borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+        style={{ backgroundColor: c.surface, borderColor: c.mode === "dark" ? c.border : "#CBD5E1", borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
       >
         <Text style={{ color: value || empty === undefined ? c.text : c.faint, fontSize: 15, flex: 1 }} numberOfLines={1}>
           {current}
@@ -665,7 +665,7 @@ export function FormSheet({ title, submit, onSubmit, onClose, disabled, busy, er
 export function SecretBox({ value }: { value: string }) {
   const { c } = useTheme();
   return (
-    <View style={{ backgroundColor: c.surface2, borderRadius: 10, padding: 12, borderWidth: 1, borderColor: c.border }}>
+    <View style={{ backgroundColor: c.surface2, borderRadius: 8, padding: 12, borderWidth: 1, borderColor: c.border }}>
       <Text selectable style={{ color: c.text, fontFamily: MONO, fontSize: 14 }}>
         {value}
       </Text>

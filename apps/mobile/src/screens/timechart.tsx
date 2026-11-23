@@ -307,7 +307,7 @@ function DaySheet({ r, d, today, nowMin, f, offset, canRequest, onClose, onFile 
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Badge text={st.label} tone={st.tone} />
       </View>
-      <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, overflow: "hidden" }}>
+      <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 8, overflow: "hidden" }}>
         {facts.map(([k, v], i) => (
           <View key={k} style={{ flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 9, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
             <Text style={{ color: c.muted, fontSize: 14 }}>{k}</Text>

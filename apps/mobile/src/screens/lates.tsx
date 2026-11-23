@@ -45,7 +45,7 @@ export function LateCard({ employeeId }: { employeeId: string }) {
               ["Total late", rows.length ? mins(total) : "0"],
               ["Average", rows.length ? `${Math.round(total / rows.length)} min` : "—"],
             ].map(([k, v]) => (
-              <View key={k} style={{ flex: 1, minWidth: 90, padding: 10, borderRadius: 10, backgroundColor: c.surface2 }}>
+              <View key={k} style={{ flex: 1, minWidth: 90, padding: 10, borderRadius: 8, backgroundColor: c.surface2 }}>
                 <T v="small">{k}</T>
                 <Text style={{ color: k === "Times late" && rows.length ? c.warn : c.text, fontSize: 22, fontWeight: "700" }}>{v}</Text>
               </View>

@@ -61,7 +61,7 @@ export function MoreScreen({ me }: { me: Me }) {
         <Note message={bioNote} />
       </Card>}
       <Card title="Appearance">
-        <Segments items={[{ key: "system", label: Platform.OS === "web" ? "Same as this computer" : "Same as this device" }, { key: "light", label: "Light" }, { key: "dark", label: "Dark" }]} value={choice} onChange={setChoice} />
+        <Segments items={[{ key: "system", label: "System" }, { key: "light", label: "Light" }, { key: "dark", label: "Dark" }]} value={choice} onChange={setChoice} />
       </Card>
       <MyNotificationSettings />
       <Card title="About">

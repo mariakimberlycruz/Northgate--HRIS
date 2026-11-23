@@ -135,7 +135,7 @@ export function Pipeline({ steps, current }: { steps: string[]; current: number 
           <View key={s} style={{ flex: 1, alignItems: "center" }}>
             <View style={{ flexDirection: "row", alignItems: "center", width: "100%" }}>
               <View style={{ flex: 1, height: 2, backgroundColor: i === 0 ? "transparent" : i <= current ? c.ok : c.border }} />
-              <View style={{ width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: col, backgroundColor: done ? c.ok : "transparent", alignItems: "center", justifyContent: "center" }}>
+              <View style={{ width: 20, height: 20, borderRadius: 8, borderWidth: 2, borderColor: col, backgroundColor: done ? c.ok : "transparent", alignItems: "center", justifyContent: "center" }}>
                 {done ? <Text style={{ color: c.mode === "dark" ? "#052e12" : "#fff", fontSize: 11, fontWeight: "800" }}>✓</Text> : now ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.warn }} /> : null}
               </View>
               <View style={{ flex: 1, height: 2, backgroundColor: i === steps.length - 1 ? "transparent" : i < current ? c.ok : c.border }} />
