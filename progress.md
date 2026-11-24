@@ -746,3 +746,10 @@ Same day, later: (1) Payslip layout: the demo's six paid runs had payslips made 
 - Main BRS amended: section 3 non-goal, section 15 points to the addendum blocks, section 20 Phase 3.
 - K0 checks: modules live in `platform/` (addendum fixed to `platform/performance`); permissions fit the existing `x.manage` / scope model in `platform/identity/src/rbac.ts`; migration will be 0032 because 0030 is used twice (left as is, flagged in D311).
 - Done-check: decision rows D304-D311 exist. Next: K1 (migration, RLS, rating scale, KPI library, templates; AC-K02, AC-K04, AC-K07 tests first). Waiting for owner.
+
+## Blocks K1-K3: KPI scorecards backend (2026-11-24)
+- Owner: "ok do it all" (K1-K5). Checkpoint commit a080a22 first saved the idle parallel-session UI work (D298-D303).
+- Built `platform/performance` (scoring, library, cycles, scorecards), migration 0032 (11 `perf_*` tables, RLS, lock trigger), permissions performance.manage / view_all / review / self, `/v1/performance/*` API (PerformanceController), 8 KPI notices in the notification service, worker handler for goal/reopen approvals, daily job `performance.daily`. Decision D312 records the open design choices.
+- Tests written first per block: platform/performance/src/scoring.test.ts (AC-K04, AC-K02), tests/integration/perf-k1-library.test.ts (AC-K02, K04, K07), tests/integration/perf-k2-k3-flow.test.ts (AC-K01, K03, K05, K06, K07, K08, K09, K11, K12). AC-01 now covers every KPI route. Found and fixed: 19 KPI routes checked the body before the record (another company id gave 400, not 404; same class as D267).
+- Results: perf + AC-01/02/09/13/14 + jobs + notifications 108+66 passed; eslint clean (the payroll import ban checked with a probe file); whole workspace builds. Test Postgres: hris-main-test-pg :55460.
+- K1-K3 committed together: the service was written as one unit, so the three blocks share files.

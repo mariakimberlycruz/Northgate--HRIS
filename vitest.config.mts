@@ -25,6 +25,7 @@ export default defineConfig({
       "@northgate/platform-documents": src("./platform/documents/src/index.ts"),
       "@northgate/platform-pdf": src("./platform/pdf/src/index.ts"),
       "@northgate/platform-workflow": src("./platform/workflow/src/index.ts"),
+      "@northgate/platform-performance": src("./platform/performance/src/index.ts"),
       "@northgate/validation": src("./packages/validation/src/index.ts"),
     },
   },

@@ -30,6 +30,7 @@
     "@northgate/platform-reporting": "workspace:*",
     "@northgate/platform-rules": "workspace:*",
     "@northgate/platform-tenant": "workspace:*",
+    "@northgate/platform-performance": "workspace:*",
     "@northgate/platform-workflow": "workspace:*",
     "@northgate/validation": "workspace:*",
     "pg": "^8.23.1",

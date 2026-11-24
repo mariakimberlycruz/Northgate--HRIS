@@ -206,6 +206,24 @@ EVENTS["payslip.released"] = {
     return { facts, decision: [], action: { label: "Open My payslips", path: "/payslips" } };
   },
 };
+// KPI scorecards (D310): the module names the people in the event (userIds); the notice carries names and the cycle, never a score
+const perfPath = (topic: string, p: Row): string =>
+  ["performance.to_hr", "performance.reopened"].includes(topic) ? `/kpi/review?scorecard=${p["scorecardId"]}`
+    : topic === "performance.to_manager" || (topic === "performance.returned" && p["to"] === "manager") ? `/kpi/team?scorecard=${p["scorecardId"]}`
+      : "/kpi";
+for (const topic of ["performance.goals_open", "performance.self_evaluation_open", "performance.to_hr", "performance.to_manager", "performance.returned", "performance.finalized", "performance.reopened", "performance.reminder"]) {
+  EVENTS[topic] = {
+    recipients: (p) => strings(p["userIds"]),
+    vars: async (p) => ({
+      employeeName: stripLineBreaks(String(p["employeeName"] ?? "")), cycleName: stripLineBreaks(String(p["cycleName"] ?? "the review")),
+      closes: String(p["closes"] ?? ""), stageText: p["stage"] === "review" ? "final review after the manager's evaluation" : "check the self-evaluation and send it to the manager",
+      stepText: p["to"] === "manager" ? "evaluation" : "self-evaluation",
+      reasonLine: typeof p["reason"] === "string" && p["reason"] ? `Reason: ${p["reason"]}` : "",
+      whenText: p["when"] === "overdue" ? `closed on ${String(p["closes"] ?? "")} and is not submitted yet` : `closes on ${String(p["closes"] ?? "")}`,
+    }),
+    details: async (p) => ({ facts: [["Review", String(p["cycleName"] ?? "")], ["Employee", String(p["employeeName"] ?? "")]], decision: [], action: { label: "Open KPI scorecards", path: perfPath(topic, p) } }),
+  };
+}
 export const NOTIFICATION_TOPICS = Object.keys(EVENTS);
 
 export interface NotificationOptions {
@@ -284,6 +302,7 @@ export class NotificationService {
         instanceId: p["instanceId"] ?? null, entityType: p["entityType"] ?? null, entityId: p["entityId"] ?? null, stepKey: p["stepKey"] ?? null,
         documentId: p["documentId"] ?? null, employeeId: p["employeeId"] ?? null, announcementId: p["announcementId"] ?? null,
         ...(p["runId"] ? { runId: p["runId"] } : {}),
+        ...(isUuid(p["scorecardId"]) ? { scorecardId: p["scorecardId"] } : {}),
         ...(details ? { details } : {}),
       };
 

@@ -74,6 +74,11 @@ export const PERMISSIONS = [
   "coe.request",
   "coe.manage",
   "document.manage",
+  // KPI scorecards (D304-D311)
+  "performance.manage",
+  "performance.view_all",
+  "performance.review",
+  "performance.self",
 ] as const;
 const KNOWN = new Set<string>(PERMISSIONS);
 // rules.verify belongs to the platform: the vendor's payroll specialist verifies statutory rules for every tenant
@@ -104,6 +109,9 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     privileged: true,
     fieldRules: ["salary", "bank_account", "sss_no", "philhealth_no", "pagibig_no", "tin"],
     grants: [
+      { permission: "performance.self", scope: "own" },
+      { permission: "performance.manage", scope: "tenant" },
+      { permission: "performance.view_all", scope: "tenant" },
       // their own time, leave and payslips, like any worker (D194); the employee record decides whether they clock in and out
       { permission: "attendance.read", scope: "own" },
       { permission: "attendance.punch", scope: "own" },
@@ -150,6 +158,9 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     // salary and bank account are granted separately (BRS 4); government IDs are needed for HR records
     fieldRules: ["sss_no", "philhealth_no", "pagibig_no", "tin"],
     grants: [
+      { permission: "performance.self", scope: "own" },
+      { permission: "performance.manage", scope: "company" },
+      { permission: "performance.view_all", scope: "company" },
       // their own time, leave and payslips, like any worker (D194); the employee record decides whether they clock in and out
       { permission: "attendance.read", scope: "own" },
       { permission: "attendance.punch", scope: "own" },
@@ -189,6 +200,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     privileged: true,
     fieldRules: ["salary", "bank_account", "sss_no", "philhealth_no", "pagibig_no", "tin"],
     grants: [
+      { permission: "performance.self", scope: "own" },
       // their own time, leave and payslips, like any worker (D194); the employee record decides whether they clock in and out
       { permission: "attendance.read", scope: "own" },
       { permission: "attendance.punch", scope: "own" },
@@ -219,6 +231,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     privileged: true,
     fieldRules: ["salary"],
     grants: [
+      { permission: "performance.self", scope: "own" },
       // their own time, leave and payslips, like any worker (D194); the employee record decides whether they clock in and out
       { permission: "attendance.read", scope: "own" },
       { permission: "attendance.punch", scope: "own" },
@@ -242,6 +255,8 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     name: "Manager",
     privileged: false,
     grants: [
+      { permission: "performance.self", scope: "own" },
+      { permission: "performance.review", scope: "team" },
       { permission: "coe.request", scope: "own" },
       { permission: "user.read", scope: "team" },
       { permission: "user.read", scope: "own" },
@@ -266,6 +281,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     // their own salary and IDs: the record-level scope (own) is what limits this to themselves
     fieldRules: ["salary", "bank_account", "sss_no", "philhealth_no", "pagibig_no", "tin"],
     grants: [
+      { permission: "performance.self", scope: "own" },
       { permission: "coe.request", scope: "own" },
       { permission: "user.read", scope: "own" },
       { permission: "employee.read", scope: "own" },
@@ -283,6 +299,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     name: "Auditor / Read-only",
     privileged: false,
     grants: [
+      { permission: "performance.self", scope: "own" },
       { permission: "coe.request", scope: "own" },
       { permission: "user.read", scope: "tenant" },
       { permission: "role.read", scope: "tenant" },

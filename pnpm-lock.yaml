@@ -250,6 +250,9 @@ importers:
       '@northgate/platform-pdf':
         specifier: workspace:*
         version: link:../../platform/pdf
+      '@northgate/platform-performance':
+        specifier: workspace:*
+        version: link:../../platform/performance
       '@northgate/platform-portal':
         specifier: workspace:*
         version: link:../../platform/portal
@@ -356,6 +359,9 @@ importers:
       '@northgate/platform-payroll':
         specifier: workspace:*
         version: link:../../platform/payroll
+      '@northgate/platform-performance':
+        specifier: workspace:*
+        version: link:../../platform/performance
       '@northgate/platform-portal':
         specifier: workspace:*
         version: link:../../platform/portal
@@ -688,6 +694,42 @@ importers:
       pdf-lib:
         specifier: 1.17.1
         version: 1.17.1
+      zod:
+        specifier: ^4.0.0
+        version: 4.6.7
+
+  platform/performance:
+    dependencies:
+      '@northgate/platform-adapters':
+        specifier: workspace:*
+        version: link:../adapters
+      '@northgate/platform-db':
+        specifier: workspace:*
+        version: link:../db
+      '@northgate/platform-documents':
+        specifier: workspace:*
+        version: link:../documents
+      '@northgate/platform-hr':
+        specifier: workspace:*
+        version: link:../hr
+      '@northgate/platform-identity':
+        specifier: workspace:*
+        version: link:../identity
+      '@northgate/platform-jobs':
+        specifier: workspace:*
+        version: link:../jobs
+      '@northgate/platform-tenant':
+        specifier: workspace:*
+        version: link:../tenant
+      '@northgate/platform-workflow':
+        specifier: workspace:*
+        version: link:../workflow
+      '@northgate/validation':
+        specifier: workspace:*
+        version: link:../../packages/validation
+      decimal.js:
+        specifier: ^10.6.0
+        version: 10.6.0
       zod:
         specifier: ^4.0.0
         version: 4.6.7

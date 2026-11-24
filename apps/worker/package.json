@@ -24,6 +24,7 @@
     "@northgate/platform-portal": "workspace:*",
     "@northgate/platform-reporting": "workspace:*",
     "@northgate/platform-rules": "workspace:*",
+    "@northgate/platform-performance": "workspace:*",
     "@northgate/platform-workflow": "workspace:*",
     "@northgate/validation": "workspace:*",
     "bullmq": "^6.7.2",

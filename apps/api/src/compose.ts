@@ -6,6 +6,7 @@ import { AttendanceService } from "@northgate/platform-attendance";
 import { LeaveService } from "@northgate/platform-leave";
 import { IntegrationService, type WebhookTransport } from "@northgate/platform-integration";
 import { PayrollOutputsService, PayrollService } from "@northgate/platform-payroll";
+import { PerformanceService } from "@northgate/platform-performance";
 import { PortalService } from "@northgate/platform-portal";
 import { ReportingService } from "@northgate/platform-reporting";
 import { CountryPackService, RuleService } from "@northgate/platform-rules";
@@ -90,6 +91,8 @@ export interface Services {
   payroll: PayrollService;
   payrollOutputs: PayrollOutputsService;
   reporting: ReportingService;
+  /** KPI scorecards (D304-D311). */
+  performance: PerformanceService;
   portal: PortalService;
   integration: IntegrationService;
   countryPacks: CountryPackService;
@@ -160,6 +163,7 @@ export function buildServices(o: ServicesOptions): Services {
     payroll: new PayrollService({ db, clock, sensitive, rules, attendance }),
     payrollOutputs: new PayrollOutputsService({ db, clock, sensitive, cipher, storage: o.storage ?? null }),
     reporting: new ReportingService({ db, clock, sensitive, cipher, storage: o.storage ?? null, loadPrincipal: (t, u) => access.loadPrincipal(t, u) }),
+    performance: new PerformanceService({ db, clock, workflow, outbox, cipher, storage: o.storage ?? null, scanner: o.scanner ?? null }),
     portal: new PortalService({ db, clock, outbox }),
     integration: new IntegrationService({ db, clock, cipher, ...(o.webhookTransport ? { transport: o.webhookTransport } : {}), allowLocalTargets: o.allowLocalWebhookTargets ?? false, ...(o.webhookLagMs !== undefined ? { lagMs: o.webhookLagMs } : {}) }),
     countryPacks: new CountryPackService(db, clock),

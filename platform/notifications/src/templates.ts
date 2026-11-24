@@ -20,6 +20,7 @@ const STEP_VARS = ["requesterName", "entityType", "approverName", "nextNames"] a
 const DOC_VARS =["employeeName", "docType", "expiresOn", "whenLine"] as const;
 const ANNOUNCEMENT_VARS = ["title", "body", "posterName"] as const;
 const PAYSLIP_VARS = ["periodLabel", "payDate"] as const;
+const PERF_VARS = ["employeeName", "cycleName", "closes", "stageText", "stepText", "reasonLine", "whenText"] as const;
 
 /** Built-in wording. A tenant may override subject and body per template; the variables cannot change. */
 export const TEMPLATES: Record<string, TemplateDef> = Object.fromEntries(
@@ -48,6 +49,17 @@ export const TEMPLATES: Record<string, TemplateDef> = Object.fromEntries(
     { key: "payslip.released", category: "hr" as const, urgent: false, subject: "Your payslip for {{periodLabel}} is ready",
       body: "Hello,\n\nYour payslip for {{periodLabel}} (pay date {{payDate}}) is ready. Sign in to Northgate and open My payslips to view or download it.\n\nThe PDF is protected with a password: your employee number, a dash, then your birth month and day (MMDD). For example, employee number EMP-000123 born on 14 July would use EMP-000123-0714.\n\nFor your privacy the payslip is not attached to this e-mail.",
       variables: PAYSLIP_VARS },
+    // KPI scorecards (D310): who has the scorecard now, and what to do. No score or rating is in any of these.
+    ...[
+      ["performance.goals_open", "Set your KPIs for {{cycleName}}", "Hello,\n\nGoal setting for {{cycleName}} is open. Sign in to Northgate, open My KPIs and enter your KPIs: what each one is, how it is measured, the target and its weight (all weights together make 100%). Then send them to your manager for approval."],
+      ["performance.self_evaluation_open", "Your self-evaluation for {{cycleName}} is open", "Hello,\n\nYour self-evaluation for {{cycleName}} is open until {{closes}}. Open My KPIs, enter the actual result or the % accomplished for each KPI, your own score and a comment, then submit it. It goes to HR."],
+      ["performance.to_hr", "KPI scorecard for HR: {{employeeName}} ({{stageText}})", "Hello,\n\n{{employeeName}}'s scorecard for {{cycleName}} is waiting for HR: {{stageText}}. Open KPI scorecards in Northgate to check it and send it on."],
+      ["performance.to_manager", "Please evaluate {{employeeName}}'s KPIs", "Hello,\n\nHR has sent you {{employeeName}}'s scorecard for {{cycleName}}. Open Team KPIs in Northgate, give a score and a comment for each KPI, then submit it. It goes back to HR."],
+      ["performance.returned", "Your KPI {{stepText}} was sent back", "Hello,\n\nHR sent {{employeeName}}'s {{stepText}} for {{cycleName}} back to you.\n{{reasonLine}}\nPlease open it in Northgate, make the changes and submit it again."],
+      ["performance.finalized", "Your KPI scorecard for {{cycleName}} is final", "Hello,\n\nYour scorecard for {{cycleName}} has been finalized. Sign in to Northgate and open My KPIs to see the result and acknowledge it. You can add a comment when you acknowledge."],
+      ["performance.reopened", "{{employeeName}}'s KPI scorecard was reopened", "Hello,\n\nThe finalized scorecard of {{employeeName}} for {{cycleName}} was reopened for HR to review again.\n{{reasonLine}}"],
+      ["performance.reminder", "Reminder: your self-evaluation for {{cycleName}}", "Hello,\n\nYour self-evaluation for {{cycleName}} {{whenText}}. Open My KPIs in Northgate to finish and submit it."],
+    ].map(([key, subject, body]) => ({ key: key!, category: "hr" as const, urgent: false, subject: subject!, body: body!, variables: PERF_VARS })),
   ].map((d) => [d.key, d]),
 );
 

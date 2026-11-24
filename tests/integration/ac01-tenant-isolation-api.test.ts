@@ -164,6 +164,29 @@ beforeAll(async () => {
   const bOverride = await wf.setOverride(B.tenantId, bOwnerId, { employeeId: bLeaveEmp, approverUserId: bOwnerId });
   targets["/v1/workflows/approvers/{id}"] = bOverride.id;
   targets["/v1/workflows/approval-map/{key}"] = "b_flow";
+  // KPI scorecards (D304-D311): tenant B's scale, KPI, template, cycle, a scorecard of B's employee, one of its KPIs and a file on it
+  const P = ctx.services.performance;
+  const bScale = (await P.listScales(B.tenantId, bOwnerP)).items[0]!;
+  const bKpi = await P.createKpi(B.tenantId, bOwnerP, { code: "BKPI", name: "B KPI", measureType: "percent" });
+  const bTpl = await P.createTemplate(B.tenantId, bOwnerP, { name: "B template", items: [{ kpiId: bKpi.id, weight: "100" }] });
+  const bCycle = await P.createCycle(B.tenantId, bOwnerP, {
+    name: "B cycle", periodStart: "2030-01-01", periodEnd: "2030-12-31", goalSettingOpen: "2030-01-01", goalSettingClose: "2030-01-31",
+    assessmentOpen: "2030-12-01", assessmentClose: "2030-12-31", defaultTemplateId: bTpl.id,
+  });
+  await P.openGoalSetting(B.tenantId, bOwnerP, bCycle.id);
+  const bCard = (await P.listScorecards(B.tenantId, bOwnerP, { view: "all", cycleId: bCycle.id })).items.find((s) => s.employeeId === bLeaveEmp)!;
+  const bWithItem = await P.addItem(B.tenantId, bOwnerP, bCard.id, { title: "B own KPI", measureType: "binary", weight: "1" });
+  const bPerfItem = bWithItem.items.find((i) => i.title === "B own KPI")!;
+  const bPerfFile = (await P.attachFile(B.tenantId, bOwnerP, bPerfItem.id, { filename: "b.pdf", contentType: "application/pdf", contentBase64: Buffer.from("%PDF-1.4 b kpi").toString("base64") }))
+    .items.find((i) => i.id === bPerfItem.id)!.files[0]!;
+  targets["/v1/performance/rating-scales/{id}"] = bScale.id;
+  targets["/v1/performance/kpis/{id}"] = bKpi.id;
+  targets["/v1/performance/templates/{id}"] = bTpl.id;
+  for (const p of ["", "/open-goal-setting", "/add-eligible", "/start", "/open-assessment", "/close", "/cancel", "/report", "/export"]) targets[`/v1/performance/cycles/{id}${p}`] = bCycle.id;
+  for (const p of ["", "/items", "/submit-goals", "/revise-goals", "/check-ins", "/self", "/self/submit", "/self-eval-setting", "/waive-self", "/return-to-employee",
+    "/reviewer", "/manager", "/manager/submit", "/return-to-manager", "/acknowledge", "/withdraw", "/reopen"]) targets[`/v1/performance/scorecards/{id}${p}`] = bCard.id;
+  for (const p of ["", "/files", "/remove"]) targets[`/v1/performance/items/{id}${p}`] = bPerfItem.id;
+  targets["/v1/performance/files/{id}"] = bPerfFile.id;
 });
 afterAll(() => ctx.close());
 
