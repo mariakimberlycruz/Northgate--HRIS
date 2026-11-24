@@ -142,6 +142,20 @@ Sign in as **Rina Bautista** (data protection officer; two-step verification the
 
 (Erasing a person is possible from a request's page, but it is permanent and the system keeps only a minimal record that it happened. Do not try it on a person you still want in the demo.)
 
+## 9b. Tour E: KPI scorecards
+
+The demo company has no review yet; make one (all with made-up data):
+
+1. Sign in as **Liza Ramos** (HR). **People > KPI setup** (`#/kpi/setup`): under **KPI library** add a KPI or two (for example SALES, "Units sold", number, higher is better). Under **Reviews** press **+**, give the dates, and choose who self-evaluates (everyone, no one, or only the departments, positions, levels or people you pick). Then **Open goal setting**: everyone eligible gets a scorecard and a notice.
+2. Sign in as **Ana Reyes**. **My KPIs** (`#/kpi`): press **+** and enter a KPI in your own words (what, details, how it is measured, how it is scored, weight %, target, target date, a file if you like) or pick one from the company's list. The weights must make exactly 100% before **Send goals for approval** works.
+3. Sign in as **Ben Aquino** (Ana's manager) and approve the goals in **Approvals**.
+4. As Liza, **Open assessment** for the review. Ana then enters the result or the % accomplished for each KPI, her own score and a comment, and presses **Submit to HR**.
+5. As Liza, **People > KPI scorecards** (`#/kpi/review`): Ana is under **To screen**. Tick her and **Send to managers** (or open her scorecard and **Return to employee** with a reason).
+6. As Ben, **Team KPIs** (`#/kpi/team`): open Ana's scorecard, give each KPI a score and a comment, **Submit to HR**.
+7. As Liza, **Final review**: open it and **Finalize**. The scorecard is locked; the result and the report (completion, ratings, achievement by KPI) show, and **Export CSV** gives the list. Ana can now see the result and **Acknowledge** it. Changing a final scorecard needs **Ask to reopen**, approved by the owner (Olivia Santos).
+
+The phone app has My KPIs and Team KPIs too (entering KPIs, self-evaluation, scoring, acknowledging); HR's queue and setup are on the website. KPI ratings never reach payroll.
+
 ## 10. Extra: platform staff and the Country Pack
 
 The seed also made a tiny "platform" company, `acme-demo-platform`, standing in for the vendor (this is how a real vendor would publish rules for all customers). Sign in with Company ID `acme-demo-platform` as `root1@acme-demo.test` (platform administrator) or `specialist@acme-demo.test` (payroll specialist, who verifies rules); the password is the one from step 3 and two-step verification applies. **Country Pack (platform)** (`#/admin/country-pack`) shows the rules installed for the demo company. Publishing requires two different administrators and verifying a rule is the specialist's act, which is why it is shown, not done, in this demo: **verifying rules is a professional's job and the demo's rules must stay unverified**.

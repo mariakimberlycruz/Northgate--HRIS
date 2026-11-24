@@ -103,6 +103,30 @@ export async function anonymiseEmployee(tx: Tx, employeeId: string, now: Date, r
     `UPDATE certificate_attachment SET original_name = '[erased]', deleted_at = COALESCE(deleted_at, $2) WHERE request_id IN (SELECT id FROM coe_request WHERE employee_id = $1)`,
     [employeeId, now],
   );
+  // KPI scorecards (D304-D312): what the person, their manager or HR wrote goes; the weights and scores stay, anonymous, for the company's
+  // totals (addendum A1 5.5). Finalized scorecards are locked (D308): erasure lifts the lock for this transaction only (migration 0033).
+  await tx.query(`SELECT set_config('app.perf_erasure', 'on', true)`);
+  await tx.query(
+    `UPDATE perf_item SET title = CASE WHEN created_by_role = 'template' THEN title ELSE '[erased]' END, description = NULL, how_measured = NULL,
+            self_comment = NULL, manager_comment = NULL, override_reason = CASE WHEN override_reason IS NULL THEN NULL ELSE '[erased]' END
+      WHERE scorecard_id IN (SELECT id FROM perf_scorecard WHERE employee_id = $1)`,
+    [employeeId],
+  );
+  await tx.query(
+    `UPDATE perf_item_file SET original_name = '[erased]', deleted_at = COALESCE(deleted_at, $2)
+      WHERE item_id IN (SELECT i.id FROM perf_item i JOIN perf_scorecard s ON s.id = i.scorecard_id WHERE s.employee_id = $1)`,
+    [employeeId, now],
+  );
+  await tx.query(
+    `UPDATE perf_scorecard SET manager_comment = NULL, employee_comment = NULL, returned_reason = NULL, self_eval_waive_reason = CASE WHEN self_eval_waive_reason IS NULL THEN NULL ELSE '[erased]' END,
+            withdrawn_reason = CASE WHEN withdrawn_reason IS NULL THEN NULL ELSE '[erased]' END,
+            status = CASE WHEN status IN ('finalized', 'withdrawn') THEN status ELSE 'withdrawn' END
+      WHERE employee_id = $1`,
+    [employeeId],
+  );
+  await tx.query(`UPDATE perf_check_in SET note = '[erased]' WHERE scorecard_id IN (SELECT id FROM perf_scorecard WHERE employee_id = $1)`, [employeeId]);
+  await tx.query(`UPDATE perf_reopen SET reason = '[erased]' WHERE scorecard_id IN (SELECT id FROM perf_scorecard WHERE employee_id = $1)`, [employeeId]);
+  await tx.query(`SELECT set_config('app.perf_erasure', '', true)`);
   await tx.query(`UPDATE employee_pay_item SET note = NULL WHERE employee_id = $1 AND note IS NOT NULL`, [employeeId]);
   // birthday greetings name the person (D209): the announcements are blanked and removed, and so are the notices about them
   const greetings = await tx.query(

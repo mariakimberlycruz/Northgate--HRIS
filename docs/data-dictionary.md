@@ -198,3 +198,25 @@ Also: `purge_run.ledger_entry_id` (the ledger entry a replay applied; a replay i
 
 `STORAGE_PROVIDER=azure` is implemented (it was a stub that failed at start-up). New settings: `STORAGE_AZURE_ACCOUNT` and the secret `STORAGE_AZURE_ACCOUNT_KEY`; the container is `STORAGE_BUCKET`. `StorageAdapter.list` exists for both providers. See docs/runbooks/storage-switch.md.
 
+
+## Migration 0032 (Blocks K1-K3, KPI scorecards, D304-D312)
+
+Every table has `tenant_id` with RLS forced (AC-02 covers them), soft delete where rows are edited, and NUMERIC for every weight, target, actual and score.
+
+| Table | What it holds | Notes |
+|---|---|---|
+| `perf_rating_scale`, `perf_rating_band` | The company's rating scale (default 1.00-5.00, five labelled bands) | Bands must cover the scale with no gap or overlap; a boundary score belongs to the higher band. Numbers fixed once a cycle using the scale has started |
+| `perf_kpi` | The KPI library | `measure_type`: higher_better, lower_better, percent, binary, scale, system. A system KPI reads `attendance.late_days`, `late_minutes`, `absent_days` or `undertime_minutes` with a direction |
+| `perf_template`, `perf_template_item` | Ready KPI sets, optionally for one position | Weights total exactly 100.00 |
+| `perf_cycle` | A review: period, goal-setting and assessment dates, scale, `achievement_cap_pct` (default 120), `eligibility_days` (30), `self_eval_mode` (all / none / selected) with `self_eval_selection` (department, position, job grade, employee ids), default template, status | Status: draft, goal_setting, in_progress, assessment, finalized, cancelled |
+| `perf_scorecard` | One per person per cycle | Status: draft, goals_submitted, goals_approved, self_evaluation, hr_screening, manager_evaluation, hr_review, finalized, withdrawn. `self_eval_required` is decided per person from the cycle and changeable by HR. `goals_instance_id` is the `performance_goals` workflow. Finalized = locked (trigger) apart from the first acknowledgement |
+| `perf_item` | The KPIs on a scorecard, written by the employee, manager, HR or a template | Title, details, how measured, type, unit, weight %, target, target date, actual (`actual_source` manual / system / override with reason), achievement %, self and manager score and comment |
+| `perf_item_file` | Files on a KPI (goal support or evidence) | Encrypted in object storage like documents; PDF/PNG/JPEG/.docx, 5 MB, scanned; every opening by someone other than the employee is in access_log |
+| `perf_check_in` | Notes during the cycle | |
+| `perf_reopen` | Requests to reopen a finalized scorecard (`performance_reopen` workflow) | Keeps the score and rating it had |
+
+Functions: `perf_reopening(scorecard)`, `perf_scorecard_lock()`, `perf_child_lock()`. `stored_file_removal.file_kind` gains `kpi_file`.
+
+## Migration 0033 (Block K5, D313)
+
+`perf_reopening()` also lets through a transaction that set `app.perf_erasure = 'on'` (the erasure, for that transaction only), so a person's words on a locked scorecard can be blanked; `northgate_app` may update `perf_check_in` (to blank notes).

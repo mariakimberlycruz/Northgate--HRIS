@@ -29,6 +29,7 @@ const ALLOWED: Record<string, { calls: number; why: string }> = {
   "platform/notifications/src/mail-settings.ts": { calls: 1, why: "a company's own mail-server password, decrypted only to hand to that server when sending its mail (D188); never returned or logged" },
   "platform/payroll/src/outputs.ts": { calls: 1, why: "a stored payroll output, after a permission check, logged" },
   "platform/reporting/src/service.ts": { calls: 1, why: "a stored report export, owner only, logged" },
+  "platform/performance/src/scorecards.ts": { calls: 1, why: "a file on a KPI (D313): only for someone who may read that scorecard (others get 404), checksum checked, every opening by anyone but the employee logged; no salary, bank or government-number column" },
 };
 const SENSITIVE_COLUMN = /(basic_rate|bank_account|sss_no|philhealth_no|pagibig_no|tin)_enc/;
 

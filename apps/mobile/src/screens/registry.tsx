@@ -6,6 +6,7 @@ import { Page } from "../ui/shell";
 import { AccessLogScreen, AnnouncementsScreen, AuditScreen, DashboardScreen, IntegrationsScreen, PlatformPackScreen, ReportsScreen, RulesScreen, RuleSetScreen, SettingsScreen, UsersScreen } from "./admin";
 import { ApprovalsScreen, WorkflowScreen, WorkflowsScreen } from "./approvals";
 import { CertificatesScreen } from "./certificates";
+import { KpiReviewScreen, MyKpiScreen, TeamKpiScreen } from "./kpi";
 import { DirectoryScreen, LeaveScreen, NotificationsScreen, PayslipsScreen, TeamScreen, TimeScreen } from "./ess";
 import { MoreScreen } from "./more";
 import { ImportScreen, OrgScreen } from "./org";
@@ -26,6 +27,9 @@ const ess: RouteDef[] = [
   { pattern: "/approvals", label: "Approvals", section: "ess", menu: true, icon: "checkbox-outline", gate: approver, render: ({ query }) => <ApprovalsScreen {...(query["instance"] ? { instance: query["instance"] } : {})} /> },
   { pattern: "/payslips", label: "Payslips", section: "ess", menu: true, icon: "receipt-outline", gate: can("payslip.read"), render: () => <PayslipsScreen /> },
   { pattern: "/certificates", label: "Certificates", section: "ess", menu: true, icon: "ribbon-outline", gate: (m) => m.employee !== null && can("coe.request")(m), render: () => <CertificatesScreen /> },
+  { pattern: "/kpi", label: "My KPIs", section: "ess", menu: true, icon: "trophy-outline", gate: (m) => m.employee !== null && can("performance.self")(m), render: () => <MyKpiScreen /> },
+  { pattern: "/kpi/team", label: "Team KPIs", section: "ess", menu: true, icon: "podium-outline", gate: (m) => m.isManager && can("performance.review")(m), render: ({ query }) => <TeamKpiScreen {...(query["scorecard"] ? { initial: query["scorecard"] } : {})} /> },
+  { pattern: "/kpi/review", label: "KPI scorecard", section: "people", gate: staffCan("performance.manage", "performance.view_all"), render: ({ query }) => <KpiReviewScreen {...(query["scorecard"] ? { scorecard: query["scorecard"] } : {})} /> },
   { pattern: "/team", label: "My team", section: "ess", menu: true, icon: "people-circle-outline", gate: (m) => m.isManager, render: ({ me }) => <TeamScreen me={me} /> },
   { pattern: "/directory", label: "Directory", section: "ess", menu: true, icon: "book-outline", gate: can("directory.read"), render: ({ query }) => <DirectoryScreen {...(query["q"] ? { initial: query["q"] } : {})} /> },
   { pattern: "/notifications", label: "Notifications", section: "ess", menu: true, icon: "notifications-outline", gate: anyone, render: () => <NotificationsScreen /> },

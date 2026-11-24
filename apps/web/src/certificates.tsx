@@ -161,7 +161,7 @@ export function CertificatesPage({ me }: { me: Me }) {
                             <span>
                               {f.name} <span className="muted">· {fileSize(f.size)}</span>
                             </span>
-                            <button type="button" className="small" onClick={() => setFiles(({ [r.key]: _, ...rest }) => rest)} aria-label={`Remove ${f.name}`}>
+                            <button type="button" className="small" onClick={() => setFiles((prev) => { const next = { ...prev }; delete next[r.key]; return next; })} aria-label={`Remove ${f.name}`}>
                               Remove
                             </button>
                           </div>

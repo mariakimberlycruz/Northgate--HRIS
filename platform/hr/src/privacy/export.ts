@@ -14,7 +14,7 @@ import { fail, iso, need, uuidOr404, type PrivacyDeps } from "./common.js";
 
 const GOV = ["sss_no", "philhealth_no", "pagibig_no", "tin"] as const;
 const SENSITIVE = [...GOV, "salary", "bank_account"] as const;
-const SECTIONS = ["profile", "employment", "compensation", "governmentIds", "documents", "leave", "attendance", "payslips", "notices", "consent", "privacyRequests", "certificates", "account"] as const;
+const SECTIONS = ["profile", "employment", "compensation", "governmentIds", "documents", "leave", "attendance", "payslips", "notices", "consent", "privacyRequests", "certificates", "kpi", "account"] as const;
 
 const formatSchema = z.object({ format: z.enum(["json", "text"]).default("json"), requestId: z.string().uuid().optional() }).strict();
 const bodySchema = z.object({ format: z.enum(["json", "text"]).default("json") }).strict();
@@ -73,6 +73,21 @@ export class ExportService {
          FROM coe_request c WHERE c.employee_id = $1 AND c.deleted_at IS NULL ORDER BY c.created_at`,
       [employeeId],
     );
+    // KPI scorecards (D304-D312): the person's KPIs, their own evaluation, and the manager's once the scorecard is final
+    const kpiCards = await tx.query(
+      `SELECT s.id, c.name AS cycle, to_char(c.period_start,'YYYY-MM-DD') AS ps, to_char(c.period_end,'YYYY-MM-DD') AS pe, s.status, s.overall_score::text AS overall, s.rating_label,
+              s.manager_comment, s.employee_comment, s.acknowledged_at
+         FROM perf_scorecard s JOIN perf_cycle c ON c.id = s.cycle_id WHERE s.employee_id = $1 AND s.deleted_at IS NULL ORDER BY c.period_start`,
+      [employeeId],
+    );
+    const kpiItems = kpiCards.length
+      ? await tx.query(
+          `SELECT scorecard_id, title, description, how_measured, measure_type, unit, weight::text AS weight, target::text AS target, actual::text AS actual, achievement_pct::text AS pct,
+                  self_score::text AS self_score, self_comment, manager_score::text AS manager_score, manager_comment
+             FROM perf_item WHERE scorecard_id = ANY($1::uuid[]) AND deleted_at IS NULL ORDER BY sort, created_at`,
+          [kpiCards.map((k) => k["id"])],
+        )
+      : [];
     const docs = await tx.query(
       `SELECT d.title, d.doc_type, d.status, to_char(d.expires_on,'YYYY-MM-DD') AS exp, (SELECT count(*)::int FROM document_version v WHERE v.document_id = d.id) AS versions FROM document d WHERE d.employee_id = $1 AND d.deleted_at IS NULL ORDER BY d.created_at`,
       [employeeId],
@@ -121,6 +136,17 @@ export class ExportService {
       notices: notices.map((n) => ({ title: n["title"], at: iso(n["created_at"]), readAt: iso(n["read_at"]) })),
       consent: consent.map((c) => ({ purpose: c.purposeLabel, legalBasis: c.legalBasis, status: c.status, source: c.source, effectiveOn: c.effectiveOn, recordedAt: c.recordedAt })),
       certificates: certificates.map((c) => ({ certificate: c["certificate_name"] ?? "Certificate of employment", purpose: c["purpose"], documentsAttached: c["attached"] ?? [], salaryStated: c["include_salary"], status: c["status"], referenceNo: c["reference_no"], requestedAt: iso(c["created_at"]), decidedAt: iso(c["decided_at"]) })),
+      kpi: kpiCards.map((k) => {
+        const final = k["status"] === "finalized";
+        return {
+          review: k["cycle"], period: `${k["ps"]} to ${k["pe"]}`, status: k["status"], ...(final ? { overallScore: k["overall"], rating: k["rating_label"], managerComment: k["manager_comment"] } : {}),
+          yourComment: k["employee_comment"], acknowledgedAt: iso(k["acknowledged_at"]),
+          kpis: kpiItems.filter((i) => i["scorecard_id"] === k["id"]).map((i) => ({
+            kpi: i["title"], details: i["description"], howMeasured: i["how_measured"], type: i["measure_type"], unit: i["unit"], weightPct: i["weight"], target: i["target"], actual: i["actual"],
+            achievedPct: i["pct"], yourScore: i["self_score"], yourComment: i["self_comment"], ...(final ? { managerScore: i["manager_score"], managerComment: i["manager_comment"] } : {}),
+          })),
+        };
+      }),
       privacyRequests: requests.map((r) => ({ type: r["request_type"], status: r["status"], channel: r["channel"], receivedOn: r["recv"], dueOn: r["due"], decision: r["decision"] })),
       account: acct ? { email: acct["email"], status: acct["status"], twoStepEnrolled: Boolean(acct["mfa"]) } : null,
     };
@@ -148,7 +174,7 @@ export class ExportService {
     };
     const heads: Record<string, string> = {
       profile: "Profile", employment: "Employment history", compensation: "Pay", governmentIds: "Government numbers", documents: "Documents", leave: "Leave", attendance: "Time and attendance", payslips: "Payslips",
-      notices: "Notices sent to you", consent: "Consent and legal basis", privacyRequests: "Privacy requests", certificates: "Certificates", account: "Sign-in account",
+      notices: "Notices sent to you", consent: "Consent and legal basis", privacyRequests: "Privacy requests", certificates: "Certificates", kpi: "KPI scorecards", account: "Sign-in account",
     };
     for (const k of SECTIONS) {
       lines.push(`== ${heads[k]} ==`);

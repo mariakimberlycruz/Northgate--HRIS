@@ -112,3 +112,48 @@ test("a notification opens what it is about, inside the app only (D301)", () => 
   assert.equal(instanceOf(`/approvals?instance=${inst}`), inst);
   assert.equal(instanceOf("/time"), null);
 });
+
+// KPI scorecards on the phone (AC-K10 phone, D310)
+import { actualLabel, managerPayload, selfPayload, short, steps, typesActual, weightsMake100, weightsText, type KpiItem } from "./kpi.ts";
+const kpiItem = (o: Partial<KpiItem>): KpiItem => ({
+  id: "i1", kpiId: null, title: "Guide", description: null, howMeasured: null, measureType: "percent", unit: "%", weight: "60.00", target: null, targetDate: null,
+  actual: null, actualSource: "manual", overrideReason: null, achievementPct: null, suggestedScore: null, selfScore: null, selfComment: null, managerScore: null,
+  managerComment: null, files: [], ...o,
+});
+
+test("KPI: the steps follow self-evaluation -> HR -> manager -> HR, and skip the self-evaluation when HR did not ask for one", () => {
+  assert.deepEqual(steps({ status: "hr_screening", selfEvalRequired: true, selfEvalWaived: false }).map((s) => `${s.label}:${s.state}`),
+    ["Self-evaluation:done", "HR check:now", "Manager:todo", "HR review:todo", "Final:todo"]);
+  assert.deepEqual(steps({ status: "manager_evaluation", selfEvalRequired: false, selfEvalWaived: false }).map((s) => s.label), ["HR check", "Manager", "HR review", "Final"]);
+  assert.deepEqual(steps({ status: "self_evaluation", selfEvalRequired: true, selfEvalWaived: true }).map((s) => s.key)[0], "hr_screening");
+  assert.ok(steps({ status: "finalized", selfEvalRequired: true, selfEvalWaived: false }).every((s) => s.state !== "todo"));
+});
+
+test("KPI: weights are added exactly and must make 100%", () => {
+  assert.equal(weightsMake100(["33.33", "33.33", "33.34"]), true);
+  assert.equal(weightsMake100(["60", "39.99"]), false);
+  assert.equal(weightsText(["60", "12.5"]), "72.5%");
+  assert.equal(weightsText(["0.05"]), "0.05%");
+  assert.equal(weightsText(["abc", "40"]), "40%");
+});
+
+test("KPI: the employee types an actual or % except for attendance and rated KPIs; the save sends only what changed", () => {
+  assert.equal(typesActual("percent"), true);
+  assert.equal(typesActual("system"), false);
+  assert.equal(actualLabel({ measureType: "percent", title: "Guide" }), "% accomplished for Guide");
+  const items = [kpiItem({}), kpiItem({ id: "i2", measureType: "system", title: "Days late" })];
+  assert.deepEqual(selfPayload(items, { i1: { actual: " 90 ", selfScore: "4" }, i2: { actual: "0", selfScore: "3" } }),
+    { items: [{ itemId: "i1", actual: "90", selfScore: "4" }, { itemId: "i2", selfScore: "3" }] });
+});
+
+test("KPI: a manager's changed actual goes with its reason; an unchanged one is not sent", () => {
+  const items = [kpiItem({ actual: "90.0000" })];
+  assert.equal(short("90.0000"), "90");
+  assert.deepEqual(managerPayload(items, { i1: { actual: "90", managerScore: "4" } }, "ok").items, [{ itemId: "i1", managerScore: "4" }]);
+  assert.deepEqual(managerPayload(items, { i1: { actual: "95", overrideReason: "late report" } }, "").items, [{ itemId: "i1", actual: "95", overrideReason: "late report" }]);
+});
+
+test("KPI: a KPI notice opens the KPI screen it names", () => {
+  assert.equal(noticeLink({ templateKey: "performance.to_manager", data: { details: { action: { path: "/kpi/team?scorecard=0a6f2b3c-1111-4aaa-8bbb-123456789abc" } } } }), "/kpi/team?scorecard=0a6f2b3c-1111-4aaa-8bbb-123456789abc");
+  assert.equal(noticeLink({ templateKey: "performance.finalized", data: { details: { action: { path: "/kpi" } } } }), "/kpi");
+});

@@ -61,6 +61,16 @@ export async function queueFileRemovals(tx: Tx, runId: string, employeeId: strin
      RETURNING id`,
     [employeeId, runId, now],
   );
+  // files on the person's KPIs (D304-D312)
+  const kpi = await tx.query(
+    `INSERT INTO stored_file_removal (id, tenant_id, employee_id, file_kind, source_id, storage_key, purge_run_id, requested_at)
+     SELECT gen_random_uuid(), f.tenant_id, s.employee_id, 'kpi_file', f.id, f.storage_key, $2, $3
+       FROM perf_item_file f JOIN perf_item i ON i.id = f.item_id AND i.tenant_id = f.tenant_id JOIN perf_scorecard s ON s.id = i.scorecard_id AND s.tenant_id = i.tenant_id
+      WHERE s.employee_id = $1
+     ON CONFLICT (tenant_id, file_kind, source_id) DO NOTHING
+     RETURNING id`,
+    [employeeId, runId, now],
+  );
   const exports = userId
     ? await tx.query(
         `INSERT INTO stored_file_removal (id, tenant_id, employee_id, file_kind, source_id, storage_key, purge_run_id, requested_at)
@@ -70,7 +80,7 @@ export async function queueFileRemovals(tx: Tx, runId: string, employeeId: strin
         [employeeId, userId, runId, now],
       )
     : [];
-  return docs.length + slips.length + certs.length + exports.length;
+  return docs.length + slips.length + certs.length + kpi.length + exports.length;
 }
 
 /** Queues the removal of the stored files of report exports (a retention purge, or a replay of one). */
