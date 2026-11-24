@@ -61,7 +61,7 @@
 | G8 | Employees and managers self-serve | Employees file leave, view payslips, and managers approve without HR intervention (AC-30) |
 
 ### Non-goals (Release 1)
-- No recruitment/ATS, performance, L&D, talent, or employee-relations modules.
+- No recruitment/ATS, performance, L&D, talent, or employee-relations modules. *Amended 2026-11-24 (D304): KPI scorecards are in scope per `brs/BRS-addendum-kpi.md`; the rest of performance management stays out.*
 - No native iOS/Android apps. Responsive web and PWA only. Biometric and geofenced clock-in are handled through the web app and device import adapters.
 - No SSO/SAML/OIDC federation (the auth layer is built behind an interface so it can be added later).
 - No self-serve credit-card billing. Subscription and seat metering is recorded, invoicing is manual.
@@ -647,6 +647,8 @@ Blocks run one at a time. Each block ends with its done-check, then the builder 
 | **14** | Hardening: security review of auth, pen test, backup/restore and DR drill, load test, privacy docs | Owner + Claude Code + external | AC-32, AC-33 | Findings closed, DR drill passed |
 | **15** | Pilot tenant, parallel run for 2 to 3 cycles, go-live | Owner | Signed pilot report | Variance within tolerance for consecutive cycles |
 
+**Addendum blocks.** KPI scorecards (D304) are built as Blocks K0–K5 in `brs/BRS-addendum-kpi.md` §9, with acceptance criteria AC-K01 to AC-K12.
+
 ### 15.1 Cut order (if time runs short)
 1. Rich dashboards (keep standard reports)
 2. Hourly leave and cash conversion
@@ -762,7 +764,7 @@ As-built architecture diagram, environment inventory and IaC, runbook (deploy, r
 
 ## 20. Out of scope and future work
 - **Phase 2:** onboarding/offboarding checklists, compensation and benefits, expense claims, SSO/SAML, calendar integrations.
-- **Phase 3:** recruitment/ATS, performance, learning and development.
+- **Phase 3:** recruitment/ATS, performance (beyond the KPI scorecards pulled forward in `brs/BRS-addendum-kpi.md`, D304), learning and development.
 - **Phase 4:** talent and succession, employee relations, engagement, advanced analytics, AI assistant and screening, additional country packs, direct bank/agency/accounting integrations, native mobile.
 
 **Scales without restructuring:** more tenants (shared schema), more modules (new modules behind events), more countries (new Country Packs), more clouds (new adapters).
