@@ -2623,7 +2623,8 @@ a.crumb-t:hover { color: var(--brand); text-decoration: underline; text-underlin
 .kpi-toolbar { align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .tabs-inline { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 8px; }
 .tabs-inline .is-on { background: var(--brand-soft); color: var(--brand); border-color: color-mix(in srgb, var(--brand) 35%, transparent); }
-.kpi-report { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.kpi-report { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px; }
+.kpi-report > * { min-width: 0; }
 .kpi-multi { border: 1px solid var(--hair); border-radius: 8px; padding: 6px 10px; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .kpi-multi legend { font-size: var(--fs-sm, 13px); font-weight: 600; padding: 0 4px; }
 .kpi-chips { list-style: none; padding: 0; margin: 4px 0; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -2631,3 +2632,5 @@ a.crumb-t:hover { color: var(--brand); text-decoration: underline; text-underlin
 .kpi-scale + .kpi-scale { margin-top: 14px; }
 .kpi-scale h3 { display: flex; align-items: center; gap: 8px; font-size: var(--fs-md, 14px); }
 @media (max-width: 40rem) { .kpi-step { font-size: 11px; } .kpi-num { width: 100%; } .kpi-cell-title { min-width: 0; } .kpi-attach input[type="file"] { max-width: 100%; } }
+.kpi-report table { min-width: 0; }
+@media (max-width: 40rem) { .kpi-report table { width: 100%; table-layout: auto; } .kpi-report th, .kpi-report td { white-space: normal; padding: 7px 8px; font-size: 13px; } }

@@ -107,11 +107,11 @@ export function KpiReviewPage({ initial }: { initial?: string | null }) {
             <section className="card" aria-labelledby="kpi-rep-h">
               <h2 id="kpi-rep-h">Report</h2>
               <div className="kpi-report">
-                <DataTable caption="Completion by department" filter={false}>
-                  <thead><tr><th scope="col">Department</th><th scope="col">Final</th><th scope="col">Open</th><th scope="col">Withdrawn</th></tr></thead>
-                  <tbody>{report.data.byDepartment.map((d) => <tr key={d.department}><th scope="row">{d.department}</th><td>{d.finalized} of {d.total - d.withdrawn}</td><td>{d.open}</td><td>{d.withdrawn}</td></tr>)}</tbody>
+                <DataTable caption="Completion by department" filter={false} cards={false}>
+                  <thead><tr><th scope="col">Department</th><th scope="col">Final</th><th scope="col">Open</th></tr></thead>
+                  <tbody>{report.data.byDepartment.map((d) => <tr key={d.department}><th scope="row">{d.department}</th><td>{d.finalized} of {d.total - d.withdrawn}{d.withdrawn ? <span className="kpi-meta">{d.withdrawn} withdrawn</span> : null}</td><td>{d.open}</td></tr>)}</tbody>
                 </DataTable>
-                <DataTable caption="Ratings" filter={false}>
+                <DataTable caption="Ratings" filter={false} cards={false}>
                   <thead><tr><th scope="col">Rating</th><th scope="col">People</th></tr></thead>
                   <tbody>{report.data.distribution.map((d) => <tr key={d.label}><th scope="row">{d.label}</th><td>{d.count}</td></tr>)}</tbody>
                 </DataTable>
