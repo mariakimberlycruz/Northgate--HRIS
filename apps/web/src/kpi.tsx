@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { download, request, type Me } from "./api";
 import { AddButton, Dialog, Form, IconAction, SelectField, TextField, useAction } from "./kit";
 import { ACCEPT, fileSize } from "./certificates";
 import { readBase64 } from "./staff/shared";
+import { InfoTip } from "./staff/infotip";
+import { Icon } from "./icons";
 import { DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, Status, useLoad } from "./ui";
 
 // KPI scorecards (BRS addendum A1, D304-D312). The employee enters their own KPIs (what, how measured, target, weight %, target date,
@@ -67,6 +69,17 @@ function Steps({ sc }: { sc: ScorecardFull }) {
         );
       })}
     </ol>
+  );
+}
+
+/** Attach a file: an icon button with a tooltip that opens the file picker (the picker itself stays hidden). */
+function AttachIcon({ label, onPick }: { label: string; onPick: (f: File | undefined) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <IconAction icon="file-add" label={label} tip="Attach evidence" onClick={() => ref.current?.click()} />
+      <input ref={ref} type="file" accept={ACCEPT} hidden aria-label={label} onChange={(e) => { onPick(e.target.files?.[0]); e.target.value = ""; }} />
+    </>
   );
 }
 
@@ -244,7 +257,14 @@ export function ScorecardPanel({ id, hr = false, onChanged }: { id: string; hr?:
       <ErrorNote error={fileErr} />
 
       <div className="kpi-bar">
-        <span className={`badge ${weightOk ? "badge-info" : "badge-warn"}`}>Weights: {num(sc.weightTotal)}% of 100%</span>
+        <span className="kpi-bar-left">
+          <span className={`badge ${weightOk ? "badge-info" : "badge-warn"}`}>Weights: {num(sc.weightTotal)}% of 100%</span>
+          {/* how scoring works, behind an "i" instead of a sentence under the table */}
+          <InfoTip label="About the scores">
+            <p>Scores go from {num(sc.scale.min)} to {num(sc.scale.max)}{sc.scale.bands.length ? `: ${sc.scale.bands.map((b) => `${num(b.minScore)} ${b.label}`).join(", ")}` : ""}.</p>
+            <p>The grey number in an empty score box is a suggestion from the % achieved. The manager's scores, weighted, make the final result.</p>
+          </InfoTip>
+        </span>
         {goalMode ? <AddButton label="Add KPI" onClick={() => setEditing("new")} /> : null}
       </div>
       <DataTable caption={`KPIs of ${sc.employeeName}`} filter={false}>
@@ -270,18 +290,16 @@ export function ScorecardPanel({ id, hr = false, onChanged }: { id: string; hr?:
                 <span className="muted kpi-meta">{MEASURE_LABEL[i.measureType]}{i.unit && i.measureType !== "percent" ? ` · ${i.unit}` : ""}{i.targetDate ? ` · by ${fmtDate(i.targetDate)}` : ""}</span>
                 {i.description ? <span className="kpi-desc">{i.description}</span> : null}
                 {i.howMeasured ? <span className="muted kpi-meta">Measured by: {i.howMeasured}</span> : null}
-                {i.files.length ? (
+                {i.files.length || selfMode || mgrMode ? (
                   <span className="kpi-files">
                     {i.files.map((f) => (
-                      <button key={f.id} type="button" className="linkish" onClick={() => void act.run(() => download(`/v1/performance/files/${f.id}`, f.fileName))} aria-label={`Download ${f.fileName}`}>{f.fileName}</button>
+                      <button key={f.id} type="button" className="kpi-chip" onClick={() => void act.run(() => download(`/v1/performance/files/${f.id}`, f.fileName))} aria-label={`Download ${f.fileName}`} title={f.fileName}>
+                        <Icon name="download" />
+                        <span>{f.fileName}</span>
+                      </button>
                     ))}
+                    {selfMode || mgrMode ? <AttachIcon label={`Attach evidence to ${i.title}`} onPick={(f) => void attachEvidence(i, f)} /> : null}
                   </span>
-                ) : null}
-                {selfMode || mgrMode ? (
-                  <label className="kpi-attach">
-                    <span className="sr-only">Attach evidence to {i.title}</span>
-                    <input type="file" accept={ACCEPT} onChange={(e) => void attachEvidence(i, e.target.files?.[0])} />
-                  </label>
                 ) : null}
               </th>
               <td>{num(i.weight)}%</td>
@@ -339,7 +357,6 @@ export function ScorecardPanel({ id, hr = false, onChanged }: { id: string; hr?:
           ))}
         </tbody>
       </DataTable>
-      {(selfMode || mgrMode) ? <p className="hint">Scores go from {num(sc.scale.min)} to {num(sc.scale.max)}{sc.scale.bands.length ? ` (${sc.scale.bands.map((b) => `${num(b.minScore)} ${b.label}`).join(", ")})` : ""}. The grey number in an empty score box is a suggestion from the % achieved.</p> : null}
       {mgrMode ? <Field label="Overall comment (optional)">{(p) => <textarea {...p} rows={2} maxLength={2000} value={overall} onChange={(e) => setOverall(e.target.value)} />}</Field> : sc.managerComment ? <p><strong>Manager's comment:</strong> {sc.managerComment}</p> : null}
       {sc.employeeComment ? <p><strong>Employee's comment:</strong> {sc.employeeComment}</p> : null}
 
@@ -359,8 +376,9 @@ export function ScorecardPanel({ id, hr = false, onChanged }: { id: string; hr?:
         ) : null}
         {hr && sc.can.review ? <><button type="button" className="primary" disabled={act.busy} onClick={() => void act.run(async () => { await request("POST", "/v1/performance/finalize", { ids: [sc.id] }); const s = await request<ScorecardFull>("GET", `/v1/performance/scorecards/${sc.id}`); updated(s, "Finalized and locked."); })}>Finalize</button>
           <button type="button" onClick={() => setAsk("returnMgr")}>Return to manager</button></> : null}
-        {hr && sc.can.withdraw ? <button type="button" className="danger" onClick={() => setAsk("withdraw")}>Withdraw</button> : null}
         {hr && sc.can.reopen ? <button type="button" onClick={() => setAsk("reopen")}>Ask to reopen</button> : null}
+        {/* the destructive action apart from the rest, as an outline (not a second solid button beside the main one) */}
+        {hr && sc.can.withdraw ? <button type="button" className="kpi-danger" onClick={() => setAsk("withdraw")}>Withdraw</button> : null}
       </div>
       {sc.reopen?.status === "pending" ? <p className="muted">A request to reopen is waiting for approval: {sc.reopen.reason}</p> : null}
 
@@ -375,11 +393,15 @@ export function ScorecardPanel({ id, hr = false, onChanged }: { id: string; hr?:
       {sc.checkIns.length || sc.can.checkIn ? (
         <section className="kpi-checkins" aria-labelledby={`ci-${sc.id}`}>
           <h3 id={`ci-${sc.id}`}>Check-ins</h3>
-          {sc.checkIns.length ? <ul>{sc.checkIns.map((c) => <li key={c.id}><strong>{c.authorName}</strong> <span className="muted">{fmtDate(c.at.slice(0, 10))}</span><br />{c.note}</li>)}</ul> : <p className="muted">No notes yet.</p>}
+          {sc.checkIns.length ? <ul>{sc.checkIns.map((c) => <li key={c.id}><strong>{c.authorName}</strong> <span className="muted">{fmtDate(c.at.slice(0, 10))}</span><br />{c.note}</li>)}</ul> : null}
           {sc.can.checkIn ? (
             <Form label="Add a check-in note" onSubmit={async () => { const r = await go(() => post("/check-ins", { note: note.trim() }), "Note added."); if (r) setNote(""); }}>
-              <Field label="Note">{(p) => <textarea {...p} rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
-              <button type="submit" disabled={act.busy || !note.trim()}>Add note</button>
+              {/* one line until something is typed (it grows then), instead of a big empty box */}
+              <div className="kpi-note">
+                <label htmlFor={`note-${sc.id}`} className="sr-only">Add a note</label>
+                <textarea id={`note-${sc.id}`} rows={note ? 3 : 1} maxLength={2000} placeholder="Add a note…" value={note} onChange={(e) => setNote(e.target.value)} />
+                <button type="submit" disabled={act.busy || !note.trim()}>Add note</button>
+              </div>
             </Form>
           ) : null}
         </section>

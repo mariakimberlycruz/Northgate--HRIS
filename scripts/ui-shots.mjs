@@ -24,10 +24,13 @@ const PEOPLE = [
   { key: "manager", button: "Ben Aquino", routes: ["/", "/approvals", "/team"] },
   { key: "hr", button: "Olivia Santos", routes: ["/", "/people", "/org", "/leave-admin", "/leave-admin/balances", "/calendar", "/shifts", "/attendance", "/attendance/requests", "/workflows", "/reports/dashboard", "/admin/users", "/admin/settings"] },
 ];
-const SIZES = [
+// UI_SHOTS_SIZES=desktop,tablet,phone picks the widths (default desktop and phone)
+const ALL_SIZES = [
   { key: "desktop", width: 1440, height: 900, mobile: false },
+  { key: "tablet", width: 768, height: 1024, mobile: true },
   { key: "phone", width: 390, height: 844, mobile: true },
 ];
+const SIZES = ALL_SIZES.filter((x) => (process.env.UI_SHOTS_SIZES ?? "desktop,phone").split(",").includes(x.key));
 
 const chrome = ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/usr/bin/google-chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((p) => existsSync(p));
 if (!chrome) throw new Error("No Chrome or Edge found.");

@@ -59,14 +59,19 @@ export function KpiReviewPage({ initial }: { initial?: string | null }) {
         <>
           <section className="card" aria-labelledby="kpi-q-h">
             <h2 id="kpi-q-h" className="sr-only">Review queue</h2>
-            <div className="row kpi-toolbar">
-              <SelectField label="Review" value={cycle.id} onChange={(v) => { setCycleId(v); setPicked(new Set()); setOpen(null); }} options={(cycles.data?.items ?? []).map((c) => ({ value: c.id, label: `${c.name} (${CYCLE_STATUS[c.status]})` }))} />
-              <button type="button" className="small" onClick={() => void act.run(() => download(`/v1/performance/cycles/${cycle.id}/export`, `kpi-${cycle.name.replace(/\W+/g, "-")}.csv`))}>Export CSV</button>
-            </div>
-            <div className="tabs-inline" role="group" aria-label="Show">
-              {([["screen", `To screen (${count("hr_screening")})`], ["review", `Final review (${count("hr_review")})`], ["all", `All (${all.length})`]] as const).map(([k, l]) => (
-                <button key={k} type="button" className={`small${tab === k ? " is-on" : ""}`} aria-pressed={tab === k} onClick={() => { setTab(k); setPicked(new Set()); }}>{l}</button>
-              ))}
+            {/* one toolbar row (D315): the review, which list, and the export as an icon */}
+            <div className="kpi-toolbar">
+              <div className="kpi-toolbar-pick">
+                <SelectField label="Review" value={cycle.id} onChange={(v) => { setCycleId(v); setPicked(new Set()); setOpen(null); }} options={(cycles.data?.items ?? []).map((c) => ({ value: c.id, label: `${c.name} (${CYCLE_STATUS[c.status]})` }))} />
+              </div>
+              <div className="tabs-inline" role="group" aria-label="Show">
+                {([["screen", `To screen (${count("hr_screening")})`], ["review", `Final review (${count("hr_review")})`], ["all", `All (${all.length})`]] as const).map(([k, l]) => (
+                  <button key={k} type="button" className={`small${tab === k ? " is-on" : ""}`} aria-pressed={tab === k} onClick={() => { setTab(k); setPicked(new Set()); }}>{l}</button>
+                ))}
+              </div>
+              <span className="kpi-toolbar-end">
+                <IconAction icon="download" label={`Export ${cycle.name} as CSV`} tip="Export CSV" onClick={() => void act.run(() => download(`/v1/performance/cycles/${cycle.id}/export`, `kpi-${cycle.name.replace(/W+/g, "-")}.csv`))} />
+              </span>
             </div>
             <Status message={msg} />
             <ErrorNote error={act.error} />
@@ -177,12 +182,7 @@ function CyclesTab({ me }: { me: Me }) {
                   <td>{CYCLE_STATUS[c.status]}</td>
                   <td>{total ? `${c.counts["finalized"] ?? 0} final of ${total - (c.counts["withdrawn"] ?? 0)}` : "—"}</td>
                   <td>
-                    {c.status === "draft" ? <button type="button" className="small" onClick={() => void step(c, "open-goal-setting", "Goal setting is open.")}>Open goal setting</button> : null}
-                    {c.status === "goal_setting" ? <button type="button" className="small" onClick={() => void step(c, "start", "The review is in progress.")}>Close goal setting</button> : null}
-                    {["goal_setting", "in_progress"].includes(c.status) ? <button type="button" className="small" onClick={() => void step(c, "open-assessment", "The assessment is open.")}>Open assessment</button> : null}
-                    {["goal_setting", "in_progress"].includes(c.status) ? <button type="button" className="small" onClick={() => void step(c, "add-eligible", "New people added:")}>Add new hires</button> : null}
-                    {c.status === "assessment" ? <button type="button" className="small" onClick={() => void step(c, "close", "The review is closed.")}>Close review</button> : null}
-                    {["finalized", "cancelled"].includes(c.status) ? <span className="muted">—</span> : null}
+                    <NextSteps c={c} run={step} />
                   </td>
                 </tr>
               );
@@ -193,6 +193,31 @@ function CyclesTab({ me }: { me: Me }) {
       {me.permissions.includes("workflow.manage") ? <p className="hint">Who approves goals and reopenings: <a href="#/workflows">Approval workflows</a> (Performance goals, Performance reopen).</p> : null}
       {adding ? <CycleDialog onClose={() => setAdding(false)} onSaved={(c) => { setAdding(false); setMsg(`${c.name} created. Open goal setting when you are ready.`); cycles.reload(); }} /> : null}
     </section>
+  );
+}
+
+/** A review's next step as one button; the other steps it allows now in a small "More" menu (D315, the app's D230 pattern). */
+function NextSteps({ c, run }: { c: Cycle; run: (c: Cycle, path: string, done: string) => Promise<void> }) {
+  const steps: Array<[string, string, string]> = [
+    ...(c.status === "draft" ? [["open-goal-setting", "Open goal setting", "Goal setting is open."] as [string, string, string]] : []),
+    ...(c.status === "goal_setting" ? [["start", "Close goal setting", "The review is in progress."] as [string, string, string]] : []),
+    ...(["goal_setting", "in_progress"].includes(c.status) ? [["open-assessment", "Open assessment", "The assessment is open."] as [string, string, string], ["add-eligible", "Add new hires", "New people added:"] as [string, string, string]] : []),
+    ...(c.status === "assessment" ? [["close", "Close review", "The review is closed."] as [string, string, string]] : []),
+  ];
+  if (steps.length === 0) return <span className="muted">—</span>;
+  const [[path, label, done], ...rest] = steps as [[string, string, string], ...Array<[string, string, string]>];
+  return (
+    <span className="kpi-steps-cell">
+      <button type="button" className="small" onClick={() => void run(c, path, done)}>{label}</button>
+      {rest.length ? (
+        <details className="more-menu">
+          <summary aria-label={`More steps for ${c.name}`}>More</summary>
+          <div className="more-items" onClick={(e) => e.currentTarget.closest("details")?.removeAttribute("open")}>
+            {rest.map(([p, l, d]) => <button key={p} type="button" onClick={() => void run(c, p, d)}>{l}</button>)}
+          </div>
+        </details>
+      ) : null}
+    </span>
   );
 }
 

@@ -123,7 +123,7 @@ export function KpiCard({ id, onChanged }: { id: string; onChanged?: () => void 
                 {sc.can.selfEvaluate ? <TextField label={`Your comment on ${i.title}`} value={val(i, "selfComment", i.selfComment)} onChange={(v) => set(i.id, "selfComment", v)} maxLength={2000} /> : null}
                 {sc.can.managerEvaluate ? <TextField label={`Score for ${i.title}`} value={val(i, "managerScore", i.managerScore)} onChange={(v) => set(i.id, "managerScore", v)} keyboard="decimal-pad" placeholder={i.suggestedScore ? short(i.suggestedScore) : range} /> : null}
                 {sc.can.managerEvaluate ? <TextField label={`Comment on ${i.title}`} value={val(i, "managerComment", i.managerComment)} onChange={(v) => set(i.id, "managerComment", v)} maxLength={2000} /> : null}
-                <Button small icon="attach-outline" label="Attach evidence" a11y={`Attach evidence to ${i.title}`} onPress={() => void evidence(i)} />
+                <View style={{ alignSelf: "flex-start" }}><IconButton icon="attach-outline" label={`Attach evidence to ${i.title}`} tip="Attach evidence" onPress={() => void evidence(i)} /></View>
               </View>
             ) : undefined}
           />
