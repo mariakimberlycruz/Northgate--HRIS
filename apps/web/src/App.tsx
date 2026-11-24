@@ -4,6 +4,7 @@ import { BirthdayToasts } from "./birthday";
 import { logout, onSession, request, resume, type Me, type Task } from "./api";
 import { BrandMark, Icon } from "./icons";
 import { CertificatesPage } from "./certificates";
+import { MyKpiPage, TeamKpiPage } from "./kpi";
 import { parseHash } from "./kit";
 import { DirectoryPage, HomePage, LeavePage, LoginPage, NotificationsPage, PayslipsPage, TeamPage } from "./pages";
 import { anyone, can, isStaff, resolve, SECTION_LABEL, staffCan, type RouteDef, type Section } from "./routes";
@@ -36,6 +37,8 @@ const ESS_ROUTES: RouteDef[] = [
   { pattern: "/approvals", label: "Approvals", section: "ess", menu: true, gate: approverGate, render: ({ query }) => <ApprovalsInboxPage instance={query.get("instance")} /> },
   { pattern: "/payslips", label: "Payslips", section: "ess", menu: true, gate: can("payslip.read"), render: () => <PayslipsPage /> },
   { pattern: "/certificates", label: "Certificates", section: "ess", menu: true, gate: (m) => m.employee !== null && can("coe.request")(m), render: ({ me }) => <CertificatesPage me={me} /> },
+  { pattern: "/kpi", label: "My KPIs", section: "ess", menu: true, gate: (m) => m.employee !== null && can("performance.self")(m), render: ({ me }) => <MyKpiPage me={me} /> },
+  { pattern: "/kpi/team", label: "Team KPIs", section: "ess", menu: true, gate: (m) => m.isManager && can("performance.review")(m), render: ({ query }) => <TeamKpiPage initial={query.get("scorecard")} /> },
   { pattern: "/team", label: "My team", section: "ess", menu: true, gate: (m) => m.isManager, render: ({ me }) => <TeamPage me={me} /> },
   { pattern: "/directory", label: "Directory", section: "ess", menu: true, gate: can("directory.read"), render: ({ query }) => <DirectoryPage initial={query.get("q") ?? ""} /> },
   { pattern: "/notifications", label: "Notifications", section: "ess", menu: false, gate: anyone, render: () => <NotificationsPage /> },

@@ -15,6 +15,7 @@ import { AdjustmentsPage, ComponentsPage, GroupsPage, LoansPage, OpeningYtdPage 
 import { PayItemsPage } from "./pay-items";
 import { SalariesPage } from "./salaries";
 import { CoeQueuePage, DocumentSettingsPage } from "./documents";
+import { KpiReviewPage, KpiSetupPage } from "./kpi-admin";
 import { MailSettingsPage } from "./mail-settings";
 import { EmployeeListPage, EmployeeNewPage, EmployeeProfilePage } from "./people";
 import { BreachesPage, BreachPage, ConsentPage, PrivacyRequestPage, PrivacyRequestsPage, RetentionPage } from "./privacy";
@@ -30,6 +31,8 @@ const people: RouteDef[] = [
   { pattern: "/people/:id/compensation", label: "Compensation", section: "people", gate: staffCan("compensation.manage"), render: ({ me, params }) => <EmployeeProfilePage me={me} id={params["id"]!} tab="compensation" /> },
   { pattern: "/people/:id/documents", label: "Documents", section: "people", gate: staffCan("employee.read"), render: ({ me, params }) => <EmployeeProfilePage me={me} id={params["id"]!} tab="documents" /> },
   { pattern: "/org", label: "Organization", section: "people", menu: true, gate: staffCan("org.read"), render: ({ me }) => <OrgPage me={me} /> },
+  { pattern: "/kpi/review", label: "KPI scorecards", section: "people", menu: true, gate: staffCan("performance.manage", "performance.view_all"), render: ({ query }) => <KpiReviewPage initial={query.get("scorecard")} /> },
+  { pattern: "/kpi/setup", label: "KPI setup", section: "people", menu: true, gate: staffCan("performance.manage"), render: ({ me, query }) => <KpiSetupPage me={me} tab={query.get("tab") ?? "cycles"} /> },
 ];
 
 const time: RouteDef[] = [
