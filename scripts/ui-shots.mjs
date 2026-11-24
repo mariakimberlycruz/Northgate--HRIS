@@ -101,7 +101,9 @@ async function shoot(person) {
       const shot = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height, scale: 1 } }, s);
       const name = `${person.key}-${size.key}-${route === "/" ? "home" : route.slice(1).replace(/[/?=&]+/g, "-")}.png`;
       writeFileSync(join(outDir, name), Buffer.from(shot.data, "base64"));
-      console.log(`  ${name}`);
+      // a page wider than the screen scrolls sideways (the phone check in AC-K10 and D266)
+      const wide = await evaluate(s, `document.documentElement.scrollWidth`);
+      console.log(`  ${name}${wide > size.width ? `  WIDER THAN THE SCREEN: ${wide}px` : ""}`);
     }
     await send("Target.disposeBrowserContext", { browserContextId });
   }

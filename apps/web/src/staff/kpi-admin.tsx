@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { download, request, type Me } from "../api";
 import { AddButton, Dialog, Form, IconAction, SelectField, SubNav, TextField, useAction } from "../kit";
 import { MEASURE_LABEL, ScorecardPanel, StagePill, type Scorecard } from "../kpi";
@@ -35,6 +35,8 @@ export function KpiReviewPage({ initial }: { initial?: string | null }) {
   const [tab, setTab] = useState<"screen" | "review" | "all">("screen");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(initial ?? null);
+  // a link to another scorecard (a notice) while this page is open opens that one
+  useEffect(() => { if (initial) setOpen(initial); }, [initial]);
   const [msg, setMsg] = useState<string | null>(null);
   const act = useAction();
   const cycle = cycles.data?.items.find((c) => c.id === cycleId) ?? cycles.data?.items.find((c) => !["finalized", "cancelled", "draft"].includes(c.status)) ?? cycles.data?.items[0] ?? null;

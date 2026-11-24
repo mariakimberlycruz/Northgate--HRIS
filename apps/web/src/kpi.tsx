@@ -445,6 +445,8 @@ export function MyKpiPage({ me }: { me: Me }) {
 export function TeamKpiPage({ initial }: { initial?: string | null }) {
   const list = useLoad(() => request<{ items: Scorecard[] }>("GET", "/v1/performance/scorecards?view=team"), []);
   const [chosen, setChosen] = useState<string | null>(initial ?? null);
+  // a link to another scorecard (a notice) while this page is open opens that one
+  useEffect(() => { if (initial) setChosen(initial); }, [initial]);
   const items = list.data?.items ?? [];
   const waiting = items.filter((s) => s.status === "manager_evaluation").length;
   return (

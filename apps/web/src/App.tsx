@@ -46,7 +46,7 @@ const ESS_ROUTES: RouteDef[] = [
 ];
 export const ALL_ROUTES: RouteDef[] = [...ESS_ROUTES, ...STAFF_ROUTES];
 const STAFF_SECTIONS: Section[] = ["people", "time", "payroll", "admin"];
-const ICON: Record<string, string> = { "/": "grid", "/home": "home", "/time": "clock", "/leave": "edit", "/approvals": "inbox", "/payslips": "payslips", "/certificates": "award", "/team": "team", "/directory": "directory", "/notifications": "bell", "/my-data": "shield", people: "people", time: "time", payroll: "wallet", admin: "admin" };
+const ICON: Record<string, string> = { "/": "grid", "/home": "home", "/time": "clock", "/leave": "edit", "/approvals": "inbox", "/payslips": "payslips", "/certificates": "award", "/kpi": "chart", "/kpi/team": "people", "/team": "team", "/directory": "directory", "/notifications": "bell", "/my-data": "shield", people: "people", time: "time", payroll: "wallet", admin: "admin" };
 // the side menu's groups, as in the concept (Workspace / Payroll / Admin), after the person's own screens
 const GROUPS: Array<{ label: string; sections: Section[] }> = [
   { label: "Workspace", sections: ["people", "time"] },
