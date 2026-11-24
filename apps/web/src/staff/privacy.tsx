@@ -13,6 +13,7 @@ import {
   useAction,
   StatusPill,
   IconAction,
+  AddButton,
 } from "../kit";
 import {
   Card,
@@ -367,15 +368,7 @@ export function PrivacyRequestsPage({ me }: { me: Me }) {
           />{" "}
           Only overdue
         </label>
-        {canManage ? (
-          <button
-            type="button"
-            className="primary"
-            onClick={() => setCreating(true)}
-          >
-            New request…
-          </button>
-        ) : null}
+        {canManage ? <AddButton label="New privacy request" onClick={() => setCreating(true)} /> : null}
       </div>
       {list.loading ? (
         <Loading what="requests" />

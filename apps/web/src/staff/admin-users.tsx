@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { request, type Me } from "../api";
-import { Confirm, Dialog, Form, TextField, statusLabel, useAction, StatusPill } from "../kit";
+import { Confirm, Dialog, Form, TextField, statusLabel, useAction, StatusPill, AddButton } from "../kit";
 import { Card, DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
 
 // 13b-4: users and roles, invitations, the account controls for a compromised or departing person, seat usage, and the page where an invited
@@ -62,11 +62,7 @@ export function UsersPage({ me }: { me: Me }) {
             · {seats.data.available} free
           </span>
         ) : null}
-        {canManage ? (
-          <button type="button" className="primary page-head-action" onClick={() => setInviting(true)}>
-            Invite a user…
-          </button>
-        ) : null}
+        {canManage ? <AddButton label="Invite a user" onClick={() => setInviting(true)} /> : null}
       </div>
       <Status message={note} />
       <ErrorNote error={problem} />

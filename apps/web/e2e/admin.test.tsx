@@ -49,7 +49,7 @@ describe("users and roles", () => {
   });
 
   it("invites a person, who then activates the account from the link", async () => {
-    await p.click(p.button("Invite a user…"));
+    await p.click(p.button("Invite a user"));
     expect(await p.axe()).toEqual([]);
     await p.type(p.field("Work email"), "new.hire@e2e-admin.test");
     await p.type(p.field("Name"), "New Hire");
@@ -119,8 +119,8 @@ describe("users and roles", () => {
   it("when the mail does not go, the person is still invited and 'Resend invitation' sends it again", async () => {
     ctx.email.failNext = 1;
     const p3 = await open(T, T.owner, "#/admin/users");
-    await p3.waitFor(() => p3.text().includes("Invite a user…"), "the page");
-    await p3.click(p3.button("Invite a user…"));
+    await p3.waitFor(() => p3.host.querySelector("button[aria-label='Invite a user']"), "the page");
+    await p3.click(p3.button("Invite a user"));
     await p3.type(p3.field("Work email"), "late.hire@e2e-admin.test");
     await p3.type(p3.field("Name"), "Late Hire");
     await p3.check(p3.field("Employee"));
@@ -262,7 +262,7 @@ describe("reports, dashboard, announcements and settings", () => {
     const p = await open(T, T.owner, "#/admin/announcements");
     await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Announcements", "the page");
     await expectAccessible(p, "Announcements");
-    await p.click(p.button("New announcement…"));
+    await p.click(p.button("New announcement"));
     await p.type(p.field("Title"), "Holiday schedule (test)");
     await p.type(p.field("Message"), "Offices close on 24 December.");
     await p.click(p.button("Publish announcement"));

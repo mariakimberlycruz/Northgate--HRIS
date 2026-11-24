@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { request, saveText } from "../api";
 import { TextField, useAction } from "../kit";
-import { Card, DataTable, ErrorNote, Field } from "../ui";
-import { SpreadsheetField } from "./shared";
+import { Card, DataTable, ErrorNote } from "../ui";
+import { Icon } from "../icons";
+import { ImportButton, ImportModal } from "./importmodal";
 
 // THE ORGANIZATION UPLOAD (D208): one CSV for the whole structure and the people already on file placed into it. Download a template or the
 // organization as it stands (the same format), edit it, check it (nothing changes), then apply. Rows with problems are listed and skipped.
@@ -33,29 +34,15 @@ const TEMPLATE = [
 ].join("\n") + "\n";
 
 export function OrgUploadCard({ onApplied }: { onApplied: () => void }) {
-  const [csv, setCsv] = useState("");
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   const [reason, setReason] = useState("");
-  const [report, setReport] = useState<OrgImportReport | null>(null);
-  const [checked, setChecked] = useState<string | null>(null);
-  const act = useAction();
   const download = useAction();
-  const reset = (text: string) => {
-    setCsv(text);
-    setReport(null);
-    setChecked(null);
-  };
-  async function run(dryRun: boolean) {
-    const r = await act.run(() => request<OrgImportReport>("POST", "/v1/org/import", { csv, dryRun, ...(reason.trim() ? { reason: reason.trim() } : {}) }));
-    if (r) {
-      setReport(r);
-      setChecked(dryRun ? csv : null);
-      if (!dryRun) onApplied();
-    }
-  }
   async function current() {
     const r = await download.run(() => request<{ csv: string }>("GET", "/v1/org/export"));
     if (r) saveText("organization.csv", r.csv);
   }
+  const template = () => saveText("organization-template.csv", TEMPLATE);
   const changes = (r: OrgImportReport) => r.created + r.updated + r.placed;
   return (
     <Card
@@ -89,57 +76,76 @@ export function OrgUploadCard({ onApplied }: { onApplied: () => void }) {
           <li>Rows can be in any order: the structure is made first, departments before the ones under them, people last. Only the owner may add or change a company.</li>
         </ul>
       </details>
+      {/* the upload itself happens in a modal, step by step (D300) */}
       <div className="row">
+        <ImportButton onClick={() => setOpen(true)} />
         <button type="button" onClick={() => void current()} disabled={download.busy}>
+          <Icon name="download" />
           {download.busy ? "Preparing…" : "Download the current organization"}
         </button>
-        <button type="button" onClick={() => saveText("organization-template.csv", TEMPLATE)}>
+        <button type="button" onClick={template}>
+          <Icon name="download" />
           Download a template
         </button>
       </div>
       <ErrorNote error={download.error} />
-      <SpreadsheetField label="Organization file" hint="Excel (.xlsx), OpenDocument (.ods) or CSV. Nothing changes until you have checked it and pressed Apply." onText={(text) => reset(text)} />
-      <Field label="Or paste the organization CSV text">{(p) => <textarea {...p} rows={4} value={csv} onChange={(e) => reset(e.target.value)} />}</Field>
-      <TextField label="Reason for the people's changes" value={reason} onChange={setReason} hint="Kept in each moved person's history when their row has no reason. Empty: “Organization upload”." />
-      <div className="row">
-        <button type="button" onClick={() => void run(true)} disabled={!csv.trim() || act.busy}>
-          Check the file (dry run)
-        </button>
-        <button type="button" className="primary" onClick={() => void run(false)} disabled={checked !== csv || !csv.trim() || act.busy || (report !== null && changes(report) === 0)}>
-          {report && report.dryRun && report.rejected > 0 ? "Apply the good rows" : "Apply"}
-        </button>
-      </div>
-      <ErrorNote error={act.error} />
-      {report ? (
-        <div role="status">
-          <p>
-            <strong>{report.dryRun ? "Check finished: nothing has changed yet." : "Organization updated."}</strong> {report.total} rows read: {report.created} {report.dryRun ? "to create" : "created"},{" "}
-            {report.updated} {report.dryRun ? "to update" : "updated"}, {report.placed} {report.placed === 1 ? "person" : "people"} {report.dryRun ? "to move" : "moved"}, {report.unchanged} already as in the file,{" "}
-            {report.rejected} with problems{report.rejected > 0 ? (report.dryRun ? " (they would be skipped)" : " (skipped)") : ""}.
-          </p>
-          {report.rows.length > 0 ? (
-            <DataTable caption="Organization rows with problems">
-              <thead>
-                <tr>
-                  <th scope="col">Line</th>
-                  <th scope="col">Kind</th>
-                  <th scope="col">Code</th>
-                  <th scope="col">Problems</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.rows.map((r) => (
-                  <tr key={r.line}>
-                    <td>{r.line}</td>
-                    <td>{r.kind ?? ""}</td>
-                    <td>{r.code ?? ""}</td>
-                    <td>{r.errors.join("; ")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </DataTable>
-          ) : null}
-        </div>
+      {done ? <p role="status" className="muted">Last upload: {done}</p> : null}
+      {open ? (
+        <ImportModal<OrgImportReport>
+          title="Upload the organization"
+          prepare={
+            <>
+              Start from the current organization (or the template) and change what you need.{" "}
+              <button type="button" className="linkish" onClick={() => void current()} disabled={download.busy}>
+                {download.busy ? "Preparing…" : "Download the current organization"}
+              </button>
+            </>
+          }
+          fileLabel="Organization file"
+          pasteLabel="Organization CSV text"
+          extra={<TextField label="Reason for the people's changes" value={reason} onChange={setReason} hint="Kept in each moved person's history when their row has no reason. Empty: “Organization upload”." />}
+          run={(csv, dryRun) => request<OrgImportReport>("POST", "/v1/org/import", { csv, dryRun, ...(reason.trim() ? { reason: reason.trim() } : {}) })}
+          applyReady={(r) => changes(r) > 0}
+          applyLabel={(r) => (r && r.rejected > 0 ? "Apply the good rows" : "Apply")}
+          report={(r) => (
+            <>
+              <p>
+                <strong>{r.dryRun ? "Check finished: nothing has changed yet." : "Organization updated."}</strong> {r.total} rows read: {r.created} {r.dryRun ? "to create" : "created"},{" "}
+                {r.updated} {r.dryRun ? "to update" : "updated"}, {r.placed} {r.placed === 1 ? "person" : "people"} {r.dryRun ? "to move" : "moved"}, {r.unchanged} already as in the file,{" "}
+                {r.rejected} with problems{r.rejected > 0 ? (r.dryRun ? " (they would be skipped)" : " (skipped)") : ""}.
+              </p>
+              {r.rows.length > 0 ? (
+                <DataTable caption="Organization rows with problems">
+                  <thead>
+                    <tr>
+                      <th scope="col">Line</th>
+                      <th scope="col">Kind</th>
+                      <th scope="col">Code</th>
+                      <th scope="col">Problems</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {r.rows.map((x) => (
+                      <tr key={x.line}>
+                        <td>{x.line}</td>
+                        <td>{x.kind ?? ""}</td>
+                        <td>{x.code ?? ""}</td>
+                        <td>{x.errors.join("; ")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </DataTable>
+              ) : null}
+            </>
+          )}
+          onApplied={(r) => {
+            onApplied();
+            const line = `${r.created} created, ${r.updated} updated, ${r.placed} moved, ${r.rejected} skipped, of ${r.total} rows.`;
+            setDone(line);
+            return line;
+          }}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
     </Card>
   );

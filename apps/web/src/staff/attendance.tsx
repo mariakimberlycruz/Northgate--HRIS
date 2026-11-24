@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { request, qs, saveText, type Me } from "../api";
-import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill, IconAction } from "../kit";
-import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
-import { EmployeePicker, SpreadsheetField, usePeople } from "./shared";
+import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill, IconAction, AddButton } from "../kit";
+import { Card, DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
+import { EmployeePicker, usePeople } from "./shared";
 import { TeamScheduleCard } from "./team-schedule";
+import { ImportButton, ImportModal } from "./importmodal";
+import { Icon } from "../icons";
 import { clock12, hhmm } from "../ops";
 import { MyScheduleCard, scheduleWhat, type ScheduleChange, type ShiftLite } from "../schedule";
 
@@ -104,7 +106,7 @@ export function ShiftsPage({ me }: { me: Me }) {
   return (
     <>
       <PageHeading>Shifts and schedules</PageHeading>
-      <Card title="Shifts">
+      <Card title="Shifts" action={canManage ? <AddButton label="Add shift" onClick={() => setAdding(true)} /> : null}>
         {shifts.loading ? <Loading what="shifts" /> : <ErrorNote error={shifts.error} />}
         {shifts.data ? (
           <DataTable caption="Shifts in use">
@@ -151,11 +153,6 @@ export function ShiftsPage({ me }: { me: Me }) {
               )}
             </tbody>
           </DataTable>
-        ) : null}
-        {canManage ? (
-          <button type="button" onClick={() => setAdding(true)}>
-            Add shift…
-          </button>
         ) : null}
       </Card>
 
@@ -289,23 +286,9 @@ const BULK_SHIFTS_TEMPLATE = "employee_no,shift_code,effective_from\nEMP-000001,
 
 /** Shifts for people already on file, in bulk (D225): employee_no, shift_code, effective_from. Check first, then apply. */
 function BulkShiftsCard({ onDone }: { onDone: () => void }) {
-  const [csv, setCsv] = useState("");
-  const [report, setReport] = useState<BulkReport | null>(null);
-  const [checked, setChecked] = useState<string | null>(null);
-  const act = useAction();
-  const reset = (text: string) => {
-    setCsv(text);
-    setReport(null);
-    setChecked(null);
-  };
-  async function run(dryRun: boolean) {
-    const r = await act.run(() => request<BulkReport>("POST", "/v1/attendance/assignments/import", { csv, dryRun }));
-    if (r) {
-      setReport(r);
-      setChecked(dryRun && r.rejected === 0 ? csv : null);
-      if (!dryRun) onDone();
-    }
-  }
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const template = () => saveText("shifts-template.csv", BULK_SHIFTS_TEMPLATE);
   return (
     <Card
       title="Shifts in bulk"
@@ -321,51 +304,65 @@ function BulkShiftsCard({ onDone }: { onDone: () => void }) {
         </>
       }
     >
-      <p className="muted card-lead">
-        Upload a spreadsheet of employee_no, shift_code and effective_from, or paste it as CSV.{" "}
-        <button type="button" className="linkish" onClick={() => saveText("shifts-template.csv", BULK_SHIFTS_TEMPLATE)}>
+      <p className="muted card-lead">Set the shift of many people at once from a spreadsheet of employee_no, shift_code and effective_from.</p>
+      {/* the import itself happens in a modal, step by step (D300) */}
+      <div className="row">
+        <ImportButton onClick={() => setOpen(true)} />
+        <button type="button" onClick={template}>
+          <Icon name="download" />
           Download a template
         </button>
-      </p>
-      <div className="two-col">
-        <SpreadsheetField label="Shifts file" onText={(text) => reset(text)} />
-        <Field label="Or paste the shifts CSV text">{(p) => <textarea {...p} rows={3} value={csv} onChange={(e) => reset(e.target.value)} placeholder="employee_no,shift_code,effective_from" />}</Field>
       </div>
-      <div className="row">
-        <button type="button" onClick={() => void run(true)} disabled={!csv.trim() || act.busy}>
-          Check the file (dry run)
-        </button>
-        <button type="button" className="primary" onClick={() => void run(false)} disabled={checked !== csv || !csv.trim() || act.busy}>
-          Apply
-        </button>
-      </div>
-      <ErrorNote error={act.error} />
-      {report ? (
-        <div role="status">
-          <p>
-            <strong>{report.dryRun ? "Check finished." : "Shifts set."}</strong> {report.total} rows read, {report.dryRun ? `${report.imported} would be set` : `${report.imported} set`}, {report.rejected} with problems.
-          </p>
-          {report.rows.length > 0 ? (
-            <DataTable caption="Shift rows with problems">
-              <thead>
-                <tr>
-                  <th scope="col">Line</th>
-                  <th scope="col">Employee number</th>
-                  <th scope="col">Problems</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.rows.map((r) => (
-                  <tr key={r.line}>
-                    <td>{r.line}</td>
-                    <td>{r.employeeNo ?? ""}</td>
-                    <td>{r.errors.join("; ")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </DataTable>
-          ) : null}
-        </div>
+      {done ? <p role="status" className="muted">Last import: {done}</p> : null}
+      {open ? (
+        <ImportModal<BulkReport>
+          title="Import shifts"
+          prepare={
+            <>
+              Fill in the template: <code>employee_no</code>, <code>shift_code</code> and <code>effective_from</code> (like 2026-12-01).{" "}
+              <button type="button" className="linkish" onClick={template}>
+                Download the template
+              </button>
+            </>
+          }
+          fileLabel="Shifts file"
+          pasteLabel="Shifts CSV text"
+          run={(csv, dryRun) => request<BulkReport>("POST", "/v1/attendance/assignments/import", { csv, dryRun })}
+          report={(r) => (
+            <>
+              <p>
+                <strong>{r.dryRun ? "Check finished." : "Shifts set."}</strong> {r.total} rows read, {r.dryRun ? `${r.imported} would be set` : `${r.imported} set`}, {r.rejected} with problems.
+              </p>
+              {r.rows.length > 0 ? (
+                <DataTable caption="Shift rows with problems">
+                  <thead>
+                    <tr>
+                      <th scope="col">Line</th>
+                      <th scope="col">Employee number</th>
+                      <th scope="col">Problems</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {r.rows.map((x) => (
+                      <tr key={x.line}>
+                        <td>{x.line}</td>
+                        <td>{x.employeeNo ?? ""}</td>
+                        <td>{x.errors.join("; ")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </DataTable>
+              ) : null}
+            </>
+          )}
+          onApplied={(r) => {
+            onDone();
+            const line = `${r.imported} set, ${r.rejected} with problems, of ${r.total} rows.`;
+            setDone(line);
+            return line;
+          }}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
     </Card>
   );

@@ -3,7 +3,7 @@ import { View } from "react-native";
 import type { Me } from "../lib/access";
 import { ApiError, download, messageOf, request, type PayGroup, type Run } from "../lib/api";
 import { fmtDate, peso, statusLabel, todayIso } from "../lib/format";
-import { Badge, Button, Card, Check, Confirm, DateField, ErrorNote, Facts, FormSheet, Item, List, LoadState, Note, RowWrap, SelectField, statusTone, T, TextField, useAction, useLoad, IconButton } from "../ui/kit";
+import { Badge, Button, Card, Check, Confirm, DateField, ErrorNote, Facts, FormSheet, Item, List, LoadState, Note, RowWrap, SelectField, statusTone, T, TextField, useAction, useLoad, IconButton, AddButton } from "../ui/kit";
 import { Intro } from "../ui/intro";
 import { EmployeePicker, usePeople, type PersonLite } from "../ui/shared";
 import { pickCsv } from "./org";
@@ -23,7 +23,7 @@ export function GroupsScreen({ me }: { me: Me }) {
   const act = useAction();
   return (
     <PayBody>
-      <Card title="Pay groups" right={canManage ? <Button small icon="add" label="Add" onPress={() => setAdding(true)} /> : null}>
+      <Card title="Pay groups" right={canManage ? <AddButton label="Add pay group" onPress={() => setAdding(true)} /> : null}>
         <LoadState l={groups} what="pay groups" empty="No pay groups yet." isEmpty={(d) => d.items.length === 0} />
         <List>
           {groups.data?.items.map((g) => (
@@ -86,7 +86,7 @@ export function ComponentsScreen({ me }: { me: Me }) {
   return (
     <PayBody>
       <Intro v="muted" text={"The parts of pay: allowances, deductions, contributions and tax. A component that gets its figure from a rule names the rule here; rules are published and verified elsewhere, never typed into this screen."} />
-      <Card title="Pay components" right={canManage ? <Button small icon="add" label="Add" onPress={() => setAdding(true)} /> : null}>
+      <Card title="Pay components" right={canManage ? <AddButton label="Add component" onPress={() => setAdding(true)} /> : null}>
         <LoadState l={comps} what="components" empty="No components yet." isEmpty={(d) => d.items.length === 0} />
         <List>
           {comps.data?.items.map((c) => (
@@ -139,7 +139,7 @@ export function LoansScreen({ me }: { me: Me }) {
   const act = useAction();
   return (
     <PayBody>
-      <Card title="Loans taken from pay" right={canPrepare ? <Button small icon="add" label="Add" onPress={() => setAdding(true)} /> : null}>
+      <Card title="Loans taken from pay" right={canPrepare ? <AddButton label="Add loan" onPress={() => setAdding(true)} /> : null}>
         <LoadState l={loans} what="loans" empty="No loans." isEmpty={(d) => d.items.length === 0} />
         <List>
           {loans.data?.items.map((l) => (
@@ -190,7 +190,7 @@ export function AdjustmentsScreen({ me }: { me: Me }) {
   return (
     <PayBody>
       <T v="muted">One-off amounts added to or taken from a person's pay in the next run that covers their date. Each one needs a reason.</T>
-      <Card title="Adjustments" right={canPrepare ? <Button small icon="add" label="Add" onPress={() => setAdding(true)} /> : null}>
+      <Card title="Adjustments" right={canPrepare ? <AddButton label="Add adjustment" onPress={() => setAdding(true)} /> : null}>
         <LoadState l={adj} what="adjustments" empty="No adjustments." isEmpty={(d) => d.items.length === 0} />
         <List>
           {adj.data?.items.map((a) => (
@@ -348,7 +348,7 @@ export function OutputsHubScreen({ me }: { me: Me }) {
           </>
         ) : null}
       </Card>
-      <Card title="Journal accounts" right={canManage ? <Button small icon="add" label="Add" onPress={() => setDialog("map")} /> : null}>
+      <Card title="Journal accounts" right={canManage ? <AddButton label="Add journal account" onPress={() => setDialog("map")} /> : null}>
         <T v="small">Which account each pay component posts to in the journal file. NET_PAY is the account that holds net pay owed to employees.</T>
         <LoadState l={maps} what="accounts" empty="No accounts set up yet." isEmpty={(d) => d.items.length === 0} />
         <List>
@@ -357,7 +357,7 @@ export function OutputsHubScreen({ me }: { me: Me }) {
           ))}
         </List>
       </Card>
-      <Card title="Bank file layouts" right={canManage ? <Button small icon="add" label="Add" onPress={() => setDialog("bank")} /> : null}>
+      <Card title="Bank file layouts" right={canManage ? <AddButton label="Add bank file layout" onPress={() => setDialog("bank")} /> : null}>
         <T v="small">A layout tells the system how a bank wants its file written. Layouts are supplied by the bank; there is no connection to any bank.</T>
         <LoadState l={banks} what="layouts" empty="No layouts yet." isEmpty={(d) => d.items.length === 0} />
         <List>

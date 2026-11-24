@@ -37,7 +37,7 @@ describe("HR: leave setup", () => {
     await p.waitFor(() => p.text().includes("No leave types yet"), "the empty type list");
     await expectAccessible(p, "Leave setup");
 
-    await p.click(p.button("Add leave type…"));
+    await p.click(p.button("Add leave type"));
     expect(await p.axe()).toEqual([]);
     await p.type(p.field("Code"), "VL");
     await p.type(p.field("Name"), "Vacation leave");
@@ -45,7 +45,7 @@ describe("HR: leave setup", () => {
     await p.waitFor(() => p.text().includes("Vacation leave"), "the new type");
     vlId = (await ctx.admin.query(`SELECT id FROM leave_type WHERE tenant_id = $1 AND code = 'VL'`, [W.T.tenantId])).rows[0].id;
 
-    await p.click(p.button("Add leave policy…"));
+    await p.click(p.button("Add leave policy"));
     expect(await p.axe()).toEqual([]);
     await p.choose(p.field("Leave type"), vlId);
     await p.type(p.field("Policy name"), "Vacation, everyone");
@@ -56,7 +56,7 @@ describe("HR: leave setup", () => {
     await p.waitFor(() => p.text().includes("Vacation, everyone"), "the new policy");
     expect(p.text()).toContain("15 days"); // amounts are written with their unit (D270)
 
-    await p.click(p.button("Add holiday…"));
+    await p.click(p.button("Add holiday"));
     await p.type(p.field("Date"), "2030-12-25");
     await p.type(p.field("Name"), "Christmas Day");
     await p.choose(p.field("Kind"), "regular_holiday");
@@ -242,7 +242,7 @@ describe("HR: shifts and schedules", () => {
     await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Shifts and schedules", "the page");
     await p.waitFor(() => p.host.querySelectorAll("select option").length > 2, "the employee list");
     await expectAccessible(p, "Shifts and schedules");
-    await p.click(p.button("Add shift…"));
+    await p.click(p.button("Add shift"));
     expect(await p.axe()).toEqual([]);
     await p.type(p.field("Code"), "DAY");
     await p.type(p.field("Name"), "Day shift");

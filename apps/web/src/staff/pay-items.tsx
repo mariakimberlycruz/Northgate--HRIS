@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { request, qs, type Me } from "../api";
-import { Confirm, Dialog, Form, SelectField, TextField, peso, statusLabel, useAction } from "../kit";
+import { Confirm, Dialog, Form, SelectField, TextField, peso, statusLabel, useAction, AddButton } from "../kit";
 import { DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { PayrollFrame } from "./payroll";
 import { EmployeePicker, usePeople } from "./shared";
@@ -63,11 +63,7 @@ export function PayItemsPage({ me }: { me: Me }) {
       <section className="card" aria-labelledby="pi-types">
         <div className="card-head">
           <h2 id="pi-types">Item types</h2>
-          {canManage ? (
-            <button type="button" onClick={() => setDialog("type")}>
-              New item type…
-            </button>
-          ) : null}
+          {canManage ? <AddButton label="New item type" onClick={() => setDialog("type")} /> : null}
         </div>
         {comps.loading ? <Loading what="pay items" /> : <ErrorNote error={comps.error} />}
         {comps.data ? (

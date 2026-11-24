@@ -5,7 +5,7 @@ import { request, saveText } from "../lib/api";
 import { fmtDate, fmtInstant, qs, statusLabel } from "../lib/format";
 import { go } from "../lib/nav";
 import { MyDetailsCard } from "./mydetails";
-import { Badge, Banner, Body, Button, Card, Check, Confirm, DateField, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, Note, Pager, RowWrap, Segments, SelectField, statusTone, T, TextField, useAction, useLoad } from "../ui/kit";
+import { Badge, Banner, Body, Button, Card, Check, Confirm, DateField, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, Note, Pager, RowWrap, Segments, SelectField, statusTone, T, TextField, useAction, useLoad, AddButton } from "../ui/kit";
 import { Intro } from "../ui/intro";
 
 // Privacy tooling for the data protection officer, HR and the owner (BRS 7.5): data subject requests, retention and purge, consent and
@@ -105,7 +105,7 @@ export function PrivacyRequestsScreen({ me }: { me: Me }) {
       <PrivacyNav current="requests" />
       <Intro v="muted" text={"Requests from people to see, correct or erase their data. Each has a due date, a handler and a timeline. Erasure is refused while a legal retention hold applies."} />
       <OverviewStrip />
-      {canManage ? <Button kind="primary" icon="add" label="New request" onPress={() => setCreating(true)} /> : null}
+      {canManage ? <View style={{ alignItems: "flex-end" }}><AddButton label="New privacy request" onPress={() => setCreating(true)} /></View> : null}
       <SelectField label="Status" value={f.status} onChange={(v) => { setOffset(0); setF({ ...f, status: v }); }} options={["received", "in_progress", "completed", "refused", "withdrawn"].map((s) => ({ value: s, label: statusLabel(s) }))} empty="Any status" />
       <SelectField label="Type" value={f.type} onChange={(v) => { setOffset(0); setF({ ...f, type: v }); }} options={typeOpts} empty="Any type" />
       <Check label="Only overdue" value={f.overdue} onChange={(v) => { setOffset(0); setF({ ...f, overdue: v }); }} />

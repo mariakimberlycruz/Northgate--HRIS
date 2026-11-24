@@ -68,12 +68,14 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
   );
 }
 
-export function Card({ title, children, headingLevel = 2, info }: { title: string; children: ReactNode; headingLevel?: 2 | 3; info?: ReactNode }) {
+export function Card({ title, children, headingLevel = 2, info, action }: { title: string; children: ReactNode; headingLevel?: 2 | 3; info?: ReactNode; action?: ReactNode }) {
   const id = useId();
   const H = `h${headingLevel}` as "h2" | "h3";
   return (
     <section className="card" aria-labelledby={id}>
       <H id={id}>{title}</H>
+      {/* the card's own Add button, top right (D302) */}
+      {action ? <div className="card-act">{action}</div> : null}
       {/* the card's explanation sits behind an "i" at its top right (D234) */}
       {info === undefined || info === null ? null : (
         <InfoTip label={`About ${title}`} className="card-info">

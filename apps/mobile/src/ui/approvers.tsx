@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { request } from "../lib/api";
 import { fmtDate, statusLabel } from "../lib/format";
-import { Badge, Button, Item, List, LoadState, Sheet, T, useLoad, type Tone } from "./kit";
+import { Badge, Button, IconButton, Item, List, LoadState, Sheet, T, useLoad, type Tone } from "./kit";
 
 // D264, as on the website (apps/web/src/approvers.tsx): who approves a request, step by step: who already decided, who it is waiting
 // for now, and who comes next. Used by the approver (Approvals) and by the employee who asked (Requests, Time clock, schedule changes).
@@ -96,7 +96,8 @@ export function RequestApprovers({ instanceId, status, label }: { instanceId: st
   return (
     <View style={{ gap: 4, alignItems: "flex-start" }}>
       {text ? <T v="small">{text}</T> : null}
-      <Button small kind="ghost" label="See approvers" a11y={`See who approves ${label}`} onPress={() => setOpen(true)} />
+      {/* icon only, as on the website (D293, D294); hold it to see "See approvers" */}
+      <IconButton icon="people-outline" label={`See who approves ${label}`} tip="See approvers" onPress={() => setOpen(true)} />
       {open ? (
         <Sheet title={`Approvers: ${label}`} onClose={() => setOpen(false)}>
           <ApproverList instanceId={instanceId} data={inst.data} />

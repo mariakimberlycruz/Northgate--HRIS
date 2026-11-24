@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { request, saveText, type Me } from "../api";
-import { Dialog, Form, SelectField, TextField, useAction, IconAction, StatusPill } from "../kit";
+import { Dialog, Form, SelectField, TextField, useAction, IconAction, StatusPill, AddButton } from "../kit";
 import { Card, DataTable, ErrorNote, Field, Loading, PageHeading } from "../ui";
 import { Icon } from "../icons";
 import { InfoTip } from "./infotip";
 import { ChartCard } from "./orgchart";
 import { OrgUploadCard } from "./orgupload";
+import { ImportButton, ImportModal } from "./importmodal";
 import { JOB_LEVELS, levelLabel, orgLabel, SpreadsheetField, useOrg, type OrgItem, type OrgKindPath, type OrgLists } from "./shared";
 
 type Editable = "departments" | "positions" | "job-grades";
@@ -65,7 +66,7 @@ export function OrgPage({ me }: { me: Me }) {
       {org.data
         ? shown.map((k) => (
             <div key={k.path} className={k.path === "departments" || k.path === "positions" ? "org-list org-list-wide" : "org-list"}>
-            <Card title={k.label}>
+            <Card title={k.label} action={canManage ? <AddButton label={`Add ${k.one}`} onClick={() => setAdding(k.path)} /> : null}>
               <DataTable caption={`${k.label} list`}>
                 <thead>
                   <tr>
@@ -116,11 +117,6 @@ export function OrgPage({ me }: { me: Me }) {
                   )}
                 </tbody>
               </DataTable>
-              {canManage ? (
-                <button type="button" onClick={() => setAdding(k.path)}>
-                  Add {k.one}…
-                </button>
-              ) : null}
             </Card>
             </div>
           ))
@@ -703,24 +699,11 @@ function ReviewStep({ report, creating, busy, onBack, onAdd, onFix, onDownload }
   );
 }
 
-/** Who clocks in and out, for people already on file, in bulk (D194): employee_no and clocks_in_out (yes / no). Check first, then apply. */
+/** Who clocks in and out, for people already on file, in bulk (D194): employee_no and clocks_in_out (yes / no). Check first, then apply (in a modal, D299). */
 function ClockingImportCard() {
-  const [csv, setCsv] = useState("");
-  const [report, setReport] = useState<ImportReport | null>(null);
-  const [checked, setChecked] = useState<string | null>(null);
-  const act = useAction();
-  const reset = (text: string) => {
-    setCsv(text);
-    setReport(null);
-    setChecked(null);
-  };
-  async function run(dryRun: boolean) {
-    const r = await act.run(() => request<ImportReport>("POST", "/v1/employees/clocking-import", { csv, dryRun }));
-    if (r) {
-      setReport(r);
-      setChecked(dryRun && r.rejected === 0 ? csv : null);
-    }
-  }
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const template = () => saveText("clocking-template.csv", CLOCKING_TEMPLATE);
   return (
     <Card title="Who clocks in and out, in bulk">
       <InfoTip label="What goes in the clocking file" text="Column guide" className="card-info">
@@ -739,52 +722,68 @@ function ClockingImportCard() {
       </InfoTip>
       <p className="muted import-lead">For people already on file: say who uses the time clock. Nothing changes until you have checked the file.</p>
       <div className="row">
-        <button type="button" onClick={() => saveText("clocking-template.csv", CLOCKING_TEMPLATE)}>
+        <ImportButton onClick={() => setOpen(true)} />
+        <button type="button" onClick={template}>
           <Icon name="download" />
           Download a template
         </button>
       </div>
-      <div className="import-drop">
-        <SpreadsheetField label="Clocking file" onText={(text) => reset(text)} />
-      </div>
-      <Field label="Or paste the clocking CSV text">{(p) => <textarea {...p} rows={4} value={csv} onChange={(e) => reset(e.target.value)} />}</Field>
-      <div className="row">
-        <button type="button" onClick={() => void run(true)} disabled={!csv.trim() || act.busy}>
-          Check the file (dry run)
-        </button>
-        <button type="button" className="primary" onClick={() => void run(false)} disabled={checked !== csv || !csv.trim() || act.busy}>
-          Apply
-        </button>
-      </div>
-      <ErrorNote error={act.error} />
-      {report ? (
-        <div role="status">
-          <p>
-            <strong>{report.dryRun ? "Check finished." : "Changes applied."}</strong> {report.total} rows read, {report.dryRun ? `${report.imported} would be set` : `${report.imported} set`}, {report.rejected} with problems.
-          </p>
-          {report.rows.length > 0 ? (
-            <DataTable caption="Clocking rows with problems">
-              <thead>
-                <tr>
-                  <th scope="col">Line</th>
-                  <th scope="col">Employee number</th>
-                  <th scope="col">Problems</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.rows.map((r) => (
-                  <tr key={r.line}>
-                    <td>{r.line}</td>
-                    <td>{r.employeeNo ?? ""}</td>
-                    <td>{r.errors.join("; ")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </DataTable>
-          ) : null}
-        </div>
+      {done ? <p role="status" className="muted">Last import: {done}</p> : null}
+      {open ? (
+        <ImportModal<ImportReport>
+          title="Import who clocks in and out"
+          prepare={
+            <>
+              Fill in the template: <code>employee_no</code> and <code>clocks_in_out</code> (yes or no).{" "}
+              <button type="button" className="linkish" onClick={template}>
+                Download the template
+              </button>
+            </>
+          }
+          fileLabel="Clocking file"
+          pasteLabel="Clocking CSV text"
+          run={(csv, dryRun) => request<ImportReport>("POST", "/v1/employees/clocking-import", { csv, dryRun })}
+          report={(r) => <ProblemRows r={r} done={r.dryRun ? "Check finished." : "Changes applied."} count={r.dryRun ? `${r.imported} would be set` : `${r.imported} set`} caption="Clocking rows with problems" who="Employee number" />}
+          onApplied={(r) => {
+            const line = `${r.imported} set, ${r.rejected} with problems, of ${r.total} rows.`;
+            setDone(line);
+            return line;
+          }}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
     </Card>
+  );
+}
+
+/** The result of a people import: one sentence, then the rows with problems. */
+function ProblemRows({ r, done, count, caption, who, problem = (e) => e }: { r: ImportReport; done: string; count: string; caption: string; who: string; problem?: (e: string) => string }) {
+  return (
+    <>
+      <p>
+        <strong>{done}</strong> {r.total} rows read, {count}, {r.rejected} with problems.
+      </p>
+      {r.rows.length > 0 ? (
+        <DataTable caption={caption}>
+          <thead>
+            <tr>
+              <th scope="col">Line</th>
+              <th scope="col">{who}</th>
+              <th scope="col">Problems</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.rows.map((x) => (
+              <tr key={x.line}>
+                <td>{x.line}</td>
+                <td>{[x.employeeNo, x.name].filter(Boolean).join(" · ")}</td>
+                <td>{x.errors.map(problem).join("; ")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </DataTable>
+      ) : null}
+    </>
   );
 }
 
@@ -793,23 +792,9 @@ function ClockingImportCard() {
  * check, apply. Empty approver cells keep a person's approvers; "none" in approver_1 removes them.
  */
 function ApproversImportCard() {
-  const [csv, setCsv] = useState("");
-  const [report, setReport] = useState<ImportReport | null>(null);
-  const [checked, setChecked] = useState<string | null>(null);
-  const act = useAction();
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
   const dl = useAction();
-  const reset = (text: string) => {
-    setCsv(text);
-    setReport(null);
-    setChecked(null);
-  };
-  async function run(dryRun: boolean) {
-    const r = await act.run(() => request<ImportReport>("POST", "/v1/employees/approvers-import", { csv, dryRun }));
-    if (r) {
-      setReport(r);
-      setChecked(dryRun && r.rejected === 0 ? csv : null);
-    }
-  }
   const download = () =>
     void dl.run(async () => {
       const r = await request<{ csv: string }>("GET", "/v1/employees/approvers-export");
@@ -839,52 +824,49 @@ function ApproversImportCard() {
         </dl>
       </InfoTip>
       <p className="muted import-lead">For people already on file. Download everyone as they are now, change what you need, then check and apply.</p>
+      {/* the import itself happens in a modal, step by step (D300) */}
       <div className="row">
+        <ImportButton onClick={() => setOpen(true)} />
         <button type="button" onClick={download} disabled={dl.busy}>
           <Icon name="download" />
           {dl.busy ? "Preparing…" : "Download current approvers and levels"}
         </button>
       </div>
       <ErrorNote error={dl.error} />
-      <div className="import-drop">
-        <SpreadsheetField label="Approvers file" onText={(text) => reset(text)} />
-      </div>
-      <Field label="Or paste the approvers CSV text">{(p) => <textarea {...p} rows={4} value={csv} onChange={(e) => reset(e.target.value)} />}</Field>
-      <div className="row">
-        <button type="button" onClick={() => void run(true)} disabled={!csv.trim() || act.busy}>
-          Check the approvers file
-        </button>
-        <button type="button" className="primary" onClick={() => void run(false)} disabled={checked !== csv || !csv.trim() || act.busy}>
-          Apply approvers and levels
-        </button>
-      </div>
-      <ErrorNote error={act.error} />
-      {report ? (
-        <div role="status">
-          <p>
-            <strong>{report.dryRun ? "Check finished." : "Changes applied."}</strong> {report.total} rows read, {report.dryRun ? `${report.imported} ready` : `${report.imported} done`}, {report.rejected} with problems.
-          </p>
-          {report.rows.length > 0 ? (
-            <DataTable caption="Approver rows with problems">
-              <thead>
-                <tr>
-                  <th scope="col">Line</th>
-                  <th scope="col">Employee</th>
-                  <th scope="col">Problems</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.rows.map((r) => (
-                  <tr key={r.line}>
-                    <td>{r.line}</td>
-                    <td>{[r.employeeNo, r.name].filter(Boolean).join(" · ")}</td>
-                    <td>{r.errors.map((e) => plainProblem(e).topic + ": " + plainProblem(e).text).join("; ")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </DataTable>
-          ) : null}
-        </div>
+      {done ? <p role="status" className="muted">Last import: {done}</p> : null}
+      {open ? (
+        <ImportModal<ImportReport>
+          title="Import approvers and levels"
+          prepare={
+            <>
+              Download everyone as they are now and change the cells you need: <code>level</code> and <code>approver_1</code> to <code>approver_5</code>.{" "}
+              <button type="button" className="linkish" onClick={download} disabled={dl.busy}>
+                {dl.busy ? "Preparing…" : "Download current approvers and levels"}
+              </button>
+            </>
+          }
+          fileLabel="Approvers file"
+          pasteLabel="Approvers CSV text"
+          checkLabel="Check the approvers file"
+          applyLabel={() => "Apply approvers and levels"}
+          run={(csv, dryRun) => request<ImportReport>("POST", "/v1/employees/approvers-import", { csv, dryRun })}
+          report={(r) => (
+            <ProblemRows
+              r={r}
+              done={r.dryRun ? "Check finished." : "Changes applied."}
+              count={r.dryRun ? `${r.imported} ready` : `${r.imported} done`}
+              caption="Approver rows with problems"
+              who="Employee"
+              problem={(e) => plainProblem(e).topic + ": " + plainProblem(e).text}
+            />
+          )}
+          onApplied={(r) => {
+            const line = `${r.imported} done, ${r.rejected} with problems, of ${r.total} rows.`;
+            setDone(line);
+            return line;
+          }}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
     </Card>
   );

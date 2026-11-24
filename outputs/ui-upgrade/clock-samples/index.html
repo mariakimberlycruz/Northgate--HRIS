@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Clock card samples</title>
+<style>
+  body { margin: 0; padding: 32px; background: #f6f8fb; font-family: Inter, "Segoe UI", system-ui, sans-serif; color: #0f172a; }
+  h1 { font-size: 18px; margin: 0 0 20px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 360px); gap: 24px; }
+  .lab { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: #334155; }
+  .card { border-radius: 10px; padding: 18px 20px; }
+  .h { display: flex; justify-content: space-between; font-size: 13px; }
+  .st { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+  .st::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: .7; }
+  .v { font-size: 40px; font-weight: 700; letter-spacing: -0.02em; margin: 10px 0 2px; }
+  .now { font-size: 13px; }
+  .tr { height: 6px; border-radius: 3px; margin: 14px 0; }
+  .a { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .b { height: 36px; border-radius: 6px; font: 600 14px inherit; display: grid; place-items: center; border: 1px solid; }
+  /* A: navy to blue (applied) */
+  .A { background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); color: #e2e8f0; }
+  .A .muted { color: #a9b6cb; } .A .v { color: #fff; } .A .tr { background: #ffffff1f; }
+  .A .b1 { background: #ffffff14; border-color: #ffffff33; color: #fff; } .A .b2 { background: #fff; border-color: #fff; color: #0f172a; }
+  /* B: brand blue */
+  .B { background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 60%, #3b82f6 100%); color: #eff6ff; }
+  .B .muted { color: #dbeafe; } .B .v { color: #fff; } .B .tr { background: #ffffff33; }
+  .B .b1 { background: #ffffff1f; border-color: #ffffff4d; color: #fff; } .B .b2 { background: #fff; border-color: #fff; color: #1d4ed8; }
+  /* C: light card with a brand edge */
+  .C { background: #fff; border: 1px solid #e2e8f0; border-top: 3px solid #2563eb; color: #0f172a; box-shadow: 0 1px 2px rgba(15,23,42,.06); }
+  .C .muted { color: #55657c; } .C .tr { background: #e2e8f0; }
+  .C .b1 { background: #fff; border-color: #cbd5e1; color: #0f172a; } .C .b2 { background: #2563eb; border-color: #2563eb; color: #fff; }
+</style></head><body>
+<h1>Home clock card: three looks</h1>
+<div class="grid">
+  <div><p class="lab">A. Deep navy to blue (applied now)</p>
+    <div class="card A"><div class="h"><span class="st muted">Not clocked in</span><span class="muted">Web punch · server time</span></div>
+      <div class="v">0h 00m</div><div class="now muted">Now 2:33 PM in Manila</div><div class="tr"></div>
+      <div class="a"><span class="b b1">My time</span><span class="b b2">Clock in</span></div></div></div>
+  <div><p class="lab">B. Brand blue</p>
+    <div class="card B"><div class="h"><span class="st muted">Not clocked in</span><span class="muted">Web punch · server time</span></div>
+      <div class="v">0h 00m</div><div class="now muted">Now 2:33 PM in Manila</div><div class="tr"></div>
+      <div class="a"><span class="b b1">My time</span><span class="b b2">Clock in</span></div></div></div>
+  <div><p class="lab">C. White with a blue top edge</p>
+    <div class="card C"><div class="h"><span class="st muted">Not clocked in</span><span class="muted">Web punch · server time</span></div>
+      <div class="v">0h 00m</div><div class="now muted">Now 2:33 PM in Manila</div><div class="tr"></div>
+      <div class="a"><span class="b b1">My time</span><span class="b b2">Clock in</span></div></div></div>
+</div>
+</body></html>

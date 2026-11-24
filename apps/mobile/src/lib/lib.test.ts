@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { addDays, fromCentavos, isIsoDate, monthRange, pctChange, peso, pesoCompact, qs, statusLabel, sumMoney, toCentavos } from "./format.ts";
 import { approver, can, isStaff, resolve, staffCan, type Me } from "./access.ts";
 import { exceptionsOf, flagsOf, headcountSeries, pipelineIndex, runCode, summarise, teamDay, type Day } from "./ops.ts";
+import { instanceOf, noticeLink } from "./notice.ts";
 
 const me = (roles: string[], permissions: string[], isManager = false): Me => ({ userId: "u", email: null, displayName: null, roles, permissions, employee: null, isManager });
 const day = (o: Partial<Day>): Day => ({ employeeId: "e", workDate: "2026-11-17", status: "present", dayType: "regular", restDay: false, scheduledMinutes: 480, workedMinutes: 480, lateMinutes: 0, undertimeMinutes: 0, otMinutesAvailable: 0, otMinutesApproved: 0, ndMinutes: 0, locked: false, ...o });
@@ -96,4 +97,18 @@ test("late arrivals per month and their days", async () => {
   ]);
   assert.deepEqual(lateByMonth(days, ["2026-10", "2026-11"]), [{ month: "2026-10", count: 1, minutes: 5 }, { month: "2026-11", count: 2, minutes: 37 }]);
   assert.equal(addMonth("2026-12", 1), "2027-01");
+});
+
+test("a notification opens what it is about, inside the app only (D301)", () => {
+  const inst = "01a1ed31-b59d-741e-94c9-605c79cdbe43";
+  assert.equal(noticeLink({ data: { details: { action: { path: `/approvals?instance=${inst}`, label: "Review" } } } }), `/approvals?instance=${inst}`);
+  assert.equal(noticeLink({ data: { details: { action: { path: "/time", label: "View my time" } } } }), "/time");
+  for (const path of ["https://evil.test/", "//evil.test/x", "javascript:alert(1)", "/\\evil.test"]) assert.equal(noticeLink({ data: { details: { action: { path, label: "x" } } } }), null);
+  assert.equal(noticeLink({ templateKey: "workflow.task_assigned", data: { instanceId: inst, entityType: "leave_request" } }), `/approvals?instance=${inst}`);
+  assert.equal(noticeLink({ templateKey: "workflow.approved", data: { entityType: "leave_request" } }), "/leave");
+  assert.equal(noticeLink({ templateKey: "workflow.rejected", data: { entityType: "overtime_request" } }), "/time");
+  assert.equal(noticeLink({ templateKey: "announcement.published", data: {} }), "/");
+  assert.equal(noticeLink({}), null);
+  assert.equal(instanceOf(`/approvals?instance=${inst}`), inst);
+  assert.equal(instanceOf("/time"), null);
 });

@@ -54,7 +54,7 @@ describe("set-up: groups, components, loans, adjustments", () => {
     await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Pay groups", "the page");
     await p.waitFor(() => p.text().includes("Semi-monthly"), "the existing group");
     await expectAccessible(p, "Pay groups");
-    await p.click(p.button("Add pay group…"));
+    await p.click(p.button("Add pay group"));
     expect(await p.axe()).toEqual([]);
     await p.type(p.field("Code"), "MONTHLY");
     await p.type(p.field("Name"), "Monthly staff");
@@ -66,7 +66,7 @@ describe("set-up: groups, components, loans, adjustments", () => {
     await p.waitFor(() => p.text().includes("Rice allowance"), "the components");
     await expectAccessible(p, "Pay components");
     expect(p.text()).toContain("policy.test_tax");
-    await p.click(p.button("Add component…"));
+    await p.click(p.button("Add component"));
     expect(await p.axe()).toEqual([]);
     await p.type(p.field("Code"), "TRAVEL");
     await p.type(p.field("Name"), "Travel allowance");
@@ -81,7 +81,7 @@ describe("set-up: groups, components, loans, adjustments", () => {
     await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Loans", "the page");
     await p.waitFor(() => p.host.querySelectorAll("select option").length > 0 || p.text().includes("No loans"), "the page data");
     await expectAccessible(p, "Loans");
-    await p.click(p.button("Add loan…"));
+    await p.click(p.button("Add loan"));
     await p.choose(p.field("Employee"), W.emp3.empId);
     await p.type(p.field("Description"), "Salary loan (test)");
     await p.type(p.field("Amount borrowed"), "3000");
@@ -93,7 +93,7 @@ describe("set-up: groups, components, loans, adjustments", () => {
 
     await p.go("#/payroll/adjustments");
     await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Adjustments", "the page");
-    await p.click(p.button("Add adjustment…"));
+    await p.click(p.button("Add adjustment"));
     await p.choose(p.field("Employee"), W.emp.empId);
     await p.type(p.field("Description"), "Performance bonus (test)");
     await p.type(p.field("Amount (use a minus sign for a deduction)"), "500");
@@ -266,12 +266,12 @@ describe("bank templates, journal mappings, remittance and parallel run", () => 
     const p = await open(officer(), "#/payroll/outputs");
     await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Statutory and bank outputs", "the page");
     await expectAccessible(p, "Statutory and bank outputs");
-    await p.click(p.button("Add journal account…"));
+    await p.click(p.button("Add journal account"));
     await p.type(p.field("Component code"), "NET_PAY");
     await p.type(p.field("Account"), "2100-Payroll payable");
     await p.click(p.button("Save account"));
     await p.waitFor(() => p.text().includes("2100-Payroll payable"), "the account");
-    await p.click(p.button("Add bank file layout…"));
+    await p.click(p.button("Add bank file layout"));
     expect(await p.axe()).toEqual([]);
     await p.click(p.button("Cancel"));
   });

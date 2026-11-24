@@ -53,7 +53,7 @@ describe("certificates (D284)", () => {
     const p = await openApp(ctx, W.T, { email: W.S.hr.user.email, password: PASSWORD }, "#/admin/documents?tab=types");
     pages.push(p);
     await p.waitFor(() => p.text().includes("Certificates employees can ask for"), "the tab");
-    await p.click(p.button("+ New certificate"));
+    await p.click(p.button("New certificate"));
     await p.choose(p.field("Start from"), "bir2316");
     await p.waitFor(() => (p.field("Name employees see") as HTMLInputElement).value === "BIR Form 2316", "the starting point filled in");
     expect(await p.axe()).toEqual([]);
@@ -66,7 +66,7 @@ describe("certificates (D284)", () => {
     const p = await openApp(ctx, W.T, { email: W.S.hr.user.email, password: PASSWORD }, "#/admin/documents?tab=types");
     pages.push(p);
     await p.waitFor(() => p.text().includes("Certificates employees can ask for"), "the tab");
-    await p.click(p.button("+ New certificate"));
+    await p.click(p.button("New certificate"));
     await p.choose(p.field("Start from"), "word");
     await p.waitFor(() => p.text().includes("Your Word template"), "the template section");
     expect((p.button("Save") as HTMLButtonElement).disabled).toBe(true);

@@ -49,7 +49,7 @@ describe("requests", () => {
     await p.waitFor(() => p.text().includes("Needs attention"), "the officer's overview");
     expect(p.text()).toMatch(/weekly retention check has not run yet|weekly retention check,/i);
     expect(p.text()).toMatch(/Stored files to remove\s*\d+/); // a count tile (D291)
-    await p.click(p.button("New request…"));
+    await p.click(p.button("New privacy request"));
     expect(await p.axe()).toEqual([]);
     expect(p.keyboardChecks()).toEqual([]);
     await p.type(p.field("Find a person"), W.emp2.employeeNo);
@@ -407,7 +407,7 @@ describe("who sees what", () => {
     const a = await open("auditor", "#/privacy");
     await heading(a, "Privacy requests");
     await a.waitFor(() => a.host.querySelector("table"), "the register");
-    expect([...a.host.querySelectorAll("button")].some((b) => /New request/.test(b.textContent ?? ""))).toBe(false);
+    expect([...a.host.querySelectorAll("button")].some((b) => /New (privacy )?request/.test(b.getAttribute("aria-label") ?? b.textContent ?? ""))).toBe(false);
     for (const who of ["payroll", "manager", "employee"]) {
       const p = await open(who, "#/privacy");
       await p.waitFor(() => p.text().includes("You do not have access to this screen."), `the ${who} refusal`);

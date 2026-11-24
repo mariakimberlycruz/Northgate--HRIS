@@ -223,30 +223,25 @@ export function App() {
               </div>
             ))}
           </nav>
-          <div className="side-foot">
-            <div className="me">
-              <span className="av av-side" aria-hidden="true">
-                {initialsOf(name) || "?"}
-              </span>
-              <span className="me-t">
-                <strong>{me?.displayName ?? name}</strong>
-                <span>{subtitle}</span>
-              </span>
-            </div>
-            <button type="button" className="side-btn" onClick={() => void logout()}>
-              <Icon name="logout" />
-              <span className="nv-l">Sign out</span>
-            </button>
-            <button type="button" className="side-btn nav-toggle" aria-expanded={navWide} aria-controls="main-nav-list" onClick={toggleNav}>
-              <Icon name="sidebar" />
-              <span className="nv-l nav-toggle-text">{navWide ? "Collapse menu" : "Expand menu"}</span>
-            </button>
-          </div>
+          {/* who is signed in, Sign out and the menu toggle sit in the top bar (D298, D292) */}
         </aside>
         <div className="main">
           <header className="topbar">
+            {/* collapse or expand the side menu; hidden where the menu is always an icon rail (tablet) or bottom tabs (phone) */}
+            <button type="button" className="ib nav-toggle" aria-expanded={navWide} aria-controls="main-nav-list" title={navWide ? "Collapse menu" : "Expand menu"} onClick={toggleNav}>
+              <Icon name="sidebar" />
+              <span className="sr-only">{navWide ? "Collapse menu" : "Expand menu"}</span>
+            </button>
             <div className="crumbs">
-              <span className="crumb-t">{current.section === "ess" ? "My work" : SECTION_LABEL[current.section]}</span>
+              {/* the section crumb goes back to the section's first screen (My work: Home) (D292) */}
+              {/* ... but only when the person may open a screen there: on a refused screen it is plain text, not a dead-end link */}
+              {current.section === "ess" || menu(current.section).length > 0 ? (
+                <a className="crumb-t" href={`#${current.section === "ess" ? "/" : menu(current.section)[0]!.pattern}`}>
+                  {current.section === "ess" ? "My work" : SECTION_LABEL[current.section]}
+                </a>
+              ) : (
+                <span className="crumb-t">{SECTION_LABEL[current.section]}</span>
+              )}
               <span className="crumb-s" aria-hidden="true">
                 /
               </span>
@@ -268,10 +263,16 @@ export function App() {
             <button type="button" className="ib" onClick={switchTheme} aria-label={theme === "dark" ? "Light theme" : "Dark theme"}>
               <Icon name={theme === "dark" ? "sun" : "moon"} />
             </button>
-            <span className="top-av av" aria-hidden="true">
-              {initialsOf(name) || "?"}
-            </span>
-            <button type="button" className="ib top-out" onClick={() => void logout()} aria-label="Sign out">
+            <div className="top-me">
+              <span className="av av-side" aria-hidden="true">
+                {initialsOf(name) || "?"}
+              </span>
+              <span className="top-me-t">
+                <strong>{me?.displayName ?? name}</strong>
+                <span>{subtitle}</span>
+              </span>
+            </div>
+            <button type="button" className="ib top-out" onClick={() => void logout()} aria-label="Sign out" title="Sign out">
               <Icon name="logout" />
             </button>
           </header>

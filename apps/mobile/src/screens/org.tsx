@@ -4,7 +4,7 @@ import { Pressable, Text, View } from "react-native";
 import type { Me } from "../lib/access";
 import { readPicked, request, saveText } from "../lib/api";
 import { go } from "../lib/nav";
-import { Body, Button, Card, Empty, ErrorNote, FormSheet, Item, List, LoadState, Note, RowWrap, Segments, SelectField, T, TextField, useAction, useLoad, IconButton } from "../ui/kit";
+import { Body, Button, Card, Empty, ErrorNote, FormSheet, Item, List, LoadState, Note, RowWrap, Segments, SelectField, T, TextField, useAction, useLoad, IconButton, AddButton } from "../ui/kit";
 import { Intro } from "../ui/intro";
 import { orgLabel, useOrg, type OrgItem, type OrgKindPath, type OrgLists } from "../ui/shared";
 import { MONO, useTheme } from "../ui/theme";
@@ -62,7 +62,7 @@ export function OrgScreen({ me }: { me: Me }) {
       <LoadState l={org} what="the organization" />
       {kind === "chart" ? <ChartCard org={org.data} /> : null}
       {k && org.data ? (
-        <Card title={k.label} right={canManage ? <Button small icon="add" label={`Add ${k.one}`} onPress={() => setAdding(k.path)} /> : null}>
+        <Card title={k.label} right={canManage ? <AddButton label={`Add ${k.one}`} onPress={() => setAdding(k.path)} /> : null}>
           {org.data[k.path].length === 0 ? <Empty text="None yet." /> : null}
           <List>
             {org.data[k.path].map((i) => (

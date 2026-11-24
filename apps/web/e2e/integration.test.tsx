@@ -33,7 +33,7 @@ describe("API keys", () => {
     await heading(p, "API keys and webhooks");
     await p.waitFor(() => p.text().includes("No API keys yet."), "the empty list");
     await expectAccessible(p, "API keys and webhooks");
-    await p.click(p.button("New API key…"));
+    await p.click(p.button("New API key"));
     expect(await p.axe()).toEqual([]);
     expect(p.keyboardChecks()).toEqual([]);
     await p.type(p.field("Name"), "Timekeeping import (test)");
@@ -65,7 +65,7 @@ describe("API keys", () => {
   it("refuses a key with no scope and says why", async () => {
     const p = await open(T.owner, "#/admin/integrations");
     await heading(p, "API keys and webhooks");
-    await p.click(p.button("New API key…"));
+    await p.click(p.button("New API key"));
     await p.type(p.field("Name"), "No scope key");
     expect((p.button("Create key") as HTMLButtonElement).disabled).toBe(true);
   });
@@ -77,7 +77,7 @@ describe("webhooks", () => {
     await heading(p, "Webhooks");
     await p.waitFor(() => p.text().includes("No webhooks yet."), "the empty list");
     await expectAccessible(p, "Webhooks");
-    await p.click(p.button("New webhook…"));
+    await p.click(p.button("New webhook"));
     expect(await p.axe()).toEqual([]);
     await p.type(p.field("Name"), "Payroll system (test)");
     await p.type(p.field("Address (https)"), "https://hooks.example.com/northgate");
@@ -118,7 +118,7 @@ describe("webhooks", () => {
   it("refuses an address that is not https, with the API's own words", async () => {
     const p = await open(T.owner, "#/admin/integrations/webhooks");
     await heading(p, "Webhooks");
-    await p.click(p.button("New webhook…"));
+    await p.click(p.button("New webhook"));
     await p.type(p.field("Name"), "Insecure");
     await p.type(p.field("Address (https)"), "http://hooks.example.com/x");
     await p.type(p.field("Events"), "*");

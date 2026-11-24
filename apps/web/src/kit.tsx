@@ -44,6 +44,11 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
       <div ref={box} className="dialog" role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} onKeyDown={onKey}>
         <h2 id={id}>{title}</h2>
         {children}
+        {/* the close icon sits at the top right but comes last in Tab order, so focus still starts on the first field (D292) */}
+        <button type="button" className="ib dialog-x" onClick={onClose} title="Close">
+          <Icon name="x" />
+          <span className="sr-only">Close</span>
+        </button>
       </div>
     </div>
   );
@@ -214,6 +219,25 @@ export function parseHash(): { path: string; query: URLSearchParams } {
   const raw = window.location.hash.replace(/^#/, "") || "/";
   const [path = "/", q = ""] = raw.split("?");
   return { path: path || "/", query: new URLSearchParams(q) };
+}
+
+/**
+ * The one "add something" button (D302): a blue "+" whose name ("Add holiday") is its screen-reader label and its tooltip. It sits at the
+ * top right of the card or page it adds to. Buttons that submit a form ("Add pay group" inside the dialog) stay as text.
+ */
+export function AddButton({ label, onClick, disabled, href }: { label: string; onClick?: () => void; disabled?: boolean; href?: string }) {
+  if (href) {
+    return (
+      <a className="ia ia-add" href={href} aria-label={label} data-tip={label}>
+        <Icon name="plus" />
+      </a>
+    );
+  }
+  return (
+    <button type="button" className="ia ia-add" aria-label={label} data-tip={label} onClick={onClick} disabled={disabled}>
+      <Icon name="plus" />
+    </button>
+  );
 }
 
 /**

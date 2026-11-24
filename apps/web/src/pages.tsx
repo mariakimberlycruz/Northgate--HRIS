@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Dialog, StatusPill, statusLabel, IconAction } from "./kit";
+import { useEffect, useMemo, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { Dialog, StatusPill, statusLabel, IconAction, AddButton } from "./kit";
 import { ApiError, changeStartingPassword, download, leaveAmount, login, request, type Announcement, type BalanceLine, type DirectoryItem, type LeaveRequest, type Me, type Notice, type Payslip, type Task } from "./api";
 import { demoCode, DevSignIn } from "./devsignin";
 import { Enrollment } from "./staff/enroll";
@@ -15,7 +15,7 @@ import { isOffsetType } from "./mytime-data";
 import { CorrectionDialog, OvertimeDialog } from "./time";
 import { ScheduleChangeDialog, scheduleWhat, type ScheduleChange, type ShiftLite } from "./schedule";
 import { ChartCard } from "./staff/orgchart";
-import { noticeLook } from "./noticelook";
+import { noticeLink, noticeLook } from "./noticelook";
 import { RequestApprovers } from "./approvers";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, messageOf, PageHeading, Status, todayIso, useLoad } from "./ui";
 
@@ -253,9 +253,8 @@ export function HomePage({ me }: { me: Me }) {
             </h2>
             {canAnnounce ? (
               <div className="row">
-                <button type="button" className="primary small" onClick={() => setAnnouncing(true)}>
-                  New announcement…
-                </button>
+                {/* icon only, "New announcement" as its tooltip (D295) */}
+                <AddButton label="New announcement" onClick={() => setAnnouncing(true)} />
                 <a href="#/admin/announcements" className="button small">
                   Manage
                 </a>
@@ -1083,6 +1082,22 @@ export function NotificationsPage() {
       setError(messageOf(err));
     }
   }
+  /** D301: clicking a notice marks it read and opens what it is about (a Ctrl/Cmd/middle click opens a new tab as usual). */
+  async function openNotice(e: ReactMouseEvent<HTMLAnchorElement>, x: Notice, link: string) {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) {
+      if (!x.readAt) void request("POST", `/v1/notifications/${x.id}/read`, {}).catch(() => undefined);
+      return;
+    }
+    e.preventDefault();
+    if (!x.readAt) {
+      try {
+        await request("POST", `/v1/notifications/${x.id}/read`, {});
+      } catch {
+        /* still open it */
+      }
+    }
+    window.location.hash = link;
+  }
   async function markAll() {
     try {
       await request("POST", "/v1/notifications/read-all", {});
@@ -1110,6 +1125,7 @@ export function NotificationsPage() {
       <ul className="plain ntf-list">
         {n.data?.notifications.map((x) => {
           const look = noticeLook(x.title, x.body);
+          const link = noticeLink(x);
           return (
             <li key={x.id} className={`ntf ntf-${look.tone} ${x.readAt ? "" : "unread"}`}>
               <span className={`ntf-ic ntf-ic-${look.tone}`} aria-hidden="true">
@@ -1117,7 +1133,13 @@ export function NotificationsPage() {
               </span>
               <div className="ntf-main">
                 <h2 className="ntf-title">
-                  {x.title}
+                  {link ? (
+                    <a className="ntf-open" href={`#${link}`} onClick={(e) => void openNotice(e, x, link)}>
+                      {x.title}
+                    </a>
+                  ) : (
+                    x.title
+                  )}
                   {x.readAt ? null : <span className="badge badge-info">new</span>}
                 </h2>
                 <p className="ntf-body">{x.body}</p>
@@ -1125,6 +1147,11 @@ export function NotificationsPage() {
                   <span className="ntf-kind">{look.kind}</span>
                   {look.outcome ? <span className={`badge ntf-badge-${look.tone}`}>{look.outcome}</span> : null}
                   <span>{fmtDate(x.createdAt)}</span>
+                  {link ? (
+                    <a className="ntf-open ntf-go" href={`#${link}`} onClick={(e) => void openNotice(e, x, link)} tabIndex={-1} aria-hidden="true">
+                      {String((x.data as { details?: { action?: { label?: string } } } | undefined)?.details?.action?.label ?? "Open")} →
+                    </a>
+                  ) : null}
                 </p>
               </div>
               {x.readAt ? null : (

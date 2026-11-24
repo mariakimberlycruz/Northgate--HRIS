@@ -317,7 +317,7 @@ describe("Organization", () => {
 
     // the lists are one part of the page at a time (D291)
     await p.click(p.button("Structure"));
-    await p.click(p.button("Add department…"));
+    await p.click(p.button("Add department"));
     expect(await p.axe()).toEqual([]);
     await p.type(p.field("Code"), "FIN");
     await p.type(p.field("Name"), "Finance");
@@ -328,7 +328,7 @@ describe("Organization", () => {
     await p.click(p.button("Save"));
     await p.waitFor(() => p.text().includes("Finance and Accounting"), "the renamed department");
     await p.click(p.button("Positions"));
-    await p.click(p.button("Add position…"));
+    await p.click(p.button("Add position"));
     await p.type(p.field("Code"), "ACC");
     await p.type(p.field("Title"), "Accountant");
     await p.click(p.button("Add"));
@@ -351,7 +351,8 @@ describe("Organization", () => {
       "department,UPL-TEAM,Upload Team,,,,",
       "department,UPL-BAD,Bad parent,NO-SUCH,,,",
     ].join("\n");
-    await p.type(p.field("Or paste the organization CSV text"), csv);
+    await p.click(p.button("Import file…")); // the upload happens in a modal (D300)
+    await p.type(p.field("Organization CSV text"), csv);
     expect(p.button("Apply").hasAttribute("disabled")).toBe(true); // not before a check
     await p.click(p.button("Check the file (dry run)"));
     await p.waitFor(() => p.text().includes("Check finished"), "the check");
@@ -360,6 +361,7 @@ describe("Organization", () => {
     expect(await p.axe()).toEqual([]);
     await p.click(p.button("Apply the good rows"));
     await p.waitFor(() => p.text().includes("Organization updated."), "the upload applied");
+    await p.click(p.button("Done")); // close the import modal (D300) to get back to the page
     await p.click(p.button("Org chart"));
     // the chart is drawn again: the member is now under the lead
     await p.waitFor(() => [...p.host.querySelectorAll(".oc li")].some((li) => li.querySelector(":scope > .oc-node .oc-name")?.textContent === "Upa Lead" && li.textContent!.includes("Upa Member")), "the new team on the chart");

@@ -5,7 +5,7 @@ import type { Me } from "../lib/access";
 import { download, request } from "../lib/api";
 import { fmtDate, fmtInstant, qs, statusLabel } from "../lib/format";
 import { go } from "../lib/nav";
-import { Badge, Body, Button, Card, Check, Confirm, DateField, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, MultiCheck, Note, Pager, RowWrap, SecretBox, Segments, SelectField, Sheet, statusTone, T, TextField, useAction, useLoad, IconButton } from "../ui/kit";
+import { Badge, Body, Button, Card, Check, Confirm, DateField, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, MultiCheck, Note, Pager, RowWrap, SecretBox, Segments, SelectField, Sheet, statusTone, T, TextField, useAction, useLoad, IconButton, AddButton } from "../ui/kit";
 import { Intro } from "../ui/intro";
 import { GenericRows } from "./payroll-setup";
 
@@ -219,8 +219,7 @@ export function AnnouncementsScreen() {
   return (
     <Body>
       <T v="muted">Notices that appear on everyone's home page (or only on managers') until they expire.</T>
-      <Button kind="primary" icon="megaphone-outline" label="New announcement" onPress={() => setAdding(true)} />
-      <Card>
+      <Card right={<AddButton label="New announcement" onPress={() => setAdding(true)} />}>
         <LoadState l={list} what="announcements" empty="No announcements." isEmpty={(d) => d.items.length === 0} />
         <List>
           {list.data?.items.map((a) => (
@@ -424,8 +423,7 @@ export function UsersScreen({ me }: { me: Me }) {
       <Note message={note} />
       <ErrorNote error={problem} />
       {seats.data ? <T v="h3">{`${seats.data.used} of ${seats.data.limit} seats in use (${seats.data.available} free)`}</T> : null}
-      {canManage ? <Button kind="primary" icon="person-add-outline" label="Invite a user" onPress={() => setInviting(true)} /> : null}
-      <Card title="People who can sign in">
+      <Card title="People who can sign in" right={canManage ? <AddButton label="Invite a user" onPress={() => setInviting(true)} /> : null}>
         <LoadState l={users} what="people" />
         {/* finds a person in the loaded list as you type (D296); the list itself is unchanged */}
         {(users.data?.users.length ?? 0) > 8 ? <TextField label="Find a person" value={find} onChange={setFind} placeholder="Name, e-mail or role" autoCapitalize="none" /> : null}
@@ -710,8 +708,7 @@ function ApiKeys() {
   return (
     <>
       <Intro v="muted" text={"An API key lets another system read, or read and change, parts of the company's records. A key never sees government numbers, bank accounts or salaries. Give each system its own key and only the scopes it needs."} />
-      <Button kind="primary" icon="key-outline" label="New API key" onPress={() => setCreating(true)} />
-      <Card>
+      <Card title="API keys" right={<AddButton label="New API key" onPress={() => setCreating(true)} />}>
         <LoadState l={clients} what="API keys" empty="No API keys yet." isEmpty={(d) => d.items.length === 0} />
         <List>
           {clients.data?.items.map((c) => (
@@ -761,8 +758,7 @@ function Webhooks() {
       <Intro v="muted" text={"A webhook tells another system, at an https address you give, when something happens. Each message is signed with the endpoint's secret. A message that fails is tried again after 1, 5, 30 minutes, 2 and 6 hours."} />
       <ErrorNote error={act.error} />
       <Note message={act.done} />
-      <Button kind="primary" icon="git-network-outline" label="New webhook" onPress={() => setCreating(true)} />
-      <Card title="Endpoints">
+      <Card title="Endpoints" right={<AddButton label="New webhook" onPress={() => setCreating(true)} />}>
         <LoadState l={eps} what="webhooks" empty="No webhooks yet." isEmpty={(d) => d.items.length === 0} />
         <List>
           {eps.data?.items.map((e) => (

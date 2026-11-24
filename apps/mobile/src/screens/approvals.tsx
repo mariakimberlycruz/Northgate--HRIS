@@ -126,13 +126,15 @@ export function QueueItem({ d, onDone, compact }: { d: Described; onDone: (msg: 
   );
 }
 
-export function ApprovalsScreen() {
+export function ApprovalsScreen({ instance }: { instance?: string } = {}) {
   const q = useQueue();
   const { wide } = useLayout();
   const [done, setDone] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [sel, setSel] = useState<string | null>(null);
-  const all = (q.tasks.data?.tasks ?? []).map(q.describe).sort((a, b) => (a.due === "overdue" ? 0 : a.due ? 1 : 2) - (b.due === "overdue" ? 0 : b.due ? 1 : 2));
+  // the request a notification pointed at (D301) comes first, then the most urgent
+  const rank = (d: Described) => (instance && d.task.instanceId === instance ? -1 : d.due === "overdue" ? 0 : d.due ? 1 : 2);
+  const all = (q.tasks.data?.tasks ?? []).map(q.describe).sort((a, b) => rank(a) - rank(b));
   const list = filter === "all" ? all : all.filter((d) => d.task.entityType === filter);
   const count = (f: Filter) => (f === "all" ? all.length : all.filter((d) => d.task.entityType === f).length);
   const filters = (["all", "leave_request", "overtime_request", "attendance_correction", "schedule_change_request"] as Filter[]).filter((f) => f === "all" || count(f) > 0).map((f) => ({ key: f, label: `${f === "all" ? "All" : KIND[f]!.text} ${count(f)}` }));
@@ -159,7 +161,7 @@ export function ApprovalsScreen() {
     );
   }
   // tablet and web: the list on the left, the request on the right
-  const selected = list.find((d) => d.task.taskId === sel) ?? list[0];
+  const selected = list.find((d) => d.task.taskId === sel) ?? list.find((d) => d.task.instanceId === instance) ?? list[0];
   return (
     <Split
       list={

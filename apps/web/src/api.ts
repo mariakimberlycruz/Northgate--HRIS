@@ -311,8 +311,12 @@ export interface Announcement {
 }
 export interface Notice {
   id: string;
+  /** e.g. workflow.task_assigned, announcement.published */
+  templateKey?: string;
   title: string;
   body: string;
+  /** Ids a client needs to open what the notice is about; newer notices also carry details.action.path (D194). */
+  data?: Record<string, unknown>;
   readAt: string | null;
   createdAt: string;
 }

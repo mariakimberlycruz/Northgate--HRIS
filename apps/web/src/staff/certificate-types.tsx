@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { download, openPosted, request } from "../api";
 import { readBase64 } from "./shared";
-import { Dialog, SelectField, TextField, useAction, IconAction } from "../kit";
+import { Dialog, SelectField, TextField, useAction, IconAction, AddButton } from "../kit";
 import { DataTable, ErrorNote, Field, Loading, Status, useLoad } from "../ui";
 import type { CertificateType, Requirement } from "../certificates";
 
@@ -150,11 +150,7 @@ export function CertificateTypesPanel({ canManage }: { canManage: boolean }) {
     <section className="card" aria-labelledby="doc-types">
       <div className="card-head">
         <h2 id="doc-types">Certificates employees can ask for</h2>
-        {canManage ? (
-          <button type="button" className="primary small" onClick={() => setDraft({ id: null, name: "", description: "", delivery: "generated", layout: BASE_LAYOUT, requirements: [], active: true, sortOrder: 100, template: null, templateFile: null })}>
-            + New certificate
-          </button>
-        ) : null}
+        {canManage ? <AddButton label="New certificate" onClick={() => setDraft({ id: null, name: "", description: "", delivery: "generated", layout: BASE_LAYOUT, requirements: [], active: true, sortOrder: 100, template: null, templateFile: null })} /> : null}
       </div>
       <p className="muted">
         The certificate of employment is always offered (its wording is on the Certificate of employment tab). Add others here: drawn from your own wording on your letterhead, filled in from your own

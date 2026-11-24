@@ -258,22 +258,43 @@ export const badgeText = (s: string): string => s.replace(/_/g, " ").replace(/^.
 
 /** A row action as an icon-only button (D287), 40 px with a 44 px touch area: edit, remove, cancel, download… Its words are the
  *  accessible name, so a screen reader still says what it does. Text buttons stay for a screen's main action. */
-export function IconButton({ icon, label, onPress, danger, disabled, busy }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; danger?: boolean; disabled?: boolean; busy?: boolean }) {
+export function IconButton({ icon, label, tip, onPress, danger, disabled, busy, primary }: { icon: keyof typeof Ionicons.glyphMap; label: string; tip?: string; onPress: () => void; danger?: boolean; disabled?: boolean; busy?: boolean; primary?: boolean }) {
   const { c } = useTheme();
   const off = disabled || busy;
-  const fg = danger ? c.danger : c.muted;
+  const fg = primary ? c.accentText : danger ? c.danger : c.muted;
+  // a tip (D294): phones have no hover, so it shows while the icon is held down (and on hover in the web build)
+  const [showTip, setShowTip] = useState(false);
   return (
-    <Pressable
-      onPress={off ? undefined : onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: !!off, busy: !!busy }}
-      hitSlop={4}
-      style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? (danger ? c.dangerSoft : c.surface2) : "transparent", opacity: off ? 0.45 : 1 })}
-    >
-      {busy ? <ActivityIndicator size="small" color={fg} /> : <Ionicons name={icon} size={19} color={fg} />}
-    </Pressable>
+    <View style={{ position: "relative" }}>
+      <Pressable
+        onPress={off ? undefined : onPress}
+        onLongPress={tip ? () => setShowTip(true) : undefined}
+        onPressOut={tip ? () => setShowTip(false) : undefined}
+        onHoverIn={tip ? () => setShowTip(true) : undefined}
+        onHoverOut={tip ? () => setShowTip(false) : undefined}
+        delayLongPress={300}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: !!off, busy: !!busy }}
+        hitSlop={4}
+        style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: primary ? c.accent : pressed ? (danger ? c.dangerSoft : c.surface2) : "transparent", opacity: off ? 0.45 : pressed && primary ? 0.85 : 1 })}
+      >
+        {busy ? <ActivityIndicator size="small" color={fg} /> : <Ionicons name={icon} size={primary ? 22 : 19} color={fg} />}
+      </Pressable>
+      {tip && showTip ? (
+        <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ position: "absolute", bottom: 44, ...(primary ? { right: 0 } : { left: 0 }), paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: c.text, zIndex: 50 }}>
+          <Text style={{ color: c.surface, fontSize: 12, fontWeight: "500" }} numberOfLines={1}>
+            {tip}
+          </Text>
+        </View>
+      ) : null}
+    </View>
   );
+}
+/** The one "add something" button (D302): a blue "+" whose name ("Add holiday") is its screen-reader label, shown while held. It sits at the
+ *  top right of the card it adds to. Buttons that submit a form stay as text. */
+export function AddButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+  return <IconButton primary icon="add" label={label} tip={label} onPress={onPress} {...(disabled !== undefined ? { disabled } : {})} />;
 }
 export const statusTone = (s: string): Tone =>
   ["approved", "active", "completed", "posted", "paid", "verified", "present", "delivered", "published", "intact", "on", "fulfilled", "given"].includes(s) ? "ok"

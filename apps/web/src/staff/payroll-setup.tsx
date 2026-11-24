@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ApiError, request, qs, type Me } from "../api";
-import { Confirm, Dialog, Form, SelectField, TextField, peso, statusLabel, useAction, StatusPill, IconAction } from "../kit";
+import { Confirm, Dialog, Form, SelectField, TextField, peso, statusLabel, useAction, StatusPill, IconAction, AddButton } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, messageOf, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { PayrollFrame } from "./payroll";
 import { EmployeePicker, usePeople } from "./shared";
@@ -73,7 +73,7 @@ export function GroupsPage({ me }: { me: Me }) {
       <PageHeading>Pay groups</PageHeading>
       {/* the groups and who is in the chosen one side by side (D291); a row's people icon opens its members */}
       <div className="pair-row">
-      <Card title="Groups">
+      <Card title="Groups" action={canManage ? <AddButton label="Add pay group" onClick={() => setAdding(true)} /> : null}>
         {groups.loading ? <Loading what="pay groups" /> : <ErrorNote error={groups.error} />}
         {groups.data ? (
           <DataTable caption="Pay groups in use">
@@ -106,11 +106,6 @@ export function GroupsPage({ me }: { me: Me }) {
               )}
             </tbody>
           </DataTable>
-        ) : null}
-        {canManage ? (
-          <button type="button" onClick={() => setAdding(true)}>
-            Add pay group…
-          </button>
         ) : null}
       </Card>
       <Card title="Who is in a group">
@@ -202,11 +197,7 @@ export function ComponentsPage({ me }: { me: Me }) {
     <PayrollFrame me={me}>
       <div className="page-head">
         <PageHeading info={<p>The parts of pay: allowances, deductions, contributions and tax. A component that gets its figure from a rule names the rule here; the rules themselves are published and verified elsewhere, never typed into this screen.</p>}>Pay components</PageHeading>
-        {canManage ? (
-          <button type="button" className="primary page-head-action" onClick={() => setAdding(true)}>
-            Add component…
-          </button>
-        ) : null}
+        {canManage ? <AddButton label="Add component" onClick={() => setAdding(true)} /> : null}
       </div>
       {comps.loading ? <Loading what="components" /> : <ErrorNote error={comps.error} />}
       {comps.data ? (
@@ -305,11 +296,7 @@ export function LoansPage({ me }: { me: Me }) {
     <PayrollFrame me={me}>
       <div className="page-head">
         <PageHeading>Loans</PageHeading>
-        {canPrepare ? (
-          <button type="button" className="primary page-head-action" onClick={() => setAdding(true)}>
-            Add loan…
-          </button>
-        ) : null}
+        {canPrepare ? <AddButton label="Add loan" onClick={() => setAdding(true)} /> : null}
       </div>
       {loans.loading ? <Loading what="loans" /> : <ErrorNote error={loans.error} />}
       {loans.data ? (
@@ -398,11 +385,7 @@ export function AdjustmentsPage({ me }: { me: Me }) {
     <PayrollFrame me={me}>
       <div className="page-head">
         <PageHeading info={<p>One-off amounts added to or taken from a person's pay in the next run that covers their date. Each one needs a reason.</p>}>Adjustments</PageHeading>
-        {canPrepare ? (
-          <button type="button" className="primary page-head-action" onClick={() => setAdding(true)}>
-            Add adjustment…
-          </button>
-        ) : null}
+        {canPrepare ? <AddButton label="Add adjustment" onClick={() => setAdding(true)} /> : null}
       </div>
       {adj.loading ? <Loading what="adjustments" /> : <ErrorNote error={adj.error} />}
       {adj.data ? (

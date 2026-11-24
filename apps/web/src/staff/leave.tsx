@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { leaveAmount, request, qs, type Me } from "../api";
-import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill, IconAction } from "../kit";
+import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill, IconAction, AddButton } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { EmployeePicker, usePeople } from "./shared";
 
@@ -110,8 +110,7 @@ export function LeaveSetupPage({ me }: { me: Me }) {
             <p>Working days follow each person's own schedule: their roster, else the rest days of their shift, else the company's rest days below. A night shift that ends the next morning counts as one day, on the date it starts.</p>
             <p>A type counted in hours can be filed for part of a day (from a time to a time) or for whole days, each worth that day's shift hours. The offset type is the one approved overtime is added to, for people whose overtime is taken as offset instead of pay.</p>
           </>
-        }
-      >
+        } action={canManage ? <AddButton label="Add leave type" onClick={() => setDialog("type")} /> : null}>
         {types.loading ? <Loading what="leave types" /> : <ErrorNote error={types.error} />}
         {types.data ? (
           <DataTable caption="Leave types in use">
@@ -155,14 +154,9 @@ export function LeaveSetupPage({ me }: { me: Me }) {
             </tbody>
           </DataTable>
         ) : null}
-        {canManage ? (
-          <button type="button" onClick={() => setDialog("type")}>
-            Add leave type…
-          </button>
-        ) : null}
       </Card>
 
-      <Card title="Leave policies" info={<p>A policy says how many days a person earns and when. Where several apply to one person, the highest priority wins.</p>}>
+      <Card title="Leave policies" info={<p>A policy says how many days a person earns and when. Where several apply to one person, the highest priority wins.</p>} action={canManage ? <AddButton label="Add leave policy" onClick={() => setDialog("policy")} disabled={!types.data || types.data.items.length === 0} /> : null}>
         {policies.loading ? <Loading what="policies" /> : <ErrorNote error={policies.error} />}
         {policies.data ? (
           <DataTable caption="Leave policies in use">
@@ -196,14 +190,9 @@ export function LeaveSetupPage({ me }: { me: Me }) {
             </tbody>
           </DataTable>
         ) : null}
-        {canManage ? (
-          <button type="button" onClick={() => setDialog("policy")} disabled={!types.data || types.data.items.length === 0}>
-            Add leave policy…
-          </button>
-        ) : null}
       </Card>
 
-      <Card title="Holidays">
+      <Card title="Holidays" action={canManage ? <AddButton label="Add holiday" onClick={() => setDialog("holiday")} /> : null}>
         <TextField label="Year" value={year} onChange={setYear} inputMode="numeric" maxLength={4} />
         {holidays.loading ? <Loading what="holidays" /> : <ErrorNote error={holidays.error} />}
         {holidays.data ? (
@@ -237,11 +226,6 @@ export function LeaveSetupPage({ me }: { me: Me }) {
               )}
             </tbody>
           </DataTable>
-        ) : null}
-        {canManage ? (
-          <button type="button" onClick={() => setDialog("holiday")}>
-            Add holiday…
-          </button>
         ) : null}
       </Card>
 

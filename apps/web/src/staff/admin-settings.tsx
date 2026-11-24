@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { request, type Me } from "../api";
-import { Confirm, Dialog, Form, SelectField, TextField, useAction, IconAction } from "../kit";
+import { Confirm, Dialog, Form, SelectField, TextField, useAction, IconAction, AddButton } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
 
 // 13b-4: company settings (name, minimum password length), the look of outgoing messages, message templates, a person's own notification
@@ -295,7 +295,10 @@ export function AnnouncementsPage() {
   const act = useAction();
   return (
     <>
-      <PageHeading info={<p>Notices that appear on everyone's home page (or only on managers') until they expire.</p>}>Announcements</PageHeading>
+      <div className="page-head">
+        <PageHeading info={<p>Notices that appear on everyone's home page (or only on managers') until they expire.</p>}>Announcements</PageHeading>
+        <AddButton label="New announcement" onClick={() => setAdding(true)} />
+      </div>
       {list.loading ? <Loading what="announcements" /> : <ErrorNote error={list.error} />}
       {list.data ? (
         <DataTable caption="Announcements, newest first">
@@ -331,9 +334,6 @@ export function AnnouncementsPage() {
           </tbody>
         </DataTable>
       ) : null}
-      <button type="button" className="primary" onClick={() => setAdding(true)}>
-        New announcement…
-      </button>
       {adding ? <AnnouncementDialog onClose={() => setAdding(false)} onDone={() => { setAdding(false); list.reload(); }} /> : null}
       {removing ? (
         <Confirm

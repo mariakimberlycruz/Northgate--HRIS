@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { Linking, Platform, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { Linking, Platform, Pressable, Text, View } from "react-native";
 import { can, clocksInOut, type Me } from "../lib/access";
 import { download, leaveAmount, request, type Announcement, type BalanceLine, type Correction, type DirectoryItem, type LeaveRequest, type Notice, type Overtime, type Payslip, type Task } from "../lib/api";
 import { addDays, fmtDate, fmtRange, fmtTime, mins, qs, statusLabel, todayIso } from "../lib/format";
 import { go } from "../lib/nav";
+import { noticeLink } from "../lib/notice";
 import { flagsOf, type Day } from "../lib/ops";
 import { Badge, Body, Button, Card, Confirm, DateField, Empty, ErrorNote, FormSheet, Grid, Item, List, LoadState, Note, Pager, RowWrap, Segments, SelectField, statusTone, T, TextField, useAction, useDebounced, useLoad, buzz, IconButton } from "../ui/kit";
 import { useDirectoryNames } from "../ui/shared";
@@ -483,6 +485,19 @@ export function DirectoryScreen({ initial }: { initial?: string }) {
 export function NotificationsScreen() {
   const n = useLoad(() => request<{ notifications: Notice[]; unread: number }>("GET", "/v1/notifications?limit=50"), []);
   const act = useAction();
+  const { c } = useTheme();
+  async function openNotice(x: Notice, link: string) {
+    if (!x.readAt) {
+      try {
+        await request("POST", `/v1/notifications/${x.id}/read`, {});
+      } catch {
+        /* still open it; the list catches up when it is next loaded */
+      }
+      invalidateQueue();
+      n.reload();
+    }
+    go(link);
+  }
   return (
     <Body>
       <ErrorNote error={act.error} />
@@ -493,17 +508,39 @@ export function NotificationsScreen() {
         </RowWrap>
       ) : null}
       <LoadState l={n} what="notifications" empty="You have no notifications." isEmpty={(d) => d.notifications.length === 0} />
-      {n.data?.notifications.map((x) => (
-        <Card key={x.id} accent={x.readAt ? undefined : "accent"}>
-          <RowWrap>
-            <T v="h3">{x.title}</T>
-            {x.readAt ? null : <Badge text="new" tone="warn" />}
-          </RowWrap>
-          <T>{x.body}</T>
-          <T v="small">{fmtDate(x.createdAt)}</T>
-          {x.readAt ? null : <IconButton icon="checkmark-done-outline" label={`Mark "${x.title}" as read`} onPress={() => void act.run(async () => { await request("POST", `/v1/notifications/${x.id}/read`, {}); n.reload(); invalidateQueue(); })} />}
-        </Card>
-      ))}
+      {n.data?.notifications.map((x) => {
+        const link = noticeLink(x);
+        const card = (
+          <Card accent={x.readAt ? undefined : "accent"}>
+            <RowWrap>
+              <T v="h3">{x.title}</T>
+              {x.readAt ? null : <Badge text="new" tone="warn" />}
+            </RowWrap>
+            <T>{x.body}</T>
+            <RowWrap style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <T v="small">{fmtDate(x.createdAt)}</T>
+              <RowWrap style={{ alignItems: "center" }}>
+                {x.readAt ? null : <IconButton icon="checkmark-done-outline" label={`Mark "${x.title}" as read`} onPress={() => void act.run(async () => { await request("POST", `/v1/notifications/${x.id}/read`, {}); n.reload(); invalidateQueue(); })} />}
+                {link ? <Ionicons name="chevron-forward" size={18} color={c.muted} /> : null}
+              </RowWrap>
+            </RowWrap>
+          </Card>
+        );
+        // D301: tapping a notice marks it read and opens what it is about
+        return link ? (
+          <Pressable
+            key={x.id}
+            accessibilityRole="link"
+            accessibilityLabel={`${x.title}. Open`}
+            onPress={() => void openNotice(x, link)}
+            style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
+          >
+            {card}
+          </Pressable>
+        ) : (
+          <View key={x.id}>{card}</View>
+        );
+      })}
     </Body>
   );
 }

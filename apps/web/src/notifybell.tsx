@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { request, type Notice } from "./api";
 import { Icon } from "./icons";
-import { noticeLook } from "./noticelook";
+import { noticeLink, noticeLook } from "./noticelook";
 import { fmtDate, messageOf } from "./ui";
 
 // The bell in the top bar: a count of unread notifications, and a panel with the latest ones that can be marked read in place.
@@ -63,6 +63,24 @@ export function NotificationBell({ routeKey }: { routeKey: string }) {
       setError(messageOf(err));
     }
   }
+  /** Clicking a notice (D301): mark it read, close the panel and open what it is about. A Ctrl/Cmd/middle click opens it in a new tab as usual. */
+  async function openNotice(e: ReactMouseEvent<HTMLAnchorElement>, x: Notice, link: string) {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) {
+      if (!x.readAt) void request("POST", `/v1/notifications/${x.id}/read`, {}).catch(() => undefined);
+      return;
+    }
+    e.preventDefault();
+    setOpen(false);
+    if (!x.readAt) {
+      try {
+        await request("POST", `/v1/notifications/${x.id}/read`, {});
+      } catch {
+        /* still open it; the count catches up on the next refresh */
+      }
+    }
+    if (window.location.hash === `#${link}`) void load();
+    else window.location.hash = link;
+  }
   async function markAll() {
     try {
       await request("POST", "/v1/notifications/read-all", {});
@@ -105,23 +123,42 @@ export function NotificationBell({ routeKey }: { routeKey: string }) {
           {feed && feed.notifications.length === 0 ? <p className="nb-empty muted">You have no notifications.</p> : null}
           {!feed && !error ? <p className="nb-empty muted">Loading notifications…</p> : null}
           <ul className="nb-list">
-            {feed?.notifications.map((x) => (
-              <li key={x.id} className={`ntf-${noticeLook(x.title, x.body).tone} ${x.readAt ? "" : "unread"}`}>
-                <span className={`ntf-ic ntf-ic-sm ntf-ic-${noticeLook(x.title, x.body).tone}`} aria-hidden="true">
-                  <Icon name={noticeLook(x.title, x.body).icon} />
-                </span>
-                <div className="nb-t">
+            {feed?.notifications.map((x) => {
+              const link = noticeLink(x);
+              const text = (
+                <>
                   <strong>{x.title}</strong>
                   <span>{x.body}</span>
                   <span className="muted">{fmtDate(x.createdAt)}</span>
-                </div>
+                </>
+              );
+              return (
+              <li
+                key={x.id}
+                className={`ntf-${noticeLook(x.title, x.body).tone} ${x.readAt ? "" : "unread"} ${link ? "nb-has-link" : ""}`}
+                // the icon and the padding open it too (mouse only: keyboard users reach the link itself)
+                onClick={(e) => {
+                  if (link && !(e.target as HTMLElement).closest("a,button")) e.currentTarget.querySelector<HTMLAnchorElement>("a.nb-open")?.click();
+                }}
+              >
+                <span className={`ntf-ic ntf-ic-sm ntf-ic-${noticeLook(x.title, x.body).tone}`} aria-hidden="true">
+                  <Icon name={noticeLook(x.title, x.body).icon} />
+                </span>
+                {link ? (
+                  <a className="nb-t nb-open" href={`#${link}`} onClick={(e) => void openNotice(e, x, link)}>
+                    {text}
+                  </a>
+                ) : (
+                  <div className="nb-t">{text}</div>
+                )}
                 {x.readAt ? null : (
                   <button type="button" className="nb-link" onClick={() => mark(x.id)} aria-label={`Mark "${x.title}" as read`}>
                     Mark read
                   </button>
                 )}
               </li>
-            ))}
+              );
+            })}
           </ul>
           <a className="nb-all" href="#/notifications" onClick={() => setOpen(false)}>
             See all notifications

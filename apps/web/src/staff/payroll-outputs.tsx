@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { download, request, type Me } from "../api";
-import { Dialog, Form, SelectField, TextField, statusLabel, useAction } from "../kit";
+import { Dialog, Form, SelectField, TextField, statusLabel, useAction, AddButton } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { PayrollFrame, type Run } from "./payroll";
 
@@ -111,7 +111,7 @@ export function OutputsHubPage({ me }: { me: Me }) {
         ) : null}
       </Card>
 
-      <Card title="Journal accounts" info={<p>Which account each pay component posts to in the journal file. The code NET_PAY is the account that holds net pay owed to employees.</p>}>
+      <Card title="Journal accounts" info={<p>Which account each pay component posts to in the journal file. The code NET_PAY is the account that holds net pay owed to employees.</p>} action={canManage ? <AddButton label="Add journal account" onClick={() => setDialog("map")} /> : null}>
         {maps.loading ? <Loading what="accounts" /> : <ErrorNote error={maps.error} />}
         {maps.data ? (
           <DataTable caption="Journal account mapping">
@@ -139,14 +139,9 @@ export function OutputsHubPage({ me }: { me: Me }) {
             </tbody>
           </DataTable>
         ) : null}
-        {canManage ? (
-          <button type="button" onClick={() => setDialog("map")}>
-            Add journal account…
-          </button>
-        ) : null}
       </Card>
 
-      <Card title="Bank file layouts" info={<p>A layout tells the system how a bank wants its file written. Layouts are supplied by the bank; there is no connection to any bank.</p>}>
+      <Card title="Bank file layouts" info={<p>A layout tells the system how a bank wants its file written. Layouts are supplied by the bank; there is no connection to any bank.</p>} action={canManage ? <AddButton label="Add bank file layout" onClick={() => setDialog("bank")} /> : null}>
         {banks.loading ? <Loading what="layouts" /> : <ErrorNote error={banks.error} />}
         {banks.data ? (
           <DataTable caption="Bank file layouts on file">
@@ -171,11 +166,6 @@ export function OutputsHubPage({ me }: { me: Me }) {
               )}
             </tbody>
           </DataTable>
-        ) : null}
-        {canManage ? (
-          <button type="button" onClick={() => setDialog("bank")}>
-            Add bank file layout…
-          </button>
         ) : null}
       </Card>
 

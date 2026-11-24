@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { request } from "./api";
-import { Dialog, statusLabel } from "./kit";
+import { Dialog, IconAction, statusLabel } from "./kit";
 import { fmtDate, Loading, useLoad } from "./ui";
 
 // D264: who approves a request, step by step: who already decided, who it is waiting for now, and who comes next. Used by the approver
@@ -98,10 +98,9 @@ export function RequestApprovers({ instanceId, status, label }: { instanceId: st
   return (
     <>
       {text ? <div className="muted sm tw:mt-1">{text}</div> : null}
+      {/* icon only, with "See approvers" as a tooltip on hover and focus (D293) */}
       <div className="tw:mt-1">
-        <button type="button" className="linkish" onClick={() => setOpen(true)} aria-label={`See who approves ${label}`}>
-          See approvers
-        </button>
+        <IconAction icon="team" label={`See who approves ${label}`} tip="See approvers" onClick={() => setOpen(true)} />
       </div>
       {open ? (
         <Dialog title={`Approvers: ${label}`} onClose={() => setOpen(false)}>

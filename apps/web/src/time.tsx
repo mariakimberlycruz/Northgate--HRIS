@@ -297,8 +297,11 @@ export function TimeClockPage({ me }: { me: Me }) {
                 </a>
               ) : null}
             </div>
-            {/* each count wears the colour of its request type above: overtime amber, punch fix red, leave blue */}
-            <ul className="tc-counts" aria-label="My requests waiting for approval">
+          </section>
+        ) : null}
+        {canAsk ? (
+          /* each count wears the colour of its request type above: overtime amber, punch fix red, leave blue; the row spans the full width under both cards */
+          <ul className="tc-counts" aria-label="My requests waiting for approval">
               <li className="tcc tcc-ot">
                 <b>{ot.data ? pendingOt : "…"}</b> overtime waiting
               </li>
@@ -316,7 +319,6 @@ export function TimeClockPage({ me }: { me: Me }) {
                 </li>
               ) : null}
             </ul>
-          </section>
         ) : null}
       </div>
       {/* a manager's team time in / out sits here, not on Home (D205) */}

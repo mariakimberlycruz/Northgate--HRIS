@@ -5,7 +5,7 @@ import type { Me } from "../lib/access";
 import { download, readPicked, request } from "../lib/api";
 import { fmtDate, qs, statusLabel, todayIso } from "../lib/format";
 import { go, swap } from "../lib/nav";
-import { Badge, Body, Button, Card, Check, Confirm, DateField, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, MultiCheck, Note, Pager, RowWrap, Segments, SelectField, Sheet, statusTone, T, TextField, useAction, useDebounced, useLoad, IconButton } from "../ui/kit";
+import { Badge, Body, Button, Card, Check, Confirm, DateField, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, MultiCheck, Note, Pager, RowWrap, Segments, SelectField, Sheet, statusTone, T, TextField, useAction, useDebounced, useLoad, IconButton, AddButton } from "../ui/kit";
 import { nameIn, orgOpts, useOrg, type OrgLists } from "../ui/shared";
 
 // Employees: the list, the profile (personal, employment history, compensation, documents), create and edit with effective dates,
@@ -99,7 +99,7 @@ export function EmployeeListScreen({ me }: { me: Me }) {
     <Body>
       {me.permissions.includes("employee.manage") ? (
         <RowWrap>
-          <Button kind="primary" icon="person-add-outline" label="New employee" onPress={() => go("/people/new")} />
+          <AddButton label="New employee" onPress={() => go("/people/new")} />
           <Button icon="cloud-upload-outline" label="Import CSV" onPress={() => go("/people/import")} />
         </RowWrap>
       ) : null}

@@ -5,7 +5,7 @@ import { leaveAmount, request, type Correction, type Overtime } from "../lib/api
 import { clock12, fmtDate, fmtRange, fmtTime, mins, monthRange, qs, statusLabel, todayIso } from "../lib/format";
 import { go } from "../lib/nav";
 import { flagsOf, type Day } from "../lib/ops";
-import { Badge, Body, Button, Card, Check, Confirm, DateField, ErrorNote, FormSheet, Item, List, LoadState, MultiCheck, Note, RowWrap, Segments, SelectField, statusTone, T, TextField, useAction, useLoad, IconButton } from "../ui/kit";
+import { Badge, Body, Button, Card, Check, Confirm, DateField, ErrorNote, FormSheet, Item, List, LoadState, MultiCheck, Note, RowWrap, Segments, SelectField, statusTone, T, TextField, useAction, useLoad, IconButton, AddButton } from "../ui/kit";
 import { Intro } from "../ui/intro";
 import { EmployeePicker, usePeople } from "../ui/shared";
 
@@ -78,7 +78,7 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
     <Body>
       <Segments items={[{ key: "types", label: "Leave types" }, { key: "policies", label: "Policies" }, { key: "holidays", label: "Holidays" }, ...(canManage ? [{ key: "rest" as const, label: "Rest days" }] : [])]} value={view} onChange={setView} />
       {view === "types" ? (
-        <Card title="Leave types" right={canManage ? <Button small icon="add" label="Add" onPress={() => setDialog("type")} /> : null}>
+        <Card title="Leave types" right={canManage ? <AddButton label="Add leave type" onPress={() => setDialog("type")} /> : null}>
           <LoadState l={types} what="leave types" empty="No leave types yet." isEmpty={(d) => d.items.length === 0} />
           <List>
             {types.data?.items.map((t) => (
@@ -88,7 +88,7 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
         </Card>
       ) : null}
       {view === "policies" ? (
-        <Card title="Leave policies" right={canManage ? <Button small icon="add" label="Add" disabled={!types.data?.items.length} onPress={() => setDialog("policy")} /> : null}>
+        <Card title="Leave policies" right={canManage ? <AddButton label="Add leave policy" disabled={!types.data?.items.length} onPress={() => setDialog("policy")} /> : null}>
           <T v="small">A policy says how many days a person earns and when. Where several apply to one person, the highest priority wins.</T>
           <LoadState l={policies} what="policies" empty="No policies yet." isEmpty={(d) => d.items.length === 0} />
           <List>
@@ -99,7 +99,7 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
         </Card>
       ) : null}
       {view === "holidays" ? (
-        <Card title={`Holidays · ${year}`} right={canManage ? <Button small icon="add" label="Add" onPress={() => setDialog("holiday")} /> : null}>
+        <Card title={`Holidays · ${year}`} right={canManage ? <AddButton label="Add holiday" onPress={() => setDialog("holiday")} /> : null}>
           <TextField label="Year" value={year} onChange={setYear} keyboard="number-pad" maxLength={4} />
           <LoadState l={holidays} what="holidays" empty={`No holidays recorded for ${year}.`} isEmpty={(d) => d.items.length === 0} />
           <List>
@@ -320,7 +320,7 @@ export function ShiftsScreen({ me }: { me: Me }) {
   const ndEnd = nd?.end ?? settings.data?.ndEnd ?? "";
   return (
     <Body>
-      <Card title="Shifts" right={canManage ? <Button small icon="add" label="Add shift" onPress={() => setAdding(true)} /> : null}>
+      <Card title="Shifts" right={canManage ? <AddButton label="Add shift" onPress={() => setAdding(true)} /> : null}>
         <LoadState l={shifts} what="shifts" empty="No shifts yet." isEmpty={(d) => d.items.length === 0} />
         <List>
           {shifts.data?.items.map((s) => (

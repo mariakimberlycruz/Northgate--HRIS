@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { request } from "../api";
-import { Confirm, Dialog, Form, SubNav, TextField, statusLabel, useAction, StatusPill, IconAction } from "../kit";
+import { Confirm, Dialog, Form, SubNav, TextField, statusLabel, useAction, StatusPill, IconAction, AddButton } from "../kit";
 import { Card, DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
 
 // The integration screens (an owner only): API keys for other systems to read or write on the company's behalf, and webhooks that tell another
@@ -58,11 +58,14 @@ export function ApiKeysPage() {
   const act = useAction();
   return (
     <>
-      <PageHeading
-        info={<p>An API key lets another system read, or read and change, parts of the company's records. A key never sees government numbers, bank accounts or salaries. Give each system its own key and only the scopes it needs.</p>}
-      >
-        API keys and webhooks
-      </PageHeading>
+      <div className="page-head">
+        <PageHeading
+          info={<p>An API key lets another system read, or read and change, parts of the company's records. A key never sees government numbers, bank accounts or salaries. Give each system its own key and only the scopes it needs.</p>}
+        >
+          API keys and webhooks
+        </PageHeading>
+        <AddButton label="New API key" onClick={() => setCreating(true)} />
+      </div>
       <SubNav label="Integration" items={NAV} current="keys" />
       {clients.loading ? <Loading what="API keys" /> : <ErrorNote error={clients.error} />}
       <ErrorNote error={act.error} />
@@ -108,9 +111,6 @@ export function ApiKeysPage() {
           </tbody>
         </DataTable>
       ) : null}
-      <button type="button" className="primary" onClick={() => setCreating(true)}>
-        New API key…
-      </button>
       {creating ? <NewKey onClose={() => setCreating(false)} onDone={(key) => { setCreating(false); clients.reload(); setShown(key); }} /> : null}
       {shown ? <ShownOnce title="Your new API key" label="key" value={shown} onClose={() => setShown(null)} /> : null}
       {revoking ? (
@@ -214,20 +214,23 @@ export function WebhooksPage() {
   const nameOf = (id: string) => eps.data?.items.find((e) => e.id === id)?.name ?? "(removed)";
   return (
     <>
-      <PageHeading
-        info={
-          <>
-            <p>A webhook tells another system, at an address you give, when something happens (for example an employee is created).</p>
-            <ul>
-              <li>Each message is signed with the endpoint's secret so the other system can check it came from here.</li>
-              <li>Only https addresses on the public internet are accepted.</li>
-              <li>A message that fails is tried again after 1, 5, 30 minutes, 2 and 6 hours, six tries in all.</li>
-            </ul>
-          </>
-        }
-      >
-        Webhooks
-      </PageHeading>
+      <div className="page-head">
+        <PageHeading
+          info={
+            <>
+              <p>A webhook tells another system, at an address you give, when something happens (for example an employee is created).</p>
+              <ul>
+                <li>Each message is signed with the endpoint's secret so the other system can check it came from here.</li>
+                <li>Only https addresses on the public internet are accepted.</li>
+                <li>A message that fails is tried again after 1, 5, 30 minutes, 2 and 6 hours, six tries in all.</li>
+              </ul>
+            </>
+          }
+        >
+          Webhooks
+        </PageHeading>
+        <AddButton label="New webhook" onClick={() => setCreating(true)} />
+      </div>
       <SubNav label="Integration" items={NAV} current="webhooks" />
       <ErrorNote error={act.error} />
       <Status message={act.done} />
@@ -274,9 +277,6 @@ export function WebhooksPage() {
           </tbody>
         </DataTable>
       ) : null}
-      <button type="button" className="primary" onClick={() => setCreating(true)}>
-        New webhook…
-      </button>
 
       <Card title="Recent deliveries">
         {dels.loading ? <Loading what="deliveries" /> : <ErrorNote error={dels.error} />}

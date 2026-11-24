@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { Icon } from "../icons";
 import { request, qs, type Me } from "../api";
-import { Confirm, Dialog, Form, Pager, SelectField, SubNav, TextField, statusLabel, useAction, StatusPill } from "../kit";
+import { Confirm, Dialog, Form, Pager, SelectField, SubNav, TextField, statusLabel, useAction, StatusPill, AddButton, IconAction } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, todayIso, useLoad } from "../ui";
 import { nameIn, orgLabel, readBase64, useDebounced, useOrg, useTimeout, type OrgItem, type OrgLists } from "./shared";
 
@@ -120,10 +120,7 @@ export function EmployeeListPage({ me }: { me: Me }) {
               <Icon name="upload" />
               Import from CSV
             </a>
-            <a className="button primary" href="#/people/new">
-              <Icon name="plus" />
-              New employee
-            </a>
+            <AddButton label="New employee" href="#/people/new" />
           </div>
         ) : null}
       </div>
@@ -241,9 +238,7 @@ export function EmployeeNewPage({ me }: { me: Me }) {
 
   const addLink = (kind: "department" | "position") =>
     canAddOrg ? (
-      <button type="button" className="add-link" onClick={() => setAdding(kind)} aria-label={kind === "department" ? "New department" : "New position"}>
-        + New
-      </button>
+      <IconAction icon="plus" label={kind === "department" ? "New department" : "New position"} onClick={() => setAdding(kind)} />
     ) : null;
   const managers = (people.data?.items ?? []).map((p) => ({ value: p.id, label: `${fullName(p)} (${p.employeeNo})` }));
   const loginOn = Boolean(accounts.data?.autoCreate);
@@ -956,9 +951,7 @@ function ChangeDialog({ emp, org: orgIn, people, canAddOrg = false, onClose, onS
   const managerNow = cur?.managerEmployeeId ? people.find((p) => p.id === cur.managerEmployeeId) : undefined;
   const addLink = (kind: "department" | "position") =>
     canAddOrg ? (
-      <button type="button" className="add-link" onClick={() => setAdding(kind)} aria-label={kind === "department" ? "New department" : "New position"}>
-        + New
-      </button>
+      <IconAction icon="plus" label={kind === "department" ? "New department" : "New position"} onClick={() => setAdding(kind)} />
     ) : null;
   return (
     <Dialog title="Record a change" onClose={onClose}>
