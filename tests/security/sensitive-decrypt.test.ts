@@ -22,6 +22,7 @@ const sources = [...walk(join(ROOT, "platform")), ...walk(join(ROOT, "apps")), .
 /** Every place that decrypts, with how many times and why it is allowed. */
 const ALLOWED: Record<string, { calls: number; why: string }> = {
   "platform/audit/src/sensitive-reader.ts": { calls: 1, why: "THE reader: checks field rules, logs one access row" },
+  "platform/documents/src/coe.ts": { calls: 1, why: "a certificate file (an attached document or an issued certificate, D284): only for HR (coe.manage) or the requester (others get 404), every opening logged, checksum checked; the salary it names (basic_rate_enc, salary_enc) is read only through the sensitive reader" },
   "platform/documents/src/service.ts": { calls: 1, why: "document bytes, after a signed link and a person check, logged" },
   "platform/hr/src/employees.ts": { calls: 1, why: "carries an existing bank account into a new compensation row (decrypt and re-encrypt, never returned or logged); the request already needs compensation.manage" },
   "platform/identity/src/auth.ts": { calls: 2, why: "the person's own TOTP secret during sign-in and enrolment" },

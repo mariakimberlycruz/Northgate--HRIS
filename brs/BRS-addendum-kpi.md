@@ -225,7 +225,7 @@ All tests use fake data only.
 | **K2** | Cycles, scorecard generation, goal setting (employee-entered KPIs with details and files), `performance.goals` workflow, notifications | **Done 2026-11-24** (3449c7a): AC-K01 (to in_progress), AC-K03, AC-K09, AC-K12 green |
 | **K3** | Self → HR → manager → HR evaluation order, HR self-evaluation setting and waive, HR screening and final review queues (with bulk send), system KPIs, finalize/lock, reopen, acknowledgement, scheduler jobs | **Done 2026-11-24** (3449c7a): AC-K01 full, AC-K05, AC-K06, AC-K08, AC-K11 green |
 | **K4** | Web screens (HR, manager, employee) and reports | **Done 2026-11-24** (a60bc72): AC-K10 (web) green |
-| **K5** | Phone screens, privacy export/erasure hooks, docs (data dictionary, OpenAPI, walkthrough) | **Done 2026-11-24** except one pre-existing failure (see progress.md): AC-K10 (phone) green; full suite green |
+| **K5** | Phone screens, privacy export/erasure hooks, docs (data dictionary, OpenAPI, walkthrough) | **Done 2026-11-24** (the pre-existing coe.ts check resolved in D314): AC-K10 (phone) green; full suite green |
 
 **Cut order:** (1) check-ins, (2) system KPIs (keep manual), (3) phone manager scoring (keep web), (4) reports beyond completion status.
 **Never cut:** weight validation, lock immutability, audit in-transaction, privacy scope, RLS.
