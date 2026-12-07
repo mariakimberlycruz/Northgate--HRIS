@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode, type MouseEvent as ReactMouseEvent } from "react";
 import { Dialog, StatusPill, statusLabel, IconAction, AddButton } from "./kit";
 import { ApiError, changeStartingPassword, download, leaveAmount, login, request, type Announcement, type BalanceLine, type DirectoryItem, type LeaveRequest, type Me, type Notice, type Payslip, type Task } from "./api";
 import { demoCode, DevSignIn } from "./devsignin";
@@ -23,6 +23,32 @@ import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, messageO
 // Sign in
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** The sign-in backdrop: the HRIS logo and a calm background on the left (wide screens), the form card on the right. Drawn in CSS and inline SVG only (the page policy allows no outside images). */
+function AuthShell({ children }: { children: ReactNode }) {
+  return (
+    <div className="auth">
+      <aside className="auth-art" aria-hidden="true">
+        <svg className="auth-pattern" viewBox="0 0 800 800" preserveAspectRatio="xMidYMid slice" focusable="false">
+          <g fill="none" stroke="#fff" strokeOpacity="0.09" strokeWidth="1.5">
+            <circle cx="140" cy="180" r="120" /><circle cx="140" cy="180" r="220" /><circle cx="140" cy="180" r="320" />
+            <circle cx="700" cy="680" r="140" /><circle cx="700" cy="680" r="260" /><circle cx="700" cy="680" r="380" />
+          </g>
+          <g fill="#fff" fillOpacity="0.12"><circle cx="560" cy="150" r="5" /><circle cx="620" cy="230" r="3" /><circle cx="90" cy="560" r="4" /><circle cx="250" cy="680" r="3" /><circle cx="420" cy="420" r="3" /></g>
+        </svg>
+        <div className="auth-art-inner">
+          <img src="/icon.svg" alt="" width="72" height="72" className="auth-logo" />
+          <p className="auth-name">Northgate HRIS</p>
+          <p className="auth-tag">People, time and pay in one place.</p>
+        </div>
+      </aside>
+      <div className="auth-form">
+        <img src="/icon.svg" alt="Northgate HRIS" width="48" height="48" className="auth-logo-sm" />
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /** After signing in with the company's starting password (D239): the person chooses their own before anything else. */
 function ChooseOwnPassword({ onEnroll }: { onEnroll: () => void }) {
   const [pw, setPw] = useState("");
@@ -44,6 +70,7 @@ function ChooseOwnPassword({ onEnroll }: { onEnroll: () => void }) {
     }
   }
   return (
+    <AuthShell>
     <main id="main" className="login">
       <PageHeading>Choose your own password</PageHeading>
       <p className="muted">You signed in with your company's starting password. Choose a password only you know; you will use it from now on.</p>
@@ -60,6 +87,7 @@ function ChooseOwnPassword({ onEnroll }: { onEnroll: () => void }) {
         </button>
       </form>
     </main>
+    </AuthShell>
   );
 }
 
@@ -115,6 +143,7 @@ export function LoginPage() {
   if (enrolling) return <Enrollment />;
   if (choosingPassword) return <ChooseOwnPassword onEnroll={() => { setChoosingPassword(false); setEnrolling(true); }} />;
   return (
+    <AuthShell>
     <main id="main" className="login">
       <PageHeading>Sign in to Northgate HRIS</PageHeading>
       <form onSubmit={submit} noValidate>
@@ -137,6 +166,7 @@ export function LoginPage() {
           {busy ? "Signing in…" : "Sign in"}
         </button>
       </form>
+      <p className="muted"><a href="/download.html">Get the app for your phone or computer</a></p>
       {import.meta.env.DEV && import.meta.env["VITE_DEMO_PASSWORD"] ? (
         <DevSignIn
           busy={busy}
@@ -161,6 +191,7 @@ export function LoginPage() {
         />
       ) : null}
     </main>
+    </AuthShell>
   );
 }
 
