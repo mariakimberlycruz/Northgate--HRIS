@@ -95,6 +95,8 @@ beforeAll(async () => {
   targets["/v1/attendance/schedule-changes/{id}/cancel"] = bSched.id;
   targets["/v1/attendance/employees/{id}/schedule"] = bLeaveEmp;
   targets["/v1/attendance/shifts/{id}"] = bShift.id; // D277: editing B's shift
+  // D317: B's biometric device (the serial is made up and unique to this run)
+  targets["/v1/attendance/devices/{id}"] = (await ctx.services.biometric.create(B.tenantId, bOwnerP, { serialNo: `ISO${Date.now().toString(36).toUpperCase()}`, name: "B gate" })).id;
   targets["/v1/employees/{id}/swap-with-manager"] = bLeaveEmp; // D247: a person of tenant B
   // payroll objects that belong to tenant B: a pay group, a pay component, a run, an adjustment and a loan
   const bGroup = await ctx.services.payroll.createGroup(B.tenantId, bOwnerP, { code: "BGRP", name: "B group", frequency: "monthly", hoursPerDay: "8" });

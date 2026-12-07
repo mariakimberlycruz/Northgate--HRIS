@@ -2,7 +2,7 @@ import { createKms, type EmailAdapter, type KmsAdapter, type KmsOptions, type Km
 import { AuditChainVerifier, AuditViewer, SensitiveReader } from "@northgate/platform-audit";
 import { Db, systemClock, type Clock } from "@northgate/platform-db";
 import { CoeService, DocumentService, DocumentSettingsService } from "@northgate/platform-documents";
-import { AttendanceService } from "@northgate/platform-attendance";
+import { AttendanceService, BiometricDeviceService } from "@northgate/platform-attendance";
 import { LeaveService } from "@northgate/platform-leave";
 import { IntegrationService, type WebhookTransport } from "@northgate/platform-integration";
 import { PayrollOutputsService, PayrollService } from "@northgate/platform-payroll";
@@ -88,6 +88,8 @@ export interface Services {
   rules: RuleService;
   leave: LeaveService;
   attendance: AttendanceService;
+  /** Biometric devices pushing punches over ADMS (D317). */
+  biometric: BiometricDeviceService;
   payroll: PayrollService;
   payrollOutputs: PayrollOutputsService;
   reporting: ReportingService;
@@ -160,6 +162,7 @@ export function buildServices(o: ServicesOptions): Services {
     rules,
     leave: new LeaveService({ db, clock, workflow, rules }),
     attendance,
+    biometric: new BiometricDeviceService({ db, clock, attendance }),
     payroll: new PayrollService({ db, clock, sensitive, rules, attendance }),
     payrollOutputs: new PayrollOutputsService({ db, clock, sensitive, cipher, storage: o.storage ?? null }),
     reporting: new ReportingService({ db, clock, sensitive, cipher, storage: o.storage ?? null, loadPrincipal: (t, u) => access.loadPrincipal(t, u) }),

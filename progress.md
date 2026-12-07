@@ -775,3 +775,30 @@ Same day, later: (1) Payslip layout: the demo's six paid runs had payslips made 
 
 ## KPI screens polished (2026-11-24, D315)
 - ui-polish-pro on the KPI screens: scorecard (file chips + attach icon, scoring help behind "i", Withdraw as outline, one-line check-in note), HR toolbar on one row with export icon, setup next step + More menu, phone attach icon. Screenshots at 1440/768/390 in outputs/ui-upgrade/kpi-polish/. Found and fixed during the check: the hidden file inputs needed a label (keyboard check), and on phones the export icon took a row of its own. KPI e2e + a11y 66/66, web and app type-check, eslint clean.
+- **DPO gets their own KPI scorecard (D316).** `performance.self` (own) added to `data_protection_officer` in `platform/identity/src/rbac.ts`; new test in `rbac.test.ts` (every staff role has own KPI only; the DPO has none of the KPI manage/view-all/review rights). Identity tests 12/12, typecheck clean. User roles guide (outputs/user-roles, artifact) updated. Not committed.
+
+## Test-in-production preparation (2026-11-26, D318)
+- Added ROLE `bootstrap-company` (clean tenant + owner kimcruz019@gmail.com, idempotent), `.env.production.example`, docs/runbooks/deploy-cpanel.md, cPanel `.htaccess`, public `/download.html` (Android APK link, TestFlight button, iPhone Add-to-Home-Screen steps, PWA install) and a sign-in page link. API and web type-check clean; the web production build includes all of it.
+- Not done: demo database NOT wiped (Docker not running); no APK or iOS build (needs the owner's Expo / Apple accounts); nothing deployed; web e2e/a11y tests not re-run (need Docker Postgres); not committed (the working tree also holds the parallel biometric-device work).
+
+## Vendor-neutral biometrics (2026-11-27, D319)
+- Migration 0035, `ingest()` extracted in platform/attendance/src/devices.ts, `scanInstant`, `POST /v1/devices/ingest`, token rotation, docs/biometric-integration.md. Tests added: platform/attendance/src/devices.test.ts (unit, passes with adms.test.ts: 10/10) and a generic section in tests/integration/biometric-devices.test.ts (NOT run: Docker/Postgres not available). eslint clean; attendance and api type-check clean.
+- Not done: HR devices screen (API only), on-site bridge, CSV import, any real-device test. Nothing committed (shares the working tree with the unfinished ADMS work, D317).
+
+## HR Biometric devices screen (2026-11-27, D320)
+- apps/web/src/staff/devices.tsx and route in staff/routes.tsx; e2e test apps/web/e2e/devices.test.tsx (add ADMS and generic devices, token shown once, waiting ID given to a person becomes a punch, switch off/on, token replaced, hidden from employees, axe on page and dialogs).
+- Checked: web type-check clean, eslint clean, production build succeeds. NOT run: the e2e test and the earlier D319 integration tests (no Docker/Postgres), and no real-browser look at 390 / 1440 px.
+- Not committed (shared working tree with D317/D319 and the test-in-prod work).
+
+## On-site bridge (2026-11-27, D321)
+- tools/bridge: bridge.mjs (run, once, check, drivers), lib/ (engine, config, state, sender, mapping, time, http with Digest, drivers file/http/registry), examples/, README.md. docs/biometric-integration.md updated.
+- Tests: tests/bridge/bridge.test.ts 19/19 (run with a temporary vitest config that drops the Postgres global setup; the normal run needs Docker). Found and fixed by the examples test: device names with brackets were wrongly refused. eslint clean.
+- Not done: a binary-protocol driver (ZKTeco 4370), a Windows service installer, auto-update, any test against a real device or a running Northgate (Docker not available). Nothing committed.
+
+## Demo videos, computer and phone (2026-12-07)
+- Owner: "run this and make demo video both mobile and web". New dev-only script scripts/demo-video.mjs (Chrome DevTools screencast, cursor and captions drawn on the page, ffmpeg to H.264; navigates and scrolls only, submits nothing, so the demo data is unchanged). Output in outputs/demo/video/: northgate-demo-web.mp4 (1440x900, about 1 min 49 s: Ana employee, Ben manager, Olivia HR/owner) and northgate-demo-mobile.mp4 (390x844 phone with bottom tabs, about 1 min 10 s). Both start and end with a "demo data" card.
+- Found and fixed while checking the phone video: a page-body link to the same route sat under the top bar after scrolling, so a tap hit the theme button; the script now taps only real menu links (nav) and checks what is under the finger.
+- To run it the demo stack had to be started: the hris-desktop containers were stopped, and Postgres would not start on host port 55433 (Windows blocks it). Recreated only the postgres container on host port 55633 with the same volume (hris-desktop_pgdata, data kept); the app containers talk to it over the Docker network, so nothing else changed. Web dev server started on :5181 against the API on :3100.
+- Not done: the native Expo app (apps/mobile) was not recorded (needs a device or emulator); the phone video is the website in a 390 px phone view. Nothing committed.
+
+- Approve all (D316): apps/web/src/staff/approve-all.tsx, used on Approvals, Time requests and Leave calendar. Typecheck clean. Not run: web tests (they need Postgres, which refused the login in this session) and no browser check. Nothing committed.

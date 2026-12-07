@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Northgate HRIS Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: the real product, calm and exact — an HR/payroll tool demoed to buyers.
+   IDEA: the app itself on a laptop and a phone, side by side, sharing one live data set.
+   PICTURE: the two working shells; nothing drawn around them but the demo controls.
+   COLOUR and TYPE: Northgate brand — navy #0F1B33, teal #0F7B6C / mint #2BC4A9, violet #8B8DF8; Inter + JetBrains Mono labels.
+   LAYOUT: control bar, then browser frame + phone frame; stacks below 1100px. */
+:root{color-scheme:light dark;
+--bg:light-dark(#E9EDF3,#070C18);--app:light-dark(#F4F6F9,#0B1222);--card:light-dark(#fff,#111A2E);--ink:light-dark(#0F1B33,#E6EAF2);--mut:light-dark(#5B6479,#93A0B8);--line:light-dark(#E3E7EE,#22304A);
+--pri:light-dark(#0F7B6C,#2BC4A9);--pri-ink:light-dark(#fff,#062A24);--pri-soft:light-dark(#E3F3F0,#0F2E2B);
+--amb:light-dark(#9A6412,#F2B84B);--amb-soft:light-dark(#FBF1DE,#2E2414);--red:light-dark(#B42318,#F07167);--red-soft:light-dark(#FDECEA,#2E1719);--vio:light-dark(#4F52C9,#8B8DF8);--vio-soft:light-dark(#ECECFD,#1D1F44);
+--mono:"JetBrains Mono",ui-monospace,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:14px max(3vw,14px);background:#0F1B33;color:#E6EAF2}
+.bar h1{font-size:17px;margin:0;font-weight:600;display:flex;align-items:center;gap:10px;margin-inline-end:auto}
+.bar h1 small{font-weight:400;color:#93A0B8;font-size:13px}
+.seg{display:flex;background:#1A2742;border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+.seg button{border:0;background:none;padding:7px 12px;border-radius:8px;cursor:pointer;font-size:13px;color:#C9D2E3;min-height:36px}
+.seg button.on{background:#2BC4A9;color:#062A24;font-weight:600}
+.bar label{font-size:12px;color:#93A0B8;display:flex;align-items:center;gap:8px}
+.bar select{background:#1A2742;border:1px solid #2A3A5C;border-radius:8px;padding:7px 10px;color:#fff;font-size:14px;min-height:36px}
+.note{padding:8px max(3vw,14px);font-size:13px;color:var(--mut);background:var(--app);border-bottom:1px solid var(--line)}
+.stage{display:flex;gap:28px;align-items:flex-start;justify-content:center;padding:24px max(2vw,12px) 40px}
+.stage.v-web .phone,.stage.v-mob .browser{display:none}
+.browser{flex:1;max-width:1280px;border-radius:12px;overflow:hidden;box-shadow:0 20px 50px -20px #0F1B3366;border:1px solid var(--line);background:var(--app)}
+.chrome{display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+.chrome i{width:11px;height:11px;border-radius:50%;background:#F07167}.chrome i:nth-child(2){background:#F2B84B}.chrome i:nth-child(3){background:#2BC4A9}
+.chrome span{flex:1;margin-inline-start:10px;background:var(--app);border-radius:7px;padding:4px 12px;font:12px var(--mono);color:var(--mut);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.phone{flex:none;width:390px;max-width:100%;border-radius:46px;padding:12px;background:#0F1B33;box-shadow:0 30px 60px -25px #0F1B3399}
+.phone .scrn{border-radius:36px;overflow:hidden;height:800px;display:flex;flex-direction:column;background:var(--app);position:relative}
+.notch{height:30px;display:flex;justify-content:space-between;align-items:center;padding:0 26px;font:600 12px Inter;background:var(--card)}
+.scrn>.sh{flex:1;min-height:0;height:auto}
+.notch b{width:90px;height:22px;background:#0F1B33;border-radius:12px}
+@media(max-width:1100px){.stage{flex-direction:column;align-items:center}.browser{width:100%}}
+@media(max-width:430px){.phone{padding:6px;border-radius:30px}.phone .scrn{border-radius:26px;height:720px}.notch{display:none}}
+</style>
+<header class="bar">
+  <h1><svg width="30" height="30" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="116" fill="#1A2742"/><g transform="translate(106,112) scale(1.25)"><rect x="24" y="40" width="36" height="184" rx="18" fill="#fff"/><rect x="180" y="40" width="36" height="184" rx="18" fill="#fff"/><polyline points="42,158 120,98 198,158" fill="none" stroke="#2BC4A9" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/><circle cx="120" cy="36" r="20" fill="#8B8DF8"/></g></svg>Northgate HRIS <small>interactive demo · web and mobile</small></h1>
+  <div class="seg" role="group" aria-label="View"><button data-a="view" data-v="both" class="on">Web + phone</button><button data-a="view" data-v="web">Web</button><button data-a="view" data-v="mob">Phone</button></div>
+  <label>Signed in as <select id="who" aria-label="Signed in as"></select></label>
+  <div class="seg" role="group" aria-label="Theme"><button data-a="theme" data-v="light" class="on">Light</button><button data-a="theme" data-v="dark">Dark</button></div>
+</header>
+<div class="note">Everything here is made up: Acme Demo Corporation, its 14 people, their pay and IDs. Deductions use simple sample rules, not verified SSS, PhilHealth, Pag-IBIG or BIR rates. Both screens share one data set, so an approval on the web shows on the phone at once. Changes reset when you reload.</div>
+
+<style>
+.sh{display:flex;flex-direction:column;height:100%;min-height:0}
+.top{display:flex;align-items:center;gap:10px;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+.crumb{font:13px var(--mono);color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.crumb b{color:var(--ink);font-weight:600}
+.pill{font:600 11px var(--mono);letter-spacing:.02em;padding:3px 8px;border-radius:6px;background:var(--amb-soft);color:var(--amb);border:1px solid color-mix(in srgb,var(--amb) 35%,transparent);white-space:nowrap}
+.sp{flex:1}
+.ib{position:relative;border:1px solid var(--line);background:var(--card);border-radius:10px;width:38px;height:38px;display:grid;place-items:center;cursor:pointer}
+.ib em{position:absolute;top:-6px;right:-6px;background:var(--amb);color:#fff;font:600 11px Inter;font-style:normal;border-radius:9px;min-width:18px;height:18px;display:grid;place-items:center;padding:0 4px}
+.av{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);display:grid;place-items:center;font:600 12px var(--mono);background:var(--app);flex:none}
+.body{display:flex;flex:1;min-height:0}
+.side{width:96px;flex:none;background:var(--card);border-right:1px solid var(--line);padding:10px 6px;overflow:auto}
+.side button{display:flex;flex-direction:column;align-items:center;gap:3px;width:100%;border:0;background:none;padding:9px 2px;border-radius:10px;font-size:11.5px;color:var(--mut);cursor:pointer;position:relative}
+.side button.on{background:var(--pri-soft);color:var(--pri);font-weight:600}
+.side em,.tabs em{position:absolute;top:4px;right:18px;background:var(--amb);color:#fff;font:600 10px Inter;font-style:normal;border-radius:8px;min-width:16px;height:16px;display:grid;place-items:center}
+.main{flex:1;overflow:auto;padding:22px clamp(14px,2.5vw,28px) 40px;container-type:inline-size}
+.web .main{height:760px}
+.mob .main{padding:14px 12px 24px}
+.tabs{display:flex;background:var(--card);border-top:1px solid var(--line);padding:6px 4px 14px}
+.tabs button{flex:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--mut);padding:6px 0;cursor:pointer;position:relative;min-height:48px}
+.tabs button.on{color:var(--pri);font-weight:600}
+.tabs em{right:calc(50% - 22px)}
+</style>
+<main class="stage" id="stage">
+  <section class="browser" aria-label="Web app"><div class="chrome"><i></i><i></i><i></i><span id="url">https://acme-demo.northgate-hris.app/</span></div><div id="web" class="sh web" data-sh="web"></div></section>
+  <section class="phone" aria-label="Phone app"><div class="scrn"><div class="notch"><span id="ptime">9:41</span><b></b><span>5G ▮▮▮</span></div><div id="mob" class="sh mob" data-sh="mob"></div></div></section>
+</main>
+
+<style>
+h2{font-size:24px;line-height:1.15;margin:0 0 4px;letter-spacing:-.01em}
+.sub{color:var(--mut);font:12.5px var(--mono);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.card h3{font-size:16px;margin:0 0 10px;display:flex;align-items:center;gap:8px}.card h3 a{margin-inline-start:auto;font:12px var(--mono);color:var(--pri);cursor:pointer;text-decoration:underline}
+.lbl{font:600 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.g{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));margin-bottom:14px}
+.g2{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
+.g .card{margin:0}
+.kpi b{display:block;font:600 30px/1.1 var(--mono);margin:6px 0 2px}.kpi small{font:12px var(--mono);color:var(--mut)}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:9px;padding:8px 14px;font-weight:600;font-size:14px;cursor:pointer;min-height:40px;white-space:nowrap}
+.btn.p{background:var(--pri);color:var(--pri-ink);border-color:var(--pri)}
+.btn.d{color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,transparent)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}.row:first-of-type{border-top:0}
+.row{flex-wrap:wrap}.row .who{flex:1 1 200px}.row .who b{font-weight:600}.row .who div{color:var(--mut);font-size:13.5px}
+.tag{font:600 10.5px var(--mono);letter-spacing:.05em;text-transform:uppercase;padding:2px 7px;border-radius:5px;margin-inline-end:6px;white-space:nowrap}
+.t-leave{background:var(--vio-soft);color:var(--vio)}.t-overtime,.t-late,.t-pending{background:var(--amb-soft);color:var(--amb)}.t-correction{background:var(--vio-soft);color:var(--vio)}
+.t-due,.t-absent,.t-declined,.t-missing{background:var(--red-soft);color:var(--red)}.t-approved,.t-ok,.t-present{background:var(--pri-soft);color:var(--pri)}
+.urg{box-shadow:inset 3px 0 0 var(--red);padding-inline-start:10px}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl th{text-align:start;font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--mut);padding:8px 6px;border-bottom:1px solid var(--line)}
+.tbl td{padding:10px 6px;border-bottom:1px solid var(--line)}.tbl .n{text-align:right;font-family:var(--mono);white-space:nowrap}.tbl tr[data-a]{cursor:pointer}.tbl tr[data-a]:hover td{background:var(--app)}
+.inp{width:100%;border:1px solid var(--line);background:var(--app);border-radius:9px;padding:9px 12px;font-size:16px;min-height:42px}
+.pipe{display:flex;align-items:center;margin:6px 0 16px;overflow-x:auto;padding-bottom:4px}
+.pipe div{display:flex;flex-direction:column;align-items:center;gap:4px;font:12px var(--mono);color:var(--mut);flex:none;width:76px}
+.pipe i{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-style:normal;font-size:12px;color:var(--pri-ink)}
+.pipe .dn i{background:var(--pri);border-color:var(--pri)}.pipe .dn{color:var(--ink)}
+.pipe .cu i{border-color:var(--amb);box-shadow:inset 0 0 0 4px var(--card),inset 0 0 0 12px var(--amb)}.pipe .cu{color:var(--amb);font-weight:600}
+.pipe hr{flex:1;min-width:14px;border:0;border-top:2px solid var(--line);margin:0 -14px 18px}.pipe hr.dn{border-color:var(--pri)}
+.warn{background:var(--amb-soft);color:var(--amb);border-radius:10px;padding:9px 12px;font-size:13.5px;margin-bottom:14px}
+.big{font:600 clamp(36px,9cqi,56px)/1 var(--mono);letter-spacing:-.02em;margin:4px 0}
+.bal{display:flex;gap:10px;align-items:center;margin:8px 0}.bal span{width:90px;font-size:13.5px}.bal div{flex:1;height:10px;background:var(--app);border-radius:5px;overflow:hidden;border:1px solid var(--line)}.bal div i{display:block;height:100%;background:var(--pri)}.bal b{font:600 13px var(--mono);width:64px;text-align:right}
+.donut{display:flex;gap:16px;align-items:center;flex-wrap:wrap}.donut ul{list-style:none;margin:0;padding:0;font:13px var(--mono)}.donut li{display:flex;gap:8px;align-items:center;margin:4px 0}.donut li i{width:10px;height:10px;border-radius:3px}
+.mask{font-family:var(--mono);letter-spacing:.04em}
+.lnk{color:var(--pri);background:none;border:0;padding:0;cursor:pointer;font-weight:600;text-decoration:underline}
+.log{font:12.5px/1.9 var(--mono);background:var(--app);border-radius:10px;padding:8px 12px;max-height:210px;overflow:auto}.log div{display:flex;gap:14px}.log span{color:var(--mut);width:48px;flex:none}.log b{color:var(--pri);font-weight:600}
+.dl{display:grid;grid-template-columns:150px 1fr auto;gap:10px 12px;align-items:center;font-size:14px}.dl dt{color:var(--mut)}.dl dd{margin:0}
+.empty{color:var(--mut);text-align:center;padding:20px 0;font-size:14px}
+@container (max-width:560px){.g{grid-template-columns:1fr 1fr}.kpi b{font-size:24px}.hm{display:none}.dl{grid-template-columns:1fr auto}.dl dt{grid-column:1/-1;margin-bottom:-8px;font-size:12.5px}h2{font-size:21px}.row{flex-wrap:wrap}.row .btns{width:100%}.row .btns .btn{flex:1}}
+</style>
+
+<style>
+.ov{position:fixed;inset:0;background:#0F1B3399;display:none;place-items:center;padding:16px;z-index:9}.ov.on{display:grid}
+.mod{background:var(--card);border-radius:16px;width:min(480px,100%);max-height:90vh;overflow:auto;padding:20px;box-shadow:0 30px 60px -20px #000a}
+.mod h3{margin:0 0 6px;font-size:19px}.mod p{color:var(--mut);margin:0 0 14px;font-size:14px}
+.mod label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
+.mod .btns{justify-content:flex-end;margin-top:18px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(80px);background:#0F1B33;color:#fff;padding:11px 18px;border-radius:10px;font-size:14px;transition:transform .25s;z-index:10;max-width:92vw}
+.toast.on{transform:translateX(-50%) translateY(0)}
+</style>
+<div class="ov" id="ov" data-a="bg"><div class="mod" id="mod" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const ICON={grid:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',home:'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',clock:'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2',leave:'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',check:'M4 4h16v16H4zM8 12l3 3 5-6',slip:'M6 3h9l3 3v15H6zM9 9h6M9 13h6M9 17h4',people:'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 12 0v1M16 3.5a4 4 0 0 1 0 7.5M22 21v-1a6 6 0 0 0-4-5.6',pay:'M3 6h18v12H3zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 9v.01M18 15v.01',bell:'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',att:'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',more:'M4 7h16M4 12h16M4 17h16',back:'M15 5l-7 7 7 7'};
+const ic=(n,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const peso=n=>'₱'+n.toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
+const ini=n=>n.split(' ').filter(w=>w[0]===w[0].toUpperCase()).map(w=>w[0]).slice(0,2).join('');
+const r2=n=>Math.round(n*100)/100;
+const now=()=>new Date().toTimeString().slice(0,5);
+const fd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const fmt=s=>fd(s).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+const wdays=(a,b)=>{let n=0;for(let d=fd(a);d<=fd(b);d.setDate(d.getDate()+1)){const w=d.getDay();if(w&&w<6)n++}return n};
+
+// ---- fake data ----
+const E=[
+['e1','Olivia Santos','Executive','Chief Executive','m',150000,''],['e2','Liza Ramos','People','HR Manager','m',58000,'e1'],['e3','Paolo Cruz','Finance','Payroll Officer','m',42000,'e5'],
+['e4','Ben Aquino','Operations','Operations Manager','m',65000,'e1'],['e5','Grace Villanueva','Finance','Finance Manager','m',70000,'e1'],['e6','Rina Bautista','People','Data Protection Officer','m',55000,'e2'],
+['e7','Ana Reyes','Operations','Customer Service Lead','m',28000,'e4'],['e8','Jun Dela Cruz','Operations','Warehouse Associate','d',645,'e4'],['e9','Rey Domingo','Operations','Delivery Driver','d',610,'e4'],
+['e10','Mark Villareal','Sales','Account Executive','m',32000,'e1'],['e11','Pia Manala','Sales','Sales Associate','m',30000,'e10'],['e12','Sam Ferrer','Finance','IT Support','m',45000,'e5'],
+['e13','Nico Pascual','Operations','Warehouse Associate','d',645,'e4'],['e14','Mia Flores','People','Admin Assistant','h',95,'e2']
+].map(([id,n,dept,pos,t,rate,mgr],i)=>({id,n,dept,pos,t,rate,mgr,hired:`20${16+i%9}-0${1+i%9}-1${i%9}`,sss:`34-${5120000+i*7919}-${i%10}`,tin:`${400+i*13}-${210+i*7}-${560+i*3}`,ph:`12-${10203040+i*3331}-${i%9}`,bank:`BDO ••${String(1000+i*731).slice(-4)}`.replace('••','00-'+(4100+i*17)+'-')}));
+const byN=n=>E.find(e=>e.n===n);
+const S={me:'Liza Ramos',view:'both',route:{},hist:{},stage:1,reviewer:null,approver:null,revealed:{},
+ bal:{VL:{tot:15,used:3},SL:{tot:15,used:2}},
+ clock:{'Ana Reyes':{in:'07:56'},'Ben Aquino':{in:'08:12'},'Liza Ramos':{in:'07:48'}},
+ Q:[{id:'q1',k:'overtime',emp:'Jun Dela Cruz',d:'Dec 4, 2026 · 3h 00m after shift',r:'Truck unloading ran late',due:1,st:'pending'},
+    {id:'q2',k:'correction',emp:'Rey Domingo',d:'Time out set to 17:05 · Dec 3, 2026',r:'Forgot to clock out',due:1,st:'pending'},
+    {id:'q3',k:'leave',lt:'VL',emp:'Ana Reyes',from:'2026-12-21',to:'2026-12-22',days:2,r:'Family trip to Iloilo',st:'pending'},
+    {id:'q4',k:'leave',lt:'SL',emp:'Mark Villareal',from:'2026-12-04',to:'2026-12-04',days:1,r:'Medical certificate attached',st:'pending'},
+    {id:'q5',k:'leave',lt:'VL',emp:'Pia Manala',from:'2026-12-28',to:'2027-01-01',days:5,r:'Holiday break',st:'pending'},
+    {id:'q0',k:'leave',lt:'SL',emp:'Ana Reyes',from:'2026-10-14',to:'2026-10-15',days:2,r:'Flu',st:'approved',by:'Ben Aquino'}],
+ notes:[{to:'Ben Aquino',t:'08:30',x:'Ana Reyes asked for 2 days of vacation leave'},{to:'Ana Reyes',t:'Nov 20',x:'Your payslip for Nov 1 to 15 is ready'},{to:'Liza Ramos',t:'08:05',x:'2 requests are due today'}],
+ read:{},
+ ev:[['08:41','Paolo Cruz','computed pay run PR-2026-23 (14 people, 0 errors)'],['08:30','Ana Reyes','requested vacation leave, Dec 21 to 22'],['08:02','System','audit chain verified, unbroken'],['Yesterday','Liza Ramos','added employee Mia Flores'],['Nov 25','Grace Villanueva','locked pay run PR-2026-22']]};
+const ATT=[['Ana Reyes','07:56','present'],['Ben Aquino','08:12','late','12 min late'],['Liza Ramos','07:48','present'],['Paolo Cruz','07:59','present'],['Grace Villanueva','07:51','present'],['Olivia Santos','08:00','present'],['Rina Bautista','07:57','present'],['Jun Dela Cruz','06:58','present'],['Rey Domingo','','missing','No time-out on Dec 3'],['Mark Villareal','','leave','Sick leave'],['Pia Manala','07:58','present'],['Sam Ferrer','08:47','late','47 min late'],['Nico Pascual','','absent','No punches and no leave filed'],['Mia Flores','07:55','present']];
+const ROLES={'Liza Ramos':{r:'HR admin',web:['overview','home','people','attendance','approvals','leave','clock','payslips','notifications'],mob:['overview','people','approvals','attendance']},
+ 'Paolo Cruz':{r:'Payroll officer',web:['overview','payroll','people','home','clock','payslips','notifications'],mob:['overview','payroll','people','clock']},
+ 'Grace Villanueva':{r:'Payroll approver',web:['overview','payroll','home','payslips','notifications'],mob:['overview','payroll','payslips','home']},
+ 'Ben Aquino':{r:'Manager',web:['home','approvals','people','clock','leave','payslips','notifications'],mob:['home','approvals','clock','leave']},
+ 'Ana Reyes':{r:'Employee',web:['home','clock','leave','payslips','notifications'],mob:['home','clock','leave','payslips']}};
+const NAV={overview:['Overview','grid'],home:['My home','home'],people:['People','people'],attendance:['Attendance','att'],approvals:['Approvals','check'],leave:['Leave','leave'],clock:['Time clock','clock'],payslips:['Payslips','slip'],payroll:['Payroll','pay'],notifications:['Notifications','bell']};
+const STG=['Draft','Computed','Reviewed','Approved','Locked','Posted'];
+const LT={VL:'Vacation',SL:'Sick'};
+
+// ---- payroll (sample rules only) ----
+function slip(e,period){const gross=e.t==='m'?e.rate/2:e.t==='d'?e.rate*11:e.rate*88;const ot=e.n==='Jun Dela Cruz'&&S.Q[0].st==='approved'&&period==='cur'?r2(e.rate/8*1.25*3):0;
+ const allow=1000,sss=r2(gross*.045),ph=r2(gross*.025),hdmf=100,taxable=gross+ot-sss-ph-hdmf,tax=r2(Math.max(0,(taxable-10417)*.15));
+ return{gross,ot,allow,sss,ph,hdmf,tax,net:r2(gross+ot+allow-sss-ph-hdmf-tax)}}
+const totNet=()=>E.reduce((a,e)=>a+slip(e,'cur').net,0);
+
+// ---- helpers ----
+const me=()=>byN(S.me);
+const team=()=>S.me==='Ben Aquino'?E.filter(e=>e.mgr==='e4'):E;
+const myQ=()=>S.Q.filter(q=>q.st==='pending'&&(S.me==='Liza Ramos'||(S.me==='Ben Aquino'&&byN(q.emp).mgr==='e4')));
+const myNotes=()=>S.notes.filter(n=>n.to===S.me);
+const unread=()=>myNotes().filter(n=>!S.read[S.me+n.x]).length;
+const log=(who,what)=>S.ev.unshift([now(),who,what]);
+const note=(to,x)=>S.notes.unshift({to,t:now(),x});
+const qDesc=q=>q.k==='leave'?`${LT[q.lt]} · ${fmt(q.from)}${q.to!==q.from?' to '+fmt(q.to):''} · ${q.days} day${q.days>1?'s':''}`:q.d;
+let toastT;function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2600)}
+function modal(h){document.getElementById('mod').innerHTML=h;document.getElementById('ov').classList.add('on');setTimeout(()=>document.querySelector('#mod input,#mod select,#mod .btn.p')?.focus(),30)}
+const close=()=>document.getElementById('ov').classList.remove('on');
+
+// ---- screens (each adapts to web or phone width via container queries) ----
+const V={};
+V.overview=()=>{const q=myQ().length||S.Q.filter(x=>x.st==='pending').length,ex=ATT.filter(a=>a[2]!=='present');
+ return `<h2>Operations overview</h2><p class="sub">Mon, Dec 7, 2026 · period Nov 16 to Nov 30, 2026</p>
+ <div class="g"><div class="card kpi"><span class="lbl">Headcount</span><b>14</b><small>seats 14 / 30</small></div>
+ <div class="card kpi"><span class="lbl">Net · PR-23</span><b style="color:var(--pri)">₱${(totNet()/1000).toFixed(1)}k</b><small>${STG[S.stage].toLowerCase()}</small></div>
+ <div class="card kpi"><span class="lbl">Queue</span><b style="color:var(--amb)">${S.Q.filter(x=>x.st==='pending').length}</b><small>${S.Q.filter(x=>x.st==='pending'&&x.due).length} due today</small></div>
+ <div class="card kpi"><span class="lbl">Present now</span><b>${ATT.filter(a=>a[2]==='present'||a[2]==='late').length}</b><small>2 late · 1 absent</small></div></div>
+ ${pipeCard()}
+ <div class="g2">${S.me==='Liza Ramos'?`<div class="card"><h3>Approval queue <a data-a="go" data-v="approvals">open queue →</a></h3>${queueRows(myQ().slice(0,3))}</div>`:''}
+ <div class="card"><h3>Attendance today <a data-a="go" data-v="attendance">${S.me==='Liza Ramos'?'details →':''}</a></h3>${donut()}<div style="margin-top:10px">${ex.slice(0,4).map(a=>`<div class="row"><span class="tag t-${a[2]==='leave'?'leave':a[2]}">${a[2]}</span><div class="who"><b>${a[0]}</b><div>${a[3]||''}</div></div></div>`).join('')}</div></div>
+ <div class="card"><h3>Event stream <span class="sub" style="margin:0 0 0 auto;font-size:11px">audit chain verified</span></h3><div class="log">${S.ev.slice(0,8).map(e=>`<div><span>${esc(e[0])}</span><p style="margin:0"><b>${esc(e[1])}</b> ${esc(e[2])}</p></div>`).join('')}</div></div></div>`};
+function donut(){const c=[[ATT.filter(a=>a[2]==='present').length,'present','var(--pri)'],[2,'late','var(--amb)'],[1,'on leave','var(--vio)'],[2,'absent / missing','var(--red)']];let a=0;const tot=14,R=36,C=2*Math.PI*R;
+ return `<div class="donut"><svg width="96" height="96" viewBox="0 0 96 96" role="img" aria-label="Attendance today">${c.map(([n,,col])=>{const s=`<circle cx="48" cy="48" r="${R}" fill="none" stroke="${col}" stroke-width="14" stroke-dasharray="${C*n/tot} ${C}" stroke-dashoffset="${-C*a/tot}" transform="rotate(-90 48 48)"/>`;a+=n;return s}).join('')}</svg><ul>${c.map(([n,l,col])=>`<li><i style="background:${col}"></i>${n} ${l}</li>`).join('')}</ul></div>`}
+function pipeCard(){const pr=S.me==='Paolo Cruz',ap=S.me==='Grace Villanueva';let act='',msg='';
+ if(S.stage===1){act=`<button class="btn p" data-a="stage" ${pr?'':'disabled'}>Mark reviewed</button><button class="btn" data-a="go" data-v="payroll">Inspect run</button>`;msg=pr?'':'Only the payroll officer (Paolo Cruz) prepares this run.'}
+ else if(S.stage===2){act=`<button class="btn p" data-a="stage" ${ap?'':'disabled'}>Approve</button>`;msg=pr?'You prepared this run, so someone else must approve it.':ap?'':'Waiting for the payroll approver (Grace Villanueva).'}
+ else if(S.stage===3){act=`<button class="btn p" data-a="stage" ${ap?'':'disabled'}>Lock run…</button>`;msg=ap?'A locked run can never be changed.':'Waiting for Grace Villanueva to lock it.'}
+ else if(S.stage===4){act=`<button class="btn p" data-a="stage" ${ap?'':'disabled'}>Post and release payslips</button>`;msg=ap?'':'Waiting for Grace Villanueva to post it.'}
+ else msg='Posted. Payslips are out to all 14 people.';
+ return `<div class="card"><h3>Pipeline · PR-2026-23 <span class="sub" style="margin:0 0 0 auto;font-size:11.5px">semi-monthly · 14 people</span></h3>
+ <div class="pipe">${STG.map((s,i)=>`${i?`<hr class="${i<=S.stage?'dn':''}">`:''}<div class="${i<S.stage||S.stage===5?'dn':i===S.stage?'cu':''}"><i>${i<S.stage||S.stage===5?'✓':''}</i>${s}</div>`).join('')}</div>
+ <div class="btns">${act}<span style="color:var(--mut);font-size:13px">${msg}</span></div></div>`}
+function queueRows(list){if(!list.length)return '<div class="empty">Nothing waiting. Nice.</div>';
+ return list.map(q=>`<div class="row ${q.due?'urg':''}"><div class="av">${ini(q.emp)}</div><div class="who"><span class="tag t-${q.k}">${q.k}</span>${q.due?'<span class="tag t-due">due today</span>':''}<b>${q.emp}</b><div>${qDesc(q)}</div><div>Reason: ${esc(q.r)}</div></div>
+ <div class="btns"><button class="btn p" data-a="approve" data-v="${q.id}">Approve</button><button class="btn" data-a="decline" data-v="${q.id}">Decline</button></div></div>`).join('')}
+V.approvals=()=>`<h2>Approvals</h2><p class="sub">${myQ().length} waiting for you · you cannot approve your own requests</p><div class="card">${queueRows(myQ())}</div>
+ <div class="card"><h3>Recently decided</h3>${S.Q.filter(q=>q.st!=='pending').map(q=>`<div class="row"><span class="tag t-${q.st}">${q.st}</span><div class="who"><b>${q.emp}</b><div>${qDesc(q)} · by ${q.by}</div></div></div>`).join('')||'<div class="empty">None yet</div>'}</div>`;
+V.home=()=>{const m=me(),c=S.clock[S.me]||{},mine=S.Q.filter(q=>q.emp===S.me&&q.k==='leave'),ps=slips()[0];
+ return `<h2>Good morning, ${m.n.split(' ')[0]}</h2><p class="sub">${m.pos} · ${m.dept} · Mon, Dec 7, 2026</p>
+ <div class="g"><div class="card"><span class="lbl">Time clock</span><div class="big" data-live>--:--</div><p style="margin:0 0 10px;color:var(--mut);font-size:13.5px">${c.in?`Clocked in at ${c.in}${c.out?`, out at ${c.out}`:''}`:'Not clocked in yet'}</p>${clockBtn()}</div>
+ <div class="card"><span class="lbl">Leave balance</span>${bals()}<button class="btn" data-a="reqLeave" style="margin-top:6px">Request leave</button></div>
+ <div class="card"><span class="lbl">Latest payslip</span><div class="big" style="font-size:30px;margin:10px 0 4px">${peso(slip(m,ps.p).net)}</div><p style="margin:0 0 10px;color:var(--mut);font-size:13.5px">${ps.l} · paid ${ps.d}</p><button class="btn" data-a="slip" data-v="${m.id}|${ps.p}">View payslip</button></div></div>
+ <div class="card"><h3>My requests</h3>${mine.map(q=>`<div class="row"><span class="tag t-${q.st}">${q.st}</span><div class="who"><b>${LT[q.lt]} leave</b><div>${qDesc(q)}${q.by?' · '+q.by:''}</div></div></div>`).join('')||'<div class="empty">No requests yet</div>'}</div>`};
+function bals(){return Object.entries(S.bal).map(([k,b])=>{const pend=S.me==='Ana Reyes'?S.Q.filter(q=>q.emp==='Ana Reyes'&&q.st==='pending'&&q.lt===k).reduce((a,q)=>a+q.days,0):0,left=b.tot-b.used;
+ return `<div class="bal"><span>${LT[k]}</span><div><i style="width:${left/b.tot*100}%"></i></div><b>${left} / ${b.tot}</b></div>${pend?`<div style="font-size:12.5px;color:var(--amb);margin:-4px 0 4px 100px">${pend} day${pend>1?'s':''} pending</div>`:''}`}).join('')}
+function clockBtn(){const c=S.clock[S.me]||{};return !c.in?'<button class="btn p" data-a="clockIn">Clock in</button>':!c.out?'<button class="btn d" data-a="clockOut">Clock out</button>':'<span class="tag t-ok">done for today</span>'}
+V.clock=()=>{const c=S.clock[S.me]||{};return `<h2>Time clock</h2><p class="sub">server time is used, not this device's</p>
+ <div class="card" style="text-align:center;padding:30px 16px"><span class="lbl">Mon, Dec 7, 2026</span><div class="big" style="font-size:clamp(48px,14cqi,84px);margin:14px 0" data-live>--:--</div>
+ <p style="color:var(--mut)">${c.in?`Clocked in at <b>${c.in}</b>${c.out?` · out at <b>${c.out}</b>`:''}`:'You have not clocked in today'}</p>${clockBtn()}<p style="color:var(--mut);font-size:12.5px;margin-top:14px">A second press within a minute is ignored. Shift: Day, 08:00 to 17:00.</p></div>
+ <div class="card"><h3>This week</h3><table class="tbl"><tr><th>Day</th><th>In</th><th>Out</th><th class="n">Hours</th><th class="hm">Flag</th></tr>
+ ${[['Mon Dec 7',c.in||'—',c.out||'—',c.out?'8.0':'—',''],['Fri Dec 4','07:58','17:03','8.0',''],['Thu Dec 3','08:09','17:00','7.8','late'],['Wed Dec 2','07:55','18:30','9.5','overtime'],['Tue Dec 1','07:50','17:01','8.0','']].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="n">${r[3]}</td><td class="hm">${r[4]?`<span class="tag t-${r[4]==='late'?'late':'overtime'}">${r[4]}</span>`:''}</td></tr>`).join('')}</table></div>`};
+V.leave=()=>{const mine=S.Q.filter(q=>q.emp===S.me&&q.k==='leave');return `<h2>Leave</h2><p class="sub">company policy · sample allowances</p>
+ <div class="g2"><div class="card"><h3>Balances</h3>${bals()}<button class="btn p" data-a="reqLeave" style="margin-top:8px">Request leave</button></div>
+ <div class="card"><h3>Team calendar · December</h3>${S.Q.filter(q=>q.k==='leave'&&q.st!=='declined'&&q.from>='2026-12-01').map(q=>`<div class="row"><span class="tag t-${q.st}">${q.st}</span><div class="who"><b>${q.emp}</b><div>${qDesc(q)}</div></div></div>`).join('')}</div></div>
+ <div class="card"><h3>My requests</h3>${mine.map(q=>`<div class="row"><span class="tag t-${q.st}">${q.st}</span><div class="who"><b>${LT[q.lt]} leave</b><div>${qDesc(q)}</div></div></div>`).join('')||'<div class="empty">You have not asked for leave yet</div>'}</div>`};
+function slips(){const l=[{p:'nov1',l:'Nov 1 to 15, 2026',d:'Nov 20'},{p:'oct2',l:'Oct 16 to 31, 2026',d:'Nov 5'}];if(S.stage===5)l.unshift({p:'cur',l:'Nov 16 to 30, 2026',d:'Dec 10'});return l}
+V.payslips=()=>`<h2>Payslips</h2><p class="sub">only your own payslips are listed</p><div class="card">${slips().map(s=>`<div class="row"><div class="av">${ic('slip',18)}</div><div class="who"><b>${s.l}</b><div>Paid ${s.d}, 2026 · net ${peso(slip(me(),s.p).net)}</div></div><button class="btn" data-a="slip" data-v="${me().id}|${s.p}">Open</button></div>`).join('')}</div>${S.stage<5?'<p class="sub">The Nov 16 to 30 payslip appears here once payroll posts run PR-2026-23.</p>':''}`;
+V.people=()=>`<h2>${S.me==='Ben Aquino'?'My team':'People'}</h2><p class="sub">${team().length} people · government numbers hidden by default</p>
+ <input class="inp" placeholder="Search by name, department or position" data-f aria-label="Search people" style="margin-bottom:12px">
+ <div class="card" style="padding:4px 12px"><table class="tbl"><tr><th>Name</th><th class="hm">Department</th><th class="hm">Position</th><th class="n">Pay</th></tr>
+ ${team().map(e=>`<tr data-a="go" data-v="person:${e.id}" data-k="${(e.n+' '+e.dept+' '+e.pos).toLowerCase()}"><td><b>${e.n}</b><div style="color:var(--mut);font-size:12.5px">${e.pos}</div></td><td class="hm">${e.dept}</td><td class="hm">${e.pos}</td><td class="n">${e.t==='m'?'monthly':e.t==='d'?'daily':'hourly'}</td></tr>`).join('')}</table></div>`;
+V.person=id=>{const e=E.find(x=>x.id===id),canSee=['Liza Ramos','Paolo Cruz'].includes(S.me),mg=E.find(x=>x.id===e.mgr);
+ const f=(k,l,v,last)=>`<dt>${l}</dt><dd class="mask">${S.revealed[e.id+k]?v:'•••• '+v.replace(/\D/g,'').slice(-last)}</dd><dd>${S.revealed[e.id+k]?'<span class="tag t-ok">logged</span>':canSee?`<button class="lnk" data-a="reveal" data-v="${e.id}|${k}|${l}">Reveal</button>`:'<span style="color:var(--mut);font-size:12.5px">no access</span>'}</dd>`;
+ return `<button class="lnk" data-a="back" style="margin-bottom:10px">← Back</button><div style="display:flex;gap:14px;align-items:center;margin-bottom:16px"><div class="av" style="width:56px;height:56px;font-size:17px">${ini(e.n)}</div><div><h2>${e.n}</h2><p class="sub" style="margin:0">${e.pos} · ${e.dept}</p></div></div>
+ <div class="g2"><div class="card"><h3>Employment</h3><dl class="dl"><dt>Status</dt><dd>Regular</dd><dd></dd><dt>Hired</dt><dd>${fmt(e.hired)}</dd><dd></dd><dt>Reports to</dt><dd>${mg?mg.n:'Board'}</dd><dd></dd><dt>Pay basis</dt><dd>${canSee?peso(e.rate)+' / '+({m:'month',d:'day',h:'hour'}[e.t]):'hidden'}</dd><dd></dd><dt>Work email</dt><dd style="overflow-wrap:anywhere">${e.n.toLowerCase().replace(/ /g,'.')}@acme-demo.test</dd><dd></dd></dl></div>
+ <div class="card"><h3>Government numbers and bank</h3><dl class="dl">${f('sss','SSS no.',e.sss,4)}${f('tin','TIN',e.tin,3)}${f('ph','PhilHealth',e.ph,4)}${f('bank','Bank account',e.bank,4)}</dl><p style="color:var(--mut);font-size:12.5px;margin:12px 0 0">Every reveal asks for a reason and is written to the audit log.</p></div></div>`};
+V.attendance=()=>`<h2>Attendance</h2><p class="sub">today · Day shift 08:00 to 17:00</p><div class="card">${donut()}</div>
+ <div class="card" style="padding:4px 12px"><table class="tbl"><tr><th>Name</th><th>In</th><th>Status</th><th class="hm">Note</th></tr>${ATT.map(a=>`<tr><td>${a[0]}</td><td class="n" style="text-align:left">${a[1]||'—'}</td><td><span class="tag t-${a[2]==='leave'?'leave':a[2]}">${a[2]}</span></td><td class="hm" style="color:var(--mut)">${a[3]||''}</td></tr>`).join('')}</table></div>`;
+V.payroll=()=>{let tg=0,td=0;const rows=E.map(e=>{const s=slip(e,'cur'),d=s.sss+s.ph+s.hdmf+s.tax;tg+=s.gross+s.ot+s.allow;td+=d;return `<tr data-a="slip" data-v="${e.id}|cur"><td>${e.n}</td><td class="n hm">${peso(s.gross+s.ot+s.allow)}</td><td class="n hm">${peso(d)}</td><td class="n"><b>${peso(s.net)}</b></td></tr>`}).join('');
+ return `<h2>Pay run PR-2026-23</h2><p class="sub">Semi-monthly · Nov 16 to 30, 2026 · pay date Dec 10 · preparer paolo.cruz</p>
+ <div class="warn">Sample rules, unverified: these deductions are for this demo only and must never be used to pay anyone.</div>${pipeCard()}
+ <div class="card" style="padding:4px 12px"><table class="tbl"><tr><th>Employee</th><th class="n hm">Gross</th><th class="n hm">Deductions</th><th class="n">Net</th></tr>${rows}
+ <tr><td><b>Total · 14</b></td><td class="n hm"><b>${peso(tg)}</b></td><td class="n hm"><b>${peso(td)}</b></td><td class="n"><b>${peso(totNet())}</b></td></tr></table></div><p class="sub">Tap a row for the pay breakdown.</p>`};
+V.notifications=()=>{myNotes().forEach(n=>S.read[S.me+n.x]=1);return `<h2>Notifications</h2><p class="sub">${myNotes().length} for ${S.me}</p><div class="card">${myNotes().map(n=>`<div class="row"><div class="av">${ic('bell',16)}</div><div class="who"><b>${esc(n.x)}</b><div>${n.t}</div></div></div>`).join('')||'<div class="empty">All caught up</div>'}</div>`};
+V.more=sh=>`<h2>More</h2><p class="sub">${S.me} · ${ROLES[S.me].r}</p><div class="card">${ROLES[S.me].web.filter(k=>!ROLES[S.me].mob.includes(k)).map(k=>`<div class="row" style="align-items:center;cursor:pointer" data-a="go" data-v="${k}"><div class="av">${ic(NAV[k][1],18)}</div><div class="who"><b>${NAV[k][0]}</b></div><span style="color:var(--mut)">›</span></div>`).join('')}</div>`;
+
+// ---- shells ----
+function rt(sh){return S.route[sh]||(sh==='web'?ROLES[S.me].web[0]:ROLES[S.me].mob[0])}
+function screen(sh){const r=rt(sh);return r.startsWith('person:')?V.person(r.slice(7)):(V[r]||V.home)(sh)}
+function crumb(sh){const r=rt(sh);return r.startsWith('person:')?'people':(NAV[r]?NAV[r][0]:r).toLowerCase()}
+function topbar(sh){const n=unread();return `<div class="top"><svg width="32" height="32" viewBox="0 0 512 512" aria-hidden="true" style="flex:none"><rect width="512" height="512" rx="116" fill="#0F1B33"/><g transform="translate(106,112) scale(1.25)"><rect x="24" y="40" width="36" height="184" rx="18" fill="#fff"/><rect x="180" y="40" width="36" height="184" rx="18" fill="#fff"/><polyline points="42,158 120,98 198,158" fill="none" stroke="#2BC4A9" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/><circle cx="120" cy="36" r="20" fill="#8B8DF8"/></g></svg>
+ <span class="crumb">acme-demo / <b>${crumb(sh)}</b></span>${sh==='web'?'<span class="pill">DEMO · RULES UNVERIFIED</span>':''}<span class="sp"></span>
+ <button class="ib" data-a="go" data-v="notifications" aria-label="Notifications">${ic('bell',18)}${n?`<em>${n}</em>`:''}</button>${sh==='web'?`<span style="font-size:14px" class="hm">${S.me}</span>`:''}<div class="av">${ini(S.me)}</div></div>`}
+function badge(k){const n=k==='approvals'?myQ().length:k==='notifications'?unread():0;return n?`<em>${n}</em>`:''}
+function renderShell(sh){const el=document.getElementById(sh),main=el.querySelector('.main'),keep=main&&main.dataset.r===rt(sh)?main.scrollTop:0,R=ROLES[S.me],r=rt(sh);
+ if(sh==='web'){el.innerHTML=topbar(sh)+`<div class="body"><nav class="side" aria-label="Main">${R.web.map(k=>`<button class="${r===k||(k==='people'&&r.startsWith('person:'))?'on':''}" data-a="go" data-v="${k}">${ic(NAV[k][1])}${NAV[k][0]}${badge(k)}</button>`).join('')}</nav><div class="main" data-r="${r}">${screen(sh)}</div></div>`;
+  document.getElementById('url').textContent='https://acme-demo.northgate-hris.app/#/'+r.replace('person:','people/')}
+ else{const tabs=[...R.mob,'more'],act=tabs.includes(r)?r:r.startsWith('person:')?'people':'more';el.innerHTML=topbar(sh)+`<div class="main" data-r="${r}" style="flex:1">${screen(sh)}</div><nav class="tabs" aria-label="Tabs">${tabs.map(k=>`<button class="${act===k?'on':''}" data-a="go" data-v="${k}">${ic(k==='more'?'more':NAV[k][1],22)}${k==='more'?'More':k==='approvals'?'Queue':k==='notifications'?'Alerts':NAV[k][0].replace('My home','Home')}${badge(k)}</button>`).join('')}</nav>`}
+ el.querySelector('.main').scrollTop=keep}
+function render(){renderShell('web');renderShell('mob');tick()}
+function tick(){const t=new Date().toTimeString().slice(0,8);document.querySelectorAll('[data-live]').forEach(x=>x.textContent=t);document.getElementById('ptime').textContent=t.slice(0,5)}
+setInterval(tick,1000);
+
+// ---- actions ----
+const A={
+ view:v=>{S.view=v;document.getElementById('stage').className='stage v-'+v;document.querySelectorAll('[data-a=view]').forEach(b=>b.classList.toggle('on',b.dataset.v===v))},
+ theme:v=>{document.documentElement.dataset.theme=v;document.querySelectorAll('[data-a=theme]').forEach(b=>b.classList.toggle('on',b.dataset.v===v))},
+ go:(v,sh)=>{if(!sh)return;S.hist[sh]=rt(sh);S.route[sh]=v;render()},
+ back:(v,sh)=>{S.route[sh]=S.hist[sh]&&!S.hist[sh].startsWith('person:')?S.hist[sh]:'people';render()},
+ approve:id=>{const q=S.Q.find(x=>x.id===id);q.st='approved';q.by=S.me;if(q.k==='leave'&&q.emp==='Ana Reyes')S.bal[q.lt].used+=q.days;note(q.emp,`${S.me} approved your ${q.k} request (${qDesc(q)})`);log(S.me,`approved ${q.k} request of ${q.emp}`);toast(`Approved · ${q.emp} has been notified`);render()},
+ decline:id=>{const q=S.Q.find(x=>x.id===id);modal(`<h3>Decline ${q.emp}'s request?</h3><p>${qDesc(q)}</p><label for="dr">Reason (sent to ${q.emp.split(' ')[0]})</label><input class="inp" id="dr" value="Team coverage is short on those dates"><div class="btns"><button class="btn" data-a="close">Cancel</button><button class="btn d" data-a="doDecline" data-v="${id}">Decline</button></div>`)},
+ doDecline:id=>{const q=S.Q.find(x=>x.id===id),r=document.getElementById('dr').value||'No reason given';q.st='declined';q.by=S.me;note(q.emp,`${S.me} declined your ${q.k} request: ${r}`);log(S.me,`declined ${q.k} request of ${q.emp}`);close();toast('Declined · reason sent');render()},
+ reqLeave:()=>modal(`<h3>Request leave</h3><p>Your manager is notified and approves it.</p><label for="lt">Type</label><select class="inp" id="lt"><option value="VL">Vacation (${S.bal.VL.tot-S.bal.VL.used} left)</option><option value="SL">Sick (${S.bal.SL.tot-S.bal.SL.used} left)</option></select>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label for="lf">From</label><input class="inp" type="date" id="lf" value="2027-01-11"></div><div><label for="lu">To</label><input class="inp" type="date" id="lu" value="2027-01-12"></div></div><label for="lr">Reason</label><input class="inp" id="lr" value="Personal errand"><div class="btns"><button class="btn" data-a="close">Cancel</button><button class="btn p" data-a="sendLeave">Send request</button></div>`),
+ sendLeave:()=>{const lt=document.getElementById('lt').value,f=document.getElementById('lf').value,u=document.getElementById('lu').value,r=document.getElementById('lr').value||'—';if(!f||!u||u<f){toast('Check the dates: the end must be on or after the start');return}
+  const days=wdays(f,u);if(!days){toast('Those dates are a weekend');return}const id='q'+Date.now();const mg=E.find(x=>x.id===me().mgr);
+  S.Q.push({id,k:'leave',lt,emp:S.me,from:f,to:u,days,r,st:S.me==='Ana Reyes'||mg?'pending':'approved'});note(mg?mg.n:'Liza Ramos',`${S.me} asked for ${days} day${days>1?'s':''} of ${LT[lt].toLowerCase()} leave`);log(S.me,`requested ${LT[lt].toLowerCase()} leave, ${fmt(f)}`);close();toast(`Sent to ${mg?mg.n:'HR'} for approval`);render()},
+ clockIn:()=>{S.clock[S.me]={in:now()};log(S.me,'clocked in');toast('Clocked in at '+now());render()},
+ clockOut:()=>{S.clock[S.me].out=now();log(S.me,'clocked out');toast('Clocked out at '+now());render()},
+ reveal:v=>{const[id,k,l]=v.split('|'),e=E.find(x=>x.id===id);modal(`<h3>Reveal ${l} of ${e.n}?</h3><p>The reason and your name go to the audit log.</p><label for="rr">Reason</label><select class="inp" id="rr"><option>BIR 2316 check</option><option>Government remittance correction</option><option>Bank file rejected</option><option>Employee asked for a copy</option></select><div class="btns"><button class="btn" data-a="close">Cancel</button><button class="btn p" data-a="doReveal" data-v="${v}">Reveal</button></div>`)},
+ doReveal:v=>{const[id,k,l]=v.split('|'),e=E.find(x=>x.id===id);S.revealed[id+k]=1;log(S.me,`revealed ${l} of ${e.n} (reason: ${document.getElementById('rr').value})`);close();toast('Shown · written to the audit log');render()},
+ stage:()=>{if(S.stage===3){modal(`<h3>Lock PR-2026-23?</h3><p>A locked run is read only for ever. Nothing in it can be changed afterwards; corrections go into a later run.</p><div class="btns"><button class="btn" data-a="close">Cancel</button><button class="btn p" data-a="doStage">Lock run</button></div>`);return}A.doStage()},
+ doStage:()=>{const what=['','marked PR-2026-23 as reviewed','approved PR-2026-23','locked PR-2026-23','posted PR-2026-23 and released payslips'][S.stage];S.stage++;log(S.me,what);
+  if(S.stage===2)note('Grace Villanueva','PR-2026-23 is reviewed and waiting for your approval');if(S.stage===5)E.forEach(e=>note(e.n,'Your payslip for Nov 16 to 30 is ready'));close();toast(what.charAt(0).toUpperCase()+what.slice(1));render()},
+ slip:v=>{const[id,p]=v.split('|'),e=E.find(x=>x.id===id),s=slip(e,p),L={cur:'Nov 16 to 30, 2026',nov1:'Nov 1 to 15, 2026',oct2:'Oct 16 to 31, 2026'}[p];
+  const ln=(a,b,neg)=>`<tr><td>${a}</td><td class="n">${neg?'−':''}${peso(b)}</td></tr>`;
+  modal(`<h3>${e.n}</h3><p>${e.pos} · ${L}</p><div class="warn" style="font-size:12.5px">Sample rules, unverified · demo only</div><table class="tbl">${ln(e.t==='m'?'Basic pay (half month)':e.t==='d'?'Basic pay (11 days)':'Basic pay (88 hours)',s.gross)}${s.ot?ln('Overtime 3h × 125% (approved)',s.ot):''}${ln('Rice allowance',s.allow)}${ln('SSS (sample rule)',s.sss,1)}${ln('PhilHealth (sample rule)',s.ph,1)}${ln('Pag-IBIG (sample rule)',s.hdmf,1)}${ln('Withholding tax (sample rule)',s.tax,1)}<tr><td><b>Net pay</b></td><td class="n"><b>${peso(s.net)}</b></td></tr></table><div class="btns"><button class="btn p" data-a="close">Close</button></div>`)},
+ close, bg:(v,sh,b,e)=>{if(e.target.id==='ov')close()}
+};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;const sh=b.closest('[data-sh]')?.dataset.sh;const f=A[b.dataset.a];if(f){if(b.dataset.a!=='bg'||e.target.id==='ov')f(b.dataset.v,sh,b,e)}});
+document.addEventListener('input',e=>{if(!e.target.matches('[data-f]'))return;const q=e.target.value.toLowerCase(),root=e.target.closest('.main');root.querySelectorAll('tr[data-k]').forEach(r=>r.style.display=r.dataset.k.includes(q)?'':'none')});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+const who=document.getElementById('who');who.innerHTML=Object.entries(ROLES).map(([n,r])=>`<option value="${n}">${n} · ${r.r}</option>`).join('');
+who.addEventListener('change',()=>{S.me=who.value;S.route={};S.hist={};render();toast(`Now signed in as ${S.me} (${ROLES[S.me].r})`)});
+if(matchMedia('(prefers-color-scheme: dark)').matches)A.theme('dark');
+render();
+}
+</script>
+</body>
+</html>

@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { authorize, fieldVisible, principalFromDefaults, type Principal } from "./rbac.js";
+import { authorize, DEFAULT_ROLE_DEFINITIONS, fieldVisible, principalFromDefaults, type Principal } from "./rbac.js";
+
+describe("own KPI scorecard", () => {
+  it("every staff role, the data protection officer included, may keep its own KPI scorecard and nobody else's", () => {
+    for (const key of ["owner", "hr_admin", "payroll_officer", "payroll_approver", "manager", "employee", "auditor", "data_protection_officer"]) {
+      const self = DEFAULT_ROLE_DEFINITIONS[key]!.grants.filter((g) => g.permission === "performance.self");
+      expect(self.map((g) => g.scope), key).toEqual(["own"]);
+    }
+    // the officer gets only their own: no one else's scorecards or ratings
+    const dpo = DEFAULT_ROLE_DEFINITIONS["data_protection_officer"]!.grants.map((g) => g.permission);
+    for (const p of ["performance.manage", "performance.view_all", "performance.review"]) expect(dpo).not.toContain(p);
+  });
+});
 
 const T1 = "00000000-0000-7000-8000-000000000001";
 const T2 = "00000000-0000-7000-8000-000000000002";

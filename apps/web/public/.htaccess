@@ -1,0 +1,32 @@
+# cPanel / Apache for the Northgate web app. Put the contents of apps/web/dist (this file included) in the subdomain's document root.
+# Needs mod_rewrite and mod_headers (both are on in standard cPanel). /v1/ and /iclock/ are proxied to the API (needs mod_proxy: see docs/runbooks/deploy-cpanel.md).
+Options -Indexes
+RewriteEngine On
+
+# HTTPS only
+RewriteCond %{HTTPS} !=on
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# API (same origin, so no CORS). If the API runs as a cPanel Node.js app, replace the target with its URL.
+# RewriteRule ^v1/(.*)$ http://127.0.0.1:3000/v1/$1 [P,L]
+# RewriteRule ^iclock/(.*)$ http://127.0.0.1:3000/iclock/$1 [P,L]
+
+# Single page app: everything that is not a real file goes to index.html
+RewriteCond %{REQUEST_URI} !^/(v1|iclock)/
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ /index.html [L]
+
+<IfModule mod_headers.c>
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "no-referrer"
+  Header always set X-Frame-Options "DENY"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+  <FilesMatch "^(index\.html|sw\.js|manifest\.webmanifest|download\.html)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
+
+AddType application/vnd.android.package-archive .apk
+AddType application/manifest+json .webmanifest

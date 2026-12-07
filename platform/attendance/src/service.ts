@@ -771,7 +771,8 @@ export class AttendanceService {
   // Punches
   // ---------------------------------------------------------------------------------------------------------------
 
-  private async queueRecompute(tx: Tx, tenantId: string, employeeId: string, fromDate: string, reason: string, actor: string | null): Promise<void> {
+  /** Asks for the person's days from `fromDate` to be recomputed (once per person; an earlier date widens the open request). Also used by device uploads. */
+  async queueRecompute(tx: Tx, tenantId: string, employeeId: string, fromDate: string, reason: string, actor: string | null): Promise<void> {
     const [open] = await tx.query(`SELECT id, to_char(from_date,'YYYY-MM-DD') AS from_s FROM attendance_recompute_request WHERE employee_id = $1 AND status = 'pending' AND deleted_at IS NULL ORDER BY from_date LIMIT 1`, [employeeId]);
     if (open) {
       if (fromDate < open["from_s"]) await tx.query(`UPDATE attendance_recompute_request SET from_date = $2::date WHERE id = $1`, [open["id"], fromDate]);

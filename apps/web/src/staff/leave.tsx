@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { leaveAmount, request, qs, type Me } from "../api";
 import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill, IconAction, AddButton } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
+import { ApproveAll } from "./approve-all";
 import { EmployeePicker, usePeople } from "./shared";
 
 // 13b-2, leave: types and policies, holidays and rest days, balances and the ledger with adjustments, and the calendar.
@@ -616,6 +617,9 @@ export function CalendarPage() {
   return (
     <>
       <PageHeading info={<p>Approved and waiting leave for the people you may see: your team, your department or the whole company, depending on your role.</p>}>Leave calendar</PageHeading>
+      <div className="row">
+        <ApproveAll entityTypes={["leave_request"]} label="Approve all leave" onDone={() => cal.reload()} />
+      </div>
       <TextField label="Month" type="month" value={month} onChange={setMonth} />
       {cal.loading ? <Loading what="the calendar" /> : <ErrorNote error={cal.error} />}
       {cal.data ? (

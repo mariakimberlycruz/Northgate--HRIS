@@ -1,0 +1,43 @@
+{
+  "server": "https://hris.your-domain.example",
+  "intervalSeconds": 60,
+  "batchSize": 500,
+  "driversDir": "./drivers",
+  "devices": [
+    {
+      "name": "Main gate (software export)",
+      "driver": "file",
+      "token": "${ENV:NORTHGATE_TOKEN_GATE}",
+      "utcOffset": "+08:00",
+      "options": {
+        "dir": "C:/TimeClockExports",
+        "pattern": "\\.csv$",
+        "format": "csv",
+        "header": true,
+        "fields": {
+          "pin": "User ID",
+          "time": ["Date", "Time"],
+          "timeFormat": "yyyy-MM-dd HH:mm:ss",
+          "direction": "Status",
+          "directionMap": { "Check In": "in", "Check Out": "out" }
+        }
+      }
+    },
+    {
+      "name": "Warehouse (web API, Hikvision-style)",
+      "driver": "http",
+      "token": "${ENV:NORTHGATE_TOKEN_WAREHOUSE}",
+      "intervalSeconds": 120,
+      "options": {
+        "url": "https://192.168.1.64/ISAPI/AccessControl/AcsEvent?format=json",
+        "method": "POST",
+        "insecureTls": true,
+        "auth": { "type": "digest", "username": "${ENV:WAREHOUSE_USER}", "password": "${ENV:WAREHOUSE_PASSWORD}" },
+        "body": { "AcsEventCond": { "searchID": "northgate", "major": 5, "minor": 75, "startTime": "{{fromOffset}}", "endTime": "{{toOffset}}" } },
+        "paging": { "in": "body", "offsetKey": "AcsEventCond.searchResultPosition", "limitKey": "AcsEventCond.maxResults", "limit": 100, "totalPath": "AcsEvent.totalMatches" },
+        "recordsPath": "AcsEvent.InfoList",
+        "fields": { "pin": "employeeNoString", "time": "time" }
+      }
+    }
+  ]
+}

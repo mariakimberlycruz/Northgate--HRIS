@@ -5,7 +5,7 @@ The web app (`apps/web`) is a static bundle (HTML, one script, one stylesheet, a
 ## What the host must do
 
 1. Serve `dist/` over HTTPS, with `index.html` for the root path.
-2. Forward `/v1/` to the API (same origin, so no CORS is needed).
+2. Forward `/v1/` to the API (same origin, so no CORS is needed). If the company uses biometric devices that push punches (ADMS, D317), also forward `/iclock/` to the API, over plain HTTP on port 80 as well as HTTPS when its devices cannot do HTTPS (see the Devices page in the app).
 3. Send these headers on every response (the build already puts the policy into the page as a `<meta>` tag, but a header is stronger and the only way to say `frame-ancestors`):
 
 ```
@@ -36,6 +36,7 @@ server {
   add_header X-Frame-Options DENY always;
   add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
   location /v1/ { proxy_pass http://api:3000; proxy_set_header X-Forwarded-For $remote_addr; }
+  location /iclock/ { proxy_pass http://api:3000; proxy_set_header X-Forwarded-For $remote_addr; }   # biometric devices (D317)
   location / { try_files $uri /index.html; }
 }
 ```

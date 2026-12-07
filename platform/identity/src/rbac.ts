@@ -318,6 +318,8 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     privileged: true,
     // no field rules: the officer never reads a government number, bank account or salary (an export for a request shows only that they are on file)
     grants: [
+      // their own KPI scorecard, like every staff role (D316); no one else's scorecards or ratings
+      { permission: "performance.self", scope: "own" },
       // their own time, leave and payslips, like any worker (D194); the employee record decides whether they clock in and out
       { permission: "attendance.read", scope: "own" },
       { permission: "attendance.punch", scope: "own" },

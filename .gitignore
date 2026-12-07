@@ -2,6 +2,7 @@ node_modules/
 .env
 .env.*
 !.env.example
+!.env.production.example
 dist/
 build/
 coverage/
@@ -33,3 +34,4 @@ outputs/.load-secrets.json
 
 # Saved output of full test runs (kept when a run fails; never committed)
 logs/
+*.apk

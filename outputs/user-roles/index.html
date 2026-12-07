@@ -122,6 +122,7 @@ footer { color: var(--muted); font-size: 0.82rem; }
             <li>Company settings, billing and connections to other systems</li>
             <li>Sees salaries, bank accounts and government IDs</li>
             <li>Can erase personal data, together with the DPO</li>
+            <li>Sets up KPI reviews and sees every KPI score; approves reopening a locked scorecard</li>
           </ul>
         </div>
         <div class="group"><span class="lbl">Can't</span>
@@ -144,6 +145,7 @@ footer { color: var(--muted); font-size: 0.82rem; }
             <li>Decides who approves what (approval steps)</li>
             <li>User sign-ins, COEs, documents, announcements, HR reports</li>
             <li>Handles employees' privacy requests</li>
+            <li>Runs KPI reviews: screens scorecards, sends them to managers, does the final review and locks them</li>
           </ul>
         </div>
         <div class="group"><span class="lbl">Can't</span>
@@ -208,6 +210,7 @@ footer { color: var(--muted); font-size: 0.82rem; }
             <li>Approves the team's leave, overtime, offset and punch fixes</li>
             <li>Sees the team's time in, time out and lates on Home</li>
             <li>Sees the team's records and team reports (view only)</li>
+            <li>Approves the team's KPI goals and gives the official KPI score</li>
           </ul>
         </div>
         <div class="group"><span class="lbl">Can't</span>
@@ -228,6 +231,7 @@ footer { color: var(--muted); font-size: 0.82rem; }
             <li>Clocks in and out (unless exempt), on web or phone</li>
             <li>Files leave, overtime, offset and punch fixes</li>
             <li>Sees their own leave credits, payslips and details</li>
+            <li>Enters their own KPIs (target, weight %), rates themselves and accepts the final score</li>
             <li>Requests a COE, and asks about or downloads their own data</li>
           </ul>
         </div>
@@ -268,12 +272,14 @@ footer { color: var(--muted); font-size: 0.82rem; }
             <li>Sets how long records are kept, and purges old ones</li>
             <li>Records consent</li>
             <li>Keeps the data breach register</li>
+            <li>Keeps their own KPI scorecard, like any staff member</li>
           </ul>
         </div>
         <div class="group"><span class="lbl">Can't</span>
           <ul class="list dont">
             <li>See salaries, bank accounts or government ID numbers</li>
             <li>See employee records, attendance or payroll</li>
+            <li>See anyone else's KPI scores</li>
           </ul>
         </div>
       </article>
@@ -328,6 +334,12 @@ footer { color: var(--muted); font-size: 0.82rem; }
           <tr><th scope="row">Prepare payroll</th><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
           <tr><th scope="row">Approve payroll</th><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
 
+          <tr class="cat"><th colspan="9">KPI scorecards</th></tr>
+          <tr><th scope="row">Enter own KPIs and rate myself</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td></tr>
+          <tr><th scope="row">Approve goals and give the official score</th><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="p">Team</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
+          <tr><th scope="row">Set up reviews, screen and lock scorecards</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
+          <tr><th scope="row">See everyone's KPI scores</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="p">Team</span></td><td><span class="p">Own</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
+
           <tr class="cat"><th colspan="9">Reports</th></tr>
           <tr><th scope="row">HR reports (headcount, attendance, leave, lates)</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="p">Team</span></td><td><span class="n">—</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td></tr>
           <tr><th scope="row">Payroll and statutory reports</th><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td><td><span class="n">—</span></td></tr>
@@ -366,6 +378,15 @@ footer { color: var(--muted); font-size: 0.82rem; }
           <li><b>Payroll Specialist</b>: Northgate staff who check government rates before they are used.</li>
           <li><b>Platform Super Admin</b>: Northgate staff who set up customer companies.</li>
           <li><b>Integration Client</b>: a connection for another system, not a person.</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>How a KPI scorecard moves</h3>
+        <ul>
+          <li><b>Employee</b> enters their KPIs; the <b>manager</b> approves them.</li>
+          <li>At review time: the employee rates themselves (if HR asks), then <b>HR</b> checks it and sends it to the manager.</li>
+          <li>The <b>manager's</b> score is the official one. HR does a final review and locks it, and the employee accepts it.</li>
+          <li>A locked scorecard can be reopened only with a reason and approval (the Owner, by default). KPI scores are not linked to pay.</li>
         </ul>
       </div>
     </div>

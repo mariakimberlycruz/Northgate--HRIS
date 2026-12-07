@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="theme-color" content="#0f1b33">
+<title>Get the Northgate HRIS app</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/download.css">
+</head>
+<body>
+<main id="main">
+  <img src="/icon-192.png" alt="" width="64" height="64">
+  <h1>Get the Northgate HRIS app</h1>
+  <p class="lead">Leave, approvals, payslips and attendance on your phone or computer.</p>
+
+  <section aria-labelledby="android">
+    <h2 id="android">Android</h2>
+    <p>Download the app file and open it. Android may ask you to allow installs from your browser: that is expected for an app that is not from the Play Store.</p>
+    <p><a id="apk" class="btn" href="/downloads/northgate-hris.apk" download>Download for Android (.apk)</a></p>
+    <p id="apk-note" class="note" hidden>The Android file has not been published on this site yet. Use "Install from the browser" below, or ask your administrator.</p>
+  </section>
+
+  <section aria-labelledby="ios">
+    <h2 id="ios">iPhone and iPad</h2>
+    <p>Apple does not allow apps to be installed from a download link on a website. Use one of these:</p>
+    <p><a id="testflight" class="btn" href="#" hidden>Open in TestFlight</a></p>
+    <ol>
+      <li>Open this website in <strong>Safari</strong>.</li>
+      <li>Tap the <strong>Share</strong> button, then <strong>Add to Home Screen</strong>.</li>
+      <li>Open <strong>Northgate</strong> from your home screen. It works like an app.</li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="browser">
+    <h2 id="browser">Install from the browser (Android, Windows, Mac, Chromebook)</h2>
+    <p><button id="install" class="btn" type="button" hidden>Install the app</button></p>
+    <p id="install-note" class="note">If there is no button, open the browser menu and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
+  </section>
+
+  <p><a href="/">Back to sign in</a></p>
+</main>
+<script src="/download.js"></script>
+</body>
+</html>

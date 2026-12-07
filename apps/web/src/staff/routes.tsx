@@ -6,6 +6,7 @@ import { AnnouncementsPage, SettingsPage } from "./admin-settings";
 import { ApiKeysPage, WebhooksPage } from "./integration";
 import { UsersPage } from "./admin-users";
 import { AttendancePage, RequestsPage, ShiftsPage } from "./attendance";
+import { DevicesPage } from "./devices";
 import { ApprovalTreePage, ApproversPage, WorkflowEditPage, WorkflowsHomePage } from "./workflow-editor";
 import { BalancesPage, CalendarPage, LeaveSetupPage } from "./leave";
 import { ImportPage, OrgPage } from "./org";
@@ -41,6 +42,7 @@ const time: RouteDef[] = [
   { pattern: "/calendar", label: "Leave calendar", section: "time", menu: true, gate: staffCan("leave.read"), render: () => <CalendarPage /> },
   { pattern: "/shifts", label: "Shifts and schedules", section: "time", menu: true, gate: staffCan("attendance.read"), render: ({ me }) => <ShiftsPage me={me} /> },
   { pattern: "/attendance", label: "Attendance", section: "time", menu: true, gate: staffCan("attendance.read"), render: ({ me }) => <AttendancePage me={me} /> },
+  { pattern: "/attendance/devices", label: "Biometric devices", section: "time", menu: true, gate: staffCan("attendance.manage"), render: () => <DevicesPage /> },
   { pattern: "/attendance/requests", label: "Time requests", section: "time", menu: true, gate: staffCan("attendance.read"), render: ({ me }) => <RequestsPage me={me} /> },
   { pattern: "/workflows", label: "Approval workflows", section: "time", menu: true, gate: staffCan("workflow.manage"), render: ({ me }) => <WorkflowsHomePage me={me} /> },
   { pattern: "/workflows/tree", label: "Approval tree", section: "time", gate: staffCan("workflow.manage"), render: ({ query }) => <ApprovalTreePage initialKey={query.get("key") ?? undefined} /> },

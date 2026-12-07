@@ -1,3 +1,4 @@
+import { ApproveAll } from "./approve-all";
 import { useState } from "react";
 import { request, qs, saveText, type Me } from "../api";
 import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill, IconAction, AddButton } from "../kit";
@@ -602,6 +603,9 @@ export function RequestsPage({ me }: { me: Me }) {
       >
         Time requests
       </PageHeading>
+      <div className="row">
+        <ApproveAll entityTypes={["overtime_request", "attendance_correction", "schedule_change_request"]} onDone={() => { ot.reload(); corr.reload(); sched.reload(); }} />
+      </div>
       <Card title="Overtime requests">
         {ot.loading ? <Loading what="overtime requests" /> : <ErrorNote error={ot.error} />}
         {ot.data ? (

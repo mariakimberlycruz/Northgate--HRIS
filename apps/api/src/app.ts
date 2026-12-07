@@ -13,6 +13,7 @@ import { EmployeeAccountsController } from "./controllers/employee-accounts.cont
 import { WorkflowController } from "./controllers/workflow.controller.js";
 import { DocumentsController } from "./controllers/documents.controller.js";
 import { AttendanceController } from "./controllers/attendance.controller.js";
+import { BiometricDevicesController, DeviceIngestController, IclockController } from "./controllers/biometric.controller.js";
 import { LeaveController } from "./controllers/leave.controller.js";
 import { PayrollController } from "./controllers/payroll.controller.js";
 import { authRateLimiter, bodyLimits, rejectNulBytes, securityHeaders, type HttpOptions } from "./security.js";
@@ -60,7 +61,10 @@ export class AppModule {
         DocumentsController,
         RulesController,
         LeaveController,
+        BiometricDevicesController,
         AttendanceController,
+        IclockController,
+        DeviceIngestController,
         PayrollController,
         PayrollOutputsController,
         ReportingController,
@@ -86,6 +90,8 @@ export async function createApp(services: Services, http: HttpOptions = {}): Pro
   app.use(bodyLimits);
   if (http.authRateLimit) app.use(authRateLimiter(http.authRateLimit, services.clock));
   // JSON bodies carry CSV imports and base64 documents (10 MB of file is about 14 MB of text); bodyLimits keeps the big ones to a few routes
+  // biometric devices (ADMS, D317) post plain text attendance logs to /iclock, whatever content type they send; a small limit (bodyLimits)
+  app.useBodyParser("text", { type: (req: { url?: string }) => (req.url ?? "").startsWith("/iclock/"), limit: "1mb" });
   app.useBodyParser("json", { limit: "16mb" });
   app.use(rejectNulBytes);
   app.useGlobalFilters(new ErrorFilter());

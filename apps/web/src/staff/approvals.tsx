@@ -5,6 +5,7 @@ import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, messageO
 import { Icon } from "../icons";
 import { hhmm } from "../ops";
 import { DecidedList } from "./decided";
+import { ApproveAll } from "./approve-all";
 import { ApproverList, liveSteps, loadInstance, stepLine } from "../approvers";
 import { loadScheduleChanges, scheduleWhat, type ScheduleChange, type ShiftLite } from "../schedule";
 
@@ -188,6 +189,7 @@ export function ApprovalsInboxPage({ instance }: { instance?: string | null } = 
           <PageHeading>Approvals</PageHeading>
           <p className="muted">{tasks.data ? `${all.length} waiting${overdue ? ` · ${overdue} overdue` : ""}${dueToday ? ` · ${dueToday} due today` : ""}` : "Requests that need your decision"}</p>
         </div>
+        {view === "waiting" && shown.length > 1 ? <ApproveAll tasks={shown} label={narrowed ? "Approve all shown" : "Approve all"} onDone={() => tasks.reload()} /> : null}
         <div className="seg" role="group" aria-label="Show requests">
           <button type="button" aria-pressed={view === "waiting"} onClick={() => setView("waiting")}>
             Waiting{tasks.data ? ` (${all.length})` : ""}
