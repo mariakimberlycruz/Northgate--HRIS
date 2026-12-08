@@ -59,6 +59,12 @@ describe("runJob", () => {
     await expect(runJob("payroll.payslip_release", { payslips } as never)).resolves.toEqual({ tenants: 2, told: 3 });
   });
 
+  it("makes missing payslips every 10 minutes (D320)", async () => {
+    expect(JOB_DEFINITIONS.find((j) => j.name === "payroll.payslip_backfill")).toEqual({ name: "payroll.payslip_backfill", everyMs: 10 * 60_000 });
+    const payslipBackfill = { sweepAll: async () => ({ tenants: 2, runs: 1, payslips: 3 }) };
+    await expect(runJob("payroll.payslip_backfill", { payslipBackfill } as never)).resolves.toEqual({ tenants: 2, runs: 1, payslips: 3 });
+  });
+
   it("fails the audit job loudly when a chain is broken, so the failure is visible and alertable", async () => {
     const chain = { verifyAll: async () => ({ checked: 3, broken: [{ tenantId: "t", month: "2026-11-01", firstBadSeq: 2, problem: "hash mismatch" }] }) };
     await expect(runJob("audit.verify", { chain: chain as never, outbox: {} as never, workflow: {} as never })).rejects.toThrow(/audit chain broken/i);

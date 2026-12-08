@@ -233,6 +233,8 @@ export interface NotificationOptions {
   /** The web app's address, for the button in an e-mail (APP_BASE_URL). Without it, e-mails have no button. */
   appBaseUrl?: string;
   mailFor?: (tenantId: string) => Promise<{ send(m: Parameters<EmailAdapter["send"]>[0]): Promise<void> } | null>;
+  /** The password-protected payslip PDF to attach to a `payslip.released` e-mail (D317), or null to send the e-mail without a file. */
+  payslipFile?: (tenantId: string, runId: string, employeeId: string, userId: string | null) => Promise<{ filename: string; content: Uint8Array; contentType: string } | null>;
 }
 
 /**
@@ -245,6 +247,7 @@ export class NotificationService {
   private readonly maxAttempts: number;
   private readonly mailFor: NotificationOptions["mailFor"];
   private readonly appBaseUrl: string | undefined;
+  private readonly payslipFile: NotificationOptions["payslipFile"];
 
   constructor(
     private readonly db: Db,
@@ -257,12 +260,14 @@ export class NotificationService {
     this.maxAttempts = opts.maxAttempts ?? 8;
     this.mailFor = opts.mailFor;
     this.appBaseUrl = opts.appBaseUrl;
+    this.payslipFile = opts.payslipFile;
   }
 
   /** Subscribes this service to the events it understands. */
   register(target: OutboxService = this.outbox): void {
     for (const topic of NOTIFICATION_TOPICS) target.register(topic, (m) => this.routeEvent(m));
     target.register("notification.deliver", (m) => this.deliver(m));
+    target.register("payslip.email_direct", (m) => this.deliverPayslipDirect(m));
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -374,7 +379,7 @@ export class NotificationService {
               `SELECT n.title, n.body FROM notification_delivery x JOIN notification n ON n.id = x.notification_id WHERE x.digest_id = $1 ORDER BY n.id`,
               [deliveryId],
             )
-          : await tx.query(`SELECT title, body, data FROM notification WHERE id = $1`, [d["notification_id"]]);
+          : await tx.query(`SELECT title, body, data, template_key, user_id FROM notification WHERE id = $1`, [d["notification_id"]]);
       return { d, u, items, brand: await this.emailBrandIn(tx) };
     });
     if (!loaded) return;
@@ -413,13 +418,25 @@ export class NotificationService {
       // the company's own mail server when it has one switched on, else the system's
       const sender = (this.mailFor ? await this.mailFor(m.tenantId) : null) ?? this.email;
       if (!sender) throw new Error("Email is not configured.");
+      // a payslip release carries the person's own password-protected payslip PDF (D317); the password itself is never in the e-mail
+      const first = d["kind"] === "digest" ? null : items[0]!;
+      const slip = first && first["template_key"] === "payslip.released" && this.payslipFile && isUuid(first["data"]?.runId) && isUuid(first["data"]?.employeeId)
+        ? await this.payslipFile(m.tenantId, first["data"].runId, first["data"].employeeId, String(first["user_id"]))
+        : null;
       await sender.send({
         to: u["email"],
         subject,
         text: d["kind"] === "digest" ? text + footer : buildEmailText({ body: text, ...extras }, footer.trim()),
         html: buildEmailHtml({ brand, title: subject, body: htmlBody, ...extras }),
         fromName: brand.displayName,
-        ...(brand.logo ? { attachments: [{ filename: `logo.${brand.logo.type === "png" ? "png" : "jpg"}`, content: brand.logo.bytes, contentType: `image/${brand.logo.type}`, cid: "logo" }] } : {}),
+        ...(brand.logo || slip
+          ? {
+              attachments: [
+                ...(brand.logo ? [{ filename: `logo.${brand.logo.type === "png" ? "png" : "jpg"}`, content: brand.logo.bytes, contentType: `image/${brand.logo.type}`, cid: "logo" }] : []),
+                ...(slip ? [{ filename: slip.filename, content: slip.content, contentType: slip.contentType }] : []),
+              ],
+            }
+          : {}),
       });
     } catch (err) {
       const message = (err instanceof Error ? err.message : String(err)).slice(0, 500);
@@ -435,6 +452,47 @@ export class NotificationService {
     await this.db.withTenant(m.tenantId, (tx) =>
       tx.query(`UPDATE notification_delivery SET status = 'sent', sent_at = $2, attempts = attempts + 1, last_error = NULL WHERE id = $1`, [deliveryId, this.clock.now()]),
     );
+  }
+
+  /**
+   * The payslip release e-mail for a person with no active sign-in account (D319): sent straight to the work e-mail on their employee
+   * record, with their password-protected payslip attached. No in-app notice and no preferences (there is no account to hold them), so no
+   * button either: they cannot sign in. A fault is thrown so the outbox retries; a person with no e-mail on file is left alone.
+   */
+  async deliverPayslipDirect(m: OutboxMessage): Promise<void> {
+    const p = m.payload as Row;
+    if (!isUuid(p["runId"]) || !isUuid(p["employeeId"])) throw new Error("payslip.email_direct needs a runId and an employeeId");
+    const loaded = await this.db.withTenant(m.tenantId, async (tx) => {
+      const [e] = await tx.query(`SELECT NULLIF(btrim(email_work), '') AS email FROM employee WHERE id = $1 AND deleted_at IS NULL AND erased_at IS NULL`, [p["employeeId"]]);
+      if (!e?.["email"]) return null;
+      const spec = EVENTS["payslip.released"]!;
+      const text = await this.effectiveTemplate(tx, "payslip.email_direct");
+      const vars = await spec.vars!(p, tx);
+      const details = await spec.details!(p, tx);
+      return { to: e["email"] as string, subject: stripLineBreaks(renderTemplate(text.subject, vars)), body: renderTemplate(text.body, vars).trim(), facts: details?.facts ?? [], brand: await this.emailBrandIn(tx) };
+    });
+    if (!loaded) return;
+    const sender = (this.mailFor ? await this.mailFor(m.tenantId) : null) ?? this.email;
+    if (!sender) throw new Error("Email is not configured.");
+    const slip = this.payslipFile ? await this.payslipFile(m.tenantId, p["runId"], p["employeeId"], null) : null;
+    const { brand } = loaded;
+    const footer = brand.footerText ? brand.footerText : brand.displayName;
+    const extras = { facts: loaded.facts, decision: [], approvers: [], action: null };
+    await sender.send({
+      to: loaded.to,
+      subject: loaded.subject,
+      text: buildEmailText({ body: loaded.body, ...extras }, footer),
+      html: buildEmailHtml({ brand, title: loaded.subject, body: loaded.body, ...extras }),
+      fromName: brand.displayName,
+      ...(brand.logo || slip
+        ? {
+            attachments: [
+              ...(brand.logo ? [{ filename: `logo.${brand.logo.type === "png" ? "png" : "jpg"}`, content: brand.logo.bytes, contentType: `image/${brand.logo.type}`, cid: "logo" }] : []),
+              ...(slip ? [{ filename: slip.filename, content: slip.content, contentType: slip.contentType }] : []),
+            ],
+          }
+        : {}),
+    });
   }
 
   // ---------------------------------------------------------------------------------------------------------------

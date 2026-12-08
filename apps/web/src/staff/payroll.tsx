@@ -690,7 +690,7 @@ const ext = (t: string) => (t === "application/pdf" ? ".pdf" : t === "text/csv" 
 
 export function OutputsPage({ me, id }: { me: Me; id: string }) {
   const run = useLoad(() => request<Run>("GET", `/v1/payroll/runs/${id}`), [id]);
-  const outs = useLoad(() => request<{ items: Output[] }>("GET", `/v1/payroll/runs/${id}/outputs`), [id]);
+  const outs = useLoad(() => request<{ items: Output[]; payslips?: { expected: number; made: number } }>("GET", `/v1/payroll/runs/${id}/outputs`), [id]);
   const templates = useLoad(() => request<{ items: Array<{ code: string; name: string }> }>("GET", "/v1/payroll/bank-templates"), []);
   const [dialog, setDialog] = useState<null | "payslips" | "bank">(null);
   const [tpl, setTpl] = useState("");
@@ -714,6 +714,11 @@ export function OutputsPage({ me, id }: { me: Me; id: string }) {
       <PageHeading info={<p>Each payslip PDF is downloaded with a password: the employee's number, a dash, and their birth month and day (for example EMP-000123-0714).</p>}>Run outputs</PageHeading>
       <RunNav id={id} current="outputs" />
       {run.data && !locked ? <p role="note">Payslips, the register, the journal and the bank file are made from a locked run. This run is {statusLabel(run.data.status).toLowerCase()}.</p> : null}
+      {locked && outs.data?.payslips && outs.data.payslips.made < outs.data.payslips.expected ? (
+        <Banner>
+          {`Payslips are missing for ${outs.data.payslips.expected - outs.data.payslips.made} of ${outs.data.payslips.expected} people, so their payslip e-mails cannot go out yet. They are made automatically within about 10 minutes of locking${canMake ? "; to make them now, choose Release payslips and Generate payslips" : ""}. If this stays, ask your system administrator to check the audit trail for "payroll_run.payslips_failed".`}
+        </Banner>
+      ) : null}
       <ErrorNote error={act.error} />
       <Status message={note} />
       {locked && canMake ? (

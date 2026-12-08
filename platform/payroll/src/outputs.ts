@@ -174,13 +174,22 @@ export class PayrollOutputsService {
     );
   }
 
-  async listOutputs(tenantId: string, principal: Principal, runId: string, o: { kind?: unknown } = {}): Promise<{ items: OutputView[] }> {
+  async listOutputs(tenantId: string, principal: Principal, runId: string, o: { kind?: unknown } = {}): Promise<{ items: OutputView[]; payslips: { expected: number; made: number } }> {
     this.need(principal, tenantId, "payroll.read");
     if (!isUuid(runId)) throw notFound("Payroll run");
     return this.d.db.withTenant(tenantId, async (tx) => {
-      await this.runRow(tx, runId);
+      const run = await this.runRow(tx, runId);
       const rows = await tx.query(`SELECT * FROM payroll_output WHERE run_id = $1 AND ($2::text IS NULL OR kind = $2) ORDER BY generated_at DESC, id LIMIT 500`, [runId, typeof o.kind === "string" ? o.kind : null]);
-      return { items: rows.map(view) };
+      // how many people have a payslip (D320): the screen warns when some are missing, and says they are made on their own within minutes
+      const released = ["locked", "paid", "posted"].includes(run["status"]); // a run not yet locked has no payslips to expect
+      const [c] = !released ? [] : await tx.query(
+        `SELECT count(*)::int AS expected,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM payroll_output o WHERE o.run_id = re.run_id AND o.employee_id = re.employee_id AND o.kind = 'payslip'))::int AS made
+           FROM payroll_run_employee re JOIN employee e ON e.id = re.employee_id
+          WHERE re.run_id = $1 AND re.status = 'computed' AND e.deleted_at IS NULL AND e.erased_at IS NULL`,
+        [runId],
+      );
+      return { items: rows.map(view), payslips: { expected: c?.["expected"] ?? 0, made: c?.["made"] ?? 0 } };
     });
   }
 
@@ -203,6 +212,39 @@ export class PayrollOutputsService {
     const [e] = await tx.query(`SELECT employee_no, to_char(birth_date,'YYYY-MM-DD') AS birth FROM employee WHERE id = $1`, [row["employee_id"]]);
     if (!e?.["employee_no"] || !e["birth"]) throw fail(409, "payslip_password_missing", "This payslip cannot be downloaded: the employee's number or birth date is missing, and the payslip password is made from them.");
     return Buffer.from(await protectPdf(bytes, payslipPassword(e["employee_no"], e["birth"])));
+  }
+
+  /**
+   * The payslip file for the release e-mail (D317): the password-protected copy (D201), never the stored plain one. Null when there is
+   * nothing safe to attach: the run is not released, the payslip does not belong to that user, the file was removed after an erasure, or
+   * the person has no employee number or birth date on file to make the password from. The e-mail is then sent without a file.
+   * `userId` null is a person with no sign-in account (D319): the payslip is matched by the employee alone, which the release job picked.
+   * The read is logged against the person who gets it (the employee, when there is no user); a storage fault is thrown so the outbox retries.
+   */
+  async payslipForEmail(tenantId: string, runId: string, employeeId: string, userId: string | null): Promise<{ filename: string; content: Uint8Array; contentType: string } | null> {
+    if (!isUuid(runId) || !isUuid(employeeId) || (userId !== null && !isUuid(userId))) return null;
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const [row] = await tx.query(
+        `SELECT o.*, r.status AS run_status, r.pay_date <= $3::date AS released, to_char(r.period_start,'YYYY-MM-DD') AS ps, to_char(r.period_end,'YYYY-MM-DD') AS pe
+           FROM payroll_output o JOIN payroll_run r ON r.id = o.run_id JOIN employee e ON e.id = o.employee_id AND ($4::uuid IS NULL OR e.user_id = $4)
+          WHERE o.run_id = $1 AND o.employee_id = $2 AND o.kind = 'payslip' AND r.deleted_at IS NULL AND e.deleted_at IS NULL AND e.erased_at IS NULL
+          ORDER BY o.generated_at DESC LIMIT 1`,
+        [runId, employeeId, this.today(), userId],
+      );
+      if (!row || !["paid", "posted"].includes(row["run_status"]) || !row["released"]) return null;
+      let bytes: Buffer;
+      try {
+        bytes = await this.locked(tx, row, await this.readBytes(tx, tenantId, row));
+      } catch (err) {
+        if (err instanceof DomainError && (err.status === 409 || err.status === 410)) return null;
+        throw err;
+      }
+      await tx.query(
+        `INSERT INTO access_log (id, tenant_id, actor_user_id, actor_role, entity, entity_id, fields, reason, occurred_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [newId(), tenantId, userId ?? employeeId, "system", "payroll_output", row["id"], ["payslip"], "payslip e-mailed to the employee on release", this.d.clock.now()],
+      );
+      return { filename: `payslip-${row["ps"]}-to-${row["pe"]}.pdf`, content: bytes, contentType: "application/pdf" };
+    });
   }
 
   /** For payroll staff: any output of the tenant. The read is logged. */

@@ -63,7 +63,7 @@ describe("payroll outputs over HTTP", () => {
   });
 
   it("an employee reads only their own payslip, and only after the run is paid", async () => {
-    expect((await api("POST", `/v1/payroll/runs/${runId}/payslips`, "officer")).body).toEqual({ generated: 3, unchanged: 0 });
+    expect((await api("POST", `/v1/payroll/runs/${runId}/payslips`, "officer")).body).toEqual({ generated: 0, unchanged: 3 }); // locking made them already (D318)
     expect((await api("GET", "/v1/me/payslips", "emp")).body.items).toEqual([]);
     expect((await api("POST", `/v1/payroll/runs/${runId}/pay`, "approver", { paymentReference: "API-TEST" })).status).toBe(200);
     const mine = await api("GET", "/v1/me/payslips", "emp");

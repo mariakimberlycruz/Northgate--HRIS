@@ -45,9 +45,13 @@ export const TEMPLATES: Record<string, TemplateDef> = Object.fromEntries(
     // a company announcement, sent to everyone it is for when it goes live (D198)
     { key: "announcement.published", category: "hr" as const, urgent: false, subject: "Announcement: {{title}}",
       body: "{{body}}\n\nPosted by {{posterName}}.", variables: ANNOUNCEMENT_VARS },
-    // a payslip is out (D285): no figure and no file; how the PDF password is made (D201), never the person's own password
+    // a payslip is out (D285, D317): no figure in the text; the password-protected PDF is attached; how the password is made (D201), never the person's own password
     { key: "payslip.released", category: "hr" as const, urgent: false, subject: "Your payslip for {{periodLabel}} is ready",
-      body: "Hello,\n\nYour payslip for {{periodLabel}} (pay date {{payDate}}) is ready. Sign in to Northgate and open My payslips to view or download it.\n\nThe PDF is protected with a password: your employee number, a dash, then your birth month and day (MMDD). For example, employee number EMP-000123 born on 14 July would use EMP-000123-0714.\n\nFor your privacy the payslip is not attached to this e-mail.",
+      body: "Hello,\n\nYour payslip for {{periodLabel}} (pay date {{payDate}}) is ready. It is attached to this e-mail as a PDF, and you can always view or download it in Northgate under My payslips.\n\nHOW TO OPEN THE PDF\nThe file is password-protected. Your password is your employee number, a dash, then your birth month and day as four digits (MMDD).\nFor example, employee number EMP-000123 born on 14 July: EMP-000123-0714\n\nType it exactly like that: capital letters, the dash, no spaces. The password is not in this e-mail. Please do not share it or forward this e-mail.\n\nIf the file will not open, or no file is attached, open My payslips in Northgate or ask HR.",
+      variables: PAYSLIP_VARS },
+    // the same, for a person with no sign-in account (D319): sent to their work e-mail, so there is no My payslips to point to
+    { key: "payslip.email_direct", category: "hr" as const, urgent: false, subject: "Your payslip for {{periodLabel}} is ready",
+      body: "Hello,\n\nYour payslip for {{periodLabel}} (pay date {{payDate}}) is ready. It is attached to this e-mail as a PDF.\n\nHOW TO OPEN THE PDF\nThe file is password-protected. Your password is your employee number, a dash, then your birth month and day as four digits (MMDD).\nFor example, employee number EMP-000123 born on 14 July: EMP-000123-0714\n\nType it exactly like that: capital letters, the dash, no spaces. The password is not in this e-mail. Please do not share it or forward this e-mail.\n\nIf the file will not open, or no file is attached, please ask HR.",
       variables: PAYSLIP_VARS },
     // KPI scorecards (D310): who has the scorecard now, and what to do. No score or rating is in any of these.
     ...[

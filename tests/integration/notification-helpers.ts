@@ -17,9 +17,9 @@ export class FakeEmail implements EmailAdapter {
 }
 
 /** A notification service and outbox dispatcher confined to one tenant, so parallel test files never see each other's mail. */
-export function newNotifier(ctx: TestContext, t: TestTenant, email: EmailAdapter | null = new FakeEmail()) {
+export function newNotifier(ctx: TestContext, t: TestTenant, email: EmailAdapter | null = new FakeEmail(), opts: ConstructorParameters<typeof NotificationService>[4] = {}) {
   const outbox = new OutboxService(ctx.services.db, ctx.clock, { tenantId: t.tenantId });
-  const svc = new NotificationService(ctx.services.db, ctx.clock, outbox, email);
+  const svc = new NotificationService(ctx.services.db, ctx.clock, outbox, email, opts);
   svc.register(outbox);
   return { outbox, svc, email };
 }

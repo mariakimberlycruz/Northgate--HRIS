@@ -14,7 +14,7 @@ import { LeaveService } from "@northgate/platform-leave";
 import { RuleService } from "@northgate/platform-rules";
 import { OutboxService, runJob } from "@northgate/platform-jobs";
 import { MailSettingsService, NotificationService } from "@northgate/platform-notifications";
-import { PayslipReleaseNotifier } from "@northgate/platform-payroll";
+import { PayrollOutputsService, PayslipBackfill, PayslipReleaseNotifier } from "@northgate/platform-payroll";
 import { PerformanceService } from "@northgate/platform-performance";
 import { PortalService } from "@northgate/platform-portal";
 import { WorkflowService } from "@northgate/platform-workflow";
@@ -42,7 +42,9 @@ const outbox = new OutboxService(db, systemClock);
 const email = cfg.emailProvider === "smtp" ? createEmail("smtp", { smtpUrl: cfg.smtpUrl!, from: cfg.emailFrom! }) : null;
 // a company with its own mail server switched on sends through it, from its own address (D188); the rest use the system server above
 const mailSettings = new MailSettingsService({ db, clock: systemClock, cipher, allowLocalHosts: process.env["MAIL_ALLOW_LOCAL_HOSTS"] === "true" });
-const notifications = new NotificationService(db, systemClock, outbox, email, { mailFor: (t) => mailSettings.mailFor(t), appBaseUrl: cfg.appBaseUrl });
+// the payslip release e-mail attaches the person's password-protected payslip (D317), so the worker reads it from storage with the key it already holds
+const payrollOutputs = new PayrollOutputsService({ db, clock: systemClock, sensitive: new SensitiveReader(db, cipher, systemClock), cipher, storage });
+const notifications = new NotificationService(db, systemClock, outbox, email, { mailFor: (t) => mailSettings.mailFor(t), appBaseUrl: cfg.appBaseUrl, payslipFile: (t, r, e, u) => payrollOutputs.payslipForEmail(t, r, e, u) });
 notifications.register(outbox);
 // Escalations climb the real reporting lines (employment records).
 const workflow = new WorkflowService(db, systemClock, outbox, new PgOrgResolver(systemClock));
@@ -71,6 +73,8 @@ const deps = {
   portal: new PortalService({ db, clock: systemClock, outbox }),
   // payslip release notices (D285): no key material needed, the notice carries the period and pay date only
   payslips: new PayslipReleaseNotifier({ db, clock: systemClock, outbox }),
+  // payslips that should exist and do not are made as the person who locked the run (D320); the worker holds the key and storage for this already
+  payslipBackfill: new PayslipBackfill({ db, outputs: payrollOutputs, loadPrincipal: (t, u) => access.loadPrincipal(t, u) }),
   performance,
   integration: new IntegrationService({ db, clock: systemClock, cipher, allowLocalTargets: process.env["WEBHOOK_ALLOW_LOCAL_TARGETS"] === "true" }),
   // the weekly retention check (a dry run) and the retry of stored-file removals; the worker never purges

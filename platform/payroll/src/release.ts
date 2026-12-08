@@ -12,7 +12,10 @@ export interface ReleaseDeps {
   outbox: ReleaseOutbox;
 }
 
-/** How long after the pay date a person may still be told: a run marked paid late is still announced, old runs never are. */
+/**
+ * How long after a payslip is released a person may still be told. A payslip is released on the later of the pay date and the day the run
+ * was marked paid (D319), so a run marked paid late is still announced, and old runs never are.
+ */
 export const RELEASE_NOTICE_DAYS = 7;
 
 const addDays = (date: string, n: number): string => {
@@ -25,7 +28,12 @@ const addDays = (date: string, n: number): string => {
  * Payslip release notices (D285). A payslip is released when its run is paid or posted and the pay date has come (D94); the person paid is
  * then told once, in the app and by e-mail, through the `payslip.released` notification. Nothing about the pay is in the event: the notice
  * reads the period and pay date only. A row in payslip_release_notice, written in the same transaction as the event, makes it once per person
- * per run however often the job runs. Only runs whose pay date is today or in the last RELEASE_NOTICE_DAYS days are considered.
+ * per run however often the job runs. Only runs released today or in the last RELEASE_NOTICE_DAYS days are considered, the release day being
+ * the later of the pay date and the day the run was marked paid (D319).
+ *
+ * A person with an active sign-in account is told through the notification (in-app and e-mail, honouring their preferences). A person
+ * without one (no account, or a disabled one) is e-mailed directly at the work e-mail on their employee record, through `payslip.email_direct`
+ * (D319): they cannot sign in to My payslips, so the attached file is their copy. The employee record always has a work e-mail.
  */
 export class PayslipReleaseNotifier {
   constructor(private readonly d: ReleaseDeps) {}
@@ -36,15 +44,17 @@ export class PayslipReleaseNotifier {
     const now = this.d.clock.now();
     return this.d.db.withTenant(tenantId, async (tx) => {
       const due = await tx.query(
-        `SELECT DISTINCT o.run_id, o.employee_id, e.user_id
+        `SELECT DISTINCT o.run_id, o.employee_id, u.id AS user_id, e.email_work
            FROM payroll_output o
            JOIN payroll_run r ON r.id = o.run_id
            JOIN payroll_run_employee re ON re.run_id = r.id AND re.employee_id = o.employee_id AND re.status = 'computed'
            JOIN employee e ON e.id = o.employee_id
-           JOIN app_user u ON u.id = e.user_id AND u.status = 'active' AND u.deleted_at IS NULL
+           LEFT JOIN app_user u ON u.id = e.user_id AND u.status = 'active' AND u.deleted_at IS NULL
           WHERE o.kind = 'payslip' AND r.status IN ('paid', 'posted') AND r.deleted_at IS NULL
-            AND r.pay_date <= $1::date AND r.pay_date >= $2::date
+            AND r.pay_date <= $1::date
+            AND GREATEST(r.pay_date, COALESCE((r.paid_at AT TIME ZONE 'Asia/Manila')::date, r.pay_date)) >= $2::date
             AND e.deleted_at IS NULL AND e.erased_at IS NULL
+            AND (u.id IS NOT NULL OR btrim(e.email_work) <> '')
             AND NOT EXISTS (SELECT 1 FROM payslip_release_notice n WHERE n.run_id = o.run_id AND n.employee_id = o.employee_id)
           ORDER BY o.run_id, o.employee_id`,
         [today, addDays(today, -RELEASE_NOTICE_DAYS)],
@@ -57,11 +67,12 @@ export class PayslipReleaseNotifier {
           [newId(), tenantId, p["run_id"], p["employee_id"], p["user_id"], now],
         );
         if (made.length === 0) continue;
+        const signIn = p["user_id"] !== null;
         await this.d.outbox.enqueue(tx, {
           tenantId,
-          topic: "payslip.released",
-          payload: { runId: p["run_id"], employeeId: p["employee_id"], userId: p["user_id"] },
-          dedupeKey: `payslip.released:${p["run_id"]}:${p["employee_id"]}`,
+          topic: signIn ? "payslip.released" : "payslip.email_direct",
+          payload: signIn ? { runId: p["run_id"], employeeId: p["employee_id"], userId: p["user_id"] } : { runId: p["run_id"], employeeId: p["employee_id"] },
+          dedupeKey: `${signIn ? "payslip.released" : "payslip.email_direct"}:${p["run_id"]}:${p["employee_id"]}`,
           availableAt: now,
         });
         told++;

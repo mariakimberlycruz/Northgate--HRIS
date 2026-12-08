@@ -274,6 +274,11 @@ export interface PayrollDeps {
   attendance: AttendanceService;
   /** For tests: called inside an employee's transaction, after the employee was worked out and before it commits. */
   hooks?: { afterEmployee?: (employeeId: string) => void };
+  /**
+   * Called once a run is locked and committed (D318): makes the payslips, so the release e-mails (D285, D317) have something to attach without
+   * anyone pressing "Generate payslips". A failure never undoes the lock; it is written to the audit trail and the button still works.
+   */
+  afterLock?: (tenantId: string, principal: Principal, runId: string) => Promise<unknown>;
 }
 
 interface ComponentRule {
@@ -579,6 +584,21 @@ export class PayrollService {
 
   /** Locks the run: from here it never changes. Adjustments and loan installments it used are marked applied, and the attendance days locked. */
   async lock(tenantId: string, principal: Principal, runId: string): Promise<RunView> {
+    const locked = await this.lockRun(tenantId, principal, runId);
+    if (this.d.afterLock) {
+      try {
+        await this.d.afterLock(tenantId, principal, runId);
+      } catch (err) {
+        const message = (err instanceof Error ? err.message : String(err)).slice(0, 300);
+        await this.d.db.withTenant(tenantId, (tx) =>
+          recordAudit(tx, { tenantId, action: "payroll_run.payslips_failed", entity: "payroll_run", entityId: runId, actorUserId: principal.userId, after: { error: message }, occurredAt: this.d.clock.now() }),
+        );
+      }
+    }
+    return locked;
+  }
+
+  private async lockRun(tenantId: string, principal: Principal, runId: string): Promise<RunView> {
     return this.transition(tenantId, principal, runId, "locked", ["payroll.approve"], async (tx, run) => {
       if (this.isPreparer(run, principal)) await this.sodDenied(tenantId, principal, run, "lock");
       const now = this.d.clock.now();

@@ -228,10 +228,12 @@ describe("a pay run from start to posted", () => {
     const o = await open(officer(), `#/payroll/runs/${runId}/outputs`);
     await o.waitFor(() => o.host.querySelector("h1")?.textContent === "Run outputs", "the page");
     await expectAccessible(o, "Run outputs");
+    expect(o.text()).not.toContain("Payslips are missing"); // locking made them all (D318), so no warning (D320)
     await o.click(o.button("Release payslips…"));
     expect(o.host.querySelector("[role='dialog']")?.textContent).toMatch(/payslips/i);
+    // locking the run already made the payslips (D318), so the button finds them up to date
     await o.click(o.button("Generate payslips"));
-    await o.waitFor(() => o.text().includes("3 payslips"), "the payslip result");
+    await o.waitFor(() => o.text().includes("3 already up to date"), "the payslip result");
     await o.click(o.button("Payroll register"));
     await o.waitFor(() => o.text().includes("Payroll register SEMI"), "the register in the list");
     let blob: Blob | null = null;

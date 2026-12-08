@@ -365,7 +365,7 @@ export const extOf = (t: string) => (t === "application/pdf" ? ".pdf" : t === "t
 
 function RunOutputs({ me, id }: { me: Me; id: string }) {
   const run = useLoad(() => request<Run>("GET", `/v1/payroll/runs/${id}`), [id]);
-  const outs = useLoad(() => request<{ items: Output[] }>("GET", `/v1/payroll/runs/${id}/outputs`), [id]);
+  const outs = useLoad(() => request<{ items: Output[]; payslips?: { expected: number; made: number } }>("GET", `/v1/payroll/runs/${id}/outputs`), [id]);
   const templates = useLoad(() => request<{ items: Array<{ code: string; name: string }> }>("GET", "/v1/payroll/bank-templates"), []);
   const [dialog, setDialog] = useState<null | "payslips" | "bank">(null);
   const [tpl, setTpl] = useState("");
@@ -393,6 +393,9 @@ function RunOutputs({ me, id }: { me: Me; id: string }) {
           <Button label="Journal file" busy={act.busy} onPress={() => void make("journal", {}, () => "Journal file generated.")} />
           <Button label="Bank file…" disabled={!templates.data?.items.length} onPress={() => setDialog("bank")} />
         </RowWrap>
+      ) : null}
+      {outs.data?.payslips && outs.data.payslips.made < outs.data.payslips.expected ? (
+        <Banner>{`Payslips are missing for ${outs.data.payslips.expected - outs.data.payslips.made} of ${outs.data.payslips.expected} people, so their payslip e-mails cannot go out yet. They are made automatically within about 10 minutes of locking.`}</Banner>
       ) : null}
       <Card title="Generated files">
         <LoadState l={outs} what="the files" empty="Nothing has been generated for this run yet." isEmpty={(d) => d.items.length === 0} />

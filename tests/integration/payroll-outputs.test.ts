@@ -47,7 +47,9 @@ describe("outputs come only from a locked run", () => {
 
 describe("payslips", () => {
   it("makes one PDF per person, stored encrypted, with the net pay on it, and a second call changes nothing", async () => {
-    expect(await O().generatePayslips(T(), W.officer, first)).toEqual({ generated: 3, unchanged: 0 });
+    // locking the run made the payslips already (D318), so asking again finds all three up to date
+    expect((await O().listOutputs(T(), W.officer, first, { kind: "payslip" })).items).toHaveLength(3);
+    expect(await O().generatePayslips(T(), W.officer, first)).toEqual({ generated: 0, unchanged: 3 });
     expect(await O().generatePayslips(T(), W.approver, first)).toEqual({ generated: 0, unchanged: 3 });
     const outs = (await O().listOutputs(T(), W.officer, first, { kind: "payslip" })).items;
     expect(outs).toHaveLength(3);

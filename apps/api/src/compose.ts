@@ -136,6 +136,7 @@ export function buildServices(o: ServicesOptions): Services {
   const employees = new EmployeeService({ db, clock, cipher, outbox, seats, sensitive, accounts });
   const access = new AccessService(db, clock);
   const privacy = new PrivacyServices({ db, clock, employees, storage: o.storage ?? null });
+  const payrollOutputs = new PayrollOutputsService({ db, clock, sensitive, cipher, storage: o.storage ?? null });
   return {
     db,
     clock,
@@ -147,7 +148,7 @@ export function buildServices(o: ServicesOptions): Services {
     outbox,
     workflow,
     mailSettings,
-    notifications: new NotificationService(db, clock, outbox, o.email ?? null, { mailFor: (t) => mailSettings.mailFor(t), appBaseUrl: o.webBaseUrl ?? "http://localhost:5173" }),
+    notifications: new NotificationService(db, clock, outbox, o.email ?? null, { mailFor: (t) => mailSettings.mailFor(t), appBaseUrl: o.webBaseUrl ?? "http://localhost:5173", payslipFile: (t, r, e, u) => payrollOutputs.payslipForEmail(t, r, e, u) }),
     org: new OrgService(db, clock),
     employees,
     privacy,
@@ -163,8 +164,9 @@ export function buildServices(o: ServicesOptions): Services {
     leave: new LeaveService({ db, clock, workflow, rules }),
     attendance,
     biometric: new BiometricDeviceService({ db, clock, attendance }),
-    payroll: new PayrollService({ db, clock, sensitive, rules, attendance }),
-    payrollOutputs: new PayrollOutputsService({ db, clock, sensitive, cipher, storage: o.storage ?? null }),
+    // locking a run makes its payslips (D318); without object storage there is nowhere to put them, so the button stays the only way
+    payroll: new PayrollService({ db, clock, sensitive, rules, attendance, ...(o.storage ? { afterLock: (t, p, r) => payrollOutputs.generatePayslips(t, p, r) } : {}) }),
+    payrollOutputs,
     reporting: new ReportingService({ db, clock, sensitive, cipher, storage: o.storage ?? null, loadPrincipal: (t, u) => access.loadPrincipal(t, u) }),
     performance: new PerformanceService({ db, clock, workflow, outbox, cipher, storage: o.storage ?? null, scanner: o.scanner ?? null }),
     portal: new PortalService({ db, clock, outbox }),

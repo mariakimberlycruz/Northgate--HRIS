@@ -19,6 +19,8 @@ export interface JobDeps {
   portal: { sweepBirthdaysAll(): Promise<unknown> };
   /** Payslip release notices (D285). */
   payslips: { sweepAll(): Promise<unknown> };
+  /** Makes payslips that should exist and do not, for runs locked before they were made automatically or whose making failed (D320). */
+  payslipBackfill: { sweepAll(): Promise<unknown> };
   /** KPI scorecards (D310): separations, reviewer changes, phase dates, attendance actuals and reminders. */
   performance: { sweepAll(): Promise<unknown> };
   /** The weekly retention check (a dry run only) and the retry of stored-file removals; no purge is ever run by a job. */
@@ -48,6 +50,8 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   { name: "portal.birthdays", cron: "0 7 * * *", tz: "Asia/Manila" },
   // payslip release notices: people whose payslip came out (run paid or posted, pay date come) are told once, in the app and by e-mail (D285)
   { name: "payroll.payslip_release", everyMs: 15 * 60_000 },
+  // payslips that should exist and do not (a run locked before D318, or a failure at lock) are made, as the person who locked the run (D320)
+  { name: "payroll.payslip_backfill", everyMs: 10 * 60_000 },
   // KPI scorecards: withdraw separated people, follow manager changes, move phases on their dates, refresh attendance KPIs, remind (06:45 Manila)
   { name: "performance.daily", cron: "45 6 * * *", tz: "Asia/Manila" },
   { name: "roles.sync_defaults", cron: "0 3 * * *", tz: "Asia/Manila" },
@@ -84,6 +88,7 @@ const HANDLERS: Record<string, (d: JobDeps) => Promise<unknown>> = {
   "webhooks.sweep": (d) => d.integration.sweepAll(),
   "portal.birthdays": (d) => d.portal.sweepBirthdaysAll(),
   "payroll.payslip_release": (d) => d.payslips.sweepAll(),
+  "payroll.payslip_backfill": (d) => d.payslipBackfill.sweepAll(),
   "performance.daily": (d) => d.performance.sweepAll(),
   "privacy.weekly_dry_run": (d) => d.privacy.weeklyDryRunAll(),
   "privacy.file_removals": (d) => d.privacy.retryFileRemovalsAll(),

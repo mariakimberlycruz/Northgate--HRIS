@@ -134,7 +134,7 @@ describe("the demo company", () => {
     const other = await s.provisioning.provisionTenant({ name: "Another company", slug: "another-co", seatLimit: 5, ownerEmail: "o@another-co.test", ownerName: "O" });
 
     const r = await cleanupDemo({ adminUrl: ADMIN_URL, storage: store });
-    expect(r).toMatchObject({ companies: 2, files: 2 + 84 + 1 }); // the two put above, the sample runs' 84 payslips (D175), and the passport Ana attached to a certificate request (D284)
+    expect(r).toMatchObject({ companies: 2, files: 2 + 98 + 1 }); // the two put above, the sample runs' 98 payslips (D175; locking makes them, D318), and the passport Ana attached to a certificate request (D284)
     expect(r.rows).toBeGreaterThan(500);
 
     const tables = (await q(`SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'tenant_id'`)).map((x) => x.table_name as string);
