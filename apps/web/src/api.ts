@@ -166,10 +166,7 @@ export async function openPosted(path: string, body: unknown, filename: string):
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export async function login(input: { tenantSlug: string; email: string; password: string; totpCode?: string }): Promise<{ needsEnrollment: boolean; needsPasswordChange?: boolean }> {
-  const res = await raw("POST", "/v1/auth/login", { ...input, ...(input.totpCode ? { totpCode: input.totpCode } : {}) });
-  if (!res.ok) return fail(res);
-  const t = (await res.json()) as Tokens;
+function acceptTokens(t: Tokens): { needsEnrollment: boolean; needsPasswordChange?: boolean } {
   if (t.scope === "password_change") {
     // signed in with the company's starting password (D239): a short-lived token that may only choose the person's own password
     access = t.accessToken;
@@ -184,6 +181,55 @@ export async function login(input: { tenantSlug: string; email: string; password
   if (t.refreshToken) store.set(t.refreshToken);
   announce(true);
   return { needsEnrollment: false };
+}
+
+export async function login(input: { tenantSlug: string; email: string; password: string; totpCode?: string }): Promise<{ needsEnrollment: boolean; needsPasswordChange?: boolean }> {
+  const res = await raw("POST", "/v1/auth/login", { ...input, ...(input.totpCode ? { totpCode: input.totpCode } : {}) });
+  if (!res.ok) return fail(res);
+  return acceptTokens((await res.json()) as Tokens);
+}
+
+export type SsoProvider = "microsoft" | "google";
+export interface SignInOptions {
+  password: boolean;
+  microsoft: boolean;
+  google: boolean;
+}
+
+/** Which ways a company allows people to sign in (Microsoft, Google, password). Asked once the company is typed. */
+export async function signInOptions(tenantSlug: string): Promise<SignInOptions> {
+  const res = await raw("GET", `/v1/auth/options?tenant=${encodeURIComponent(tenantSlug.trim())}`);
+  if (!res.ok) return fail(res);
+  return (await res.json()) as SignInOptions;
+}
+
+const SSO_STATE_KEY = "ng.sso.state";
+
+/** Sends the person to Microsoft or Google. The signed state we get back is kept for this tab only, to check it when they return. */
+export async function startSso(provider: SsoProvider, tenantSlug: string): Promise<void> {
+  const res = await raw("POST", `/v1/auth/sso/${provider}/start`, { tenantSlug: tenantSlug.trim() });
+  if (!res.ok) return fail(res);
+  const { url, state } = (await res.json()) as { url: string; state: string };
+  sessionStorage.setItem(SSO_STATE_KEY, state);
+  window.location.assign(url);
+}
+
+/** If the address carries a Microsoft / Google answer (?code=…&state=…), the pieces, with the address cleaned so a reload cannot repeat it. */
+export function takeSsoReturn(): { code: string; state: string; ok: boolean } | null {
+  const q = new URLSearchParams(window.location.search);
+  const code = q.get("code");
+  const state = q.get("state");
+  if (!code || !state) return null;
+  const mine = sessionStorage.getItem(SSO_STATE_KEY);
+  sessionStorage.removeItem(SSO_STATE_KEY);
+  window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+  return { code, state, ok: mine === state };
+}
+
+export async function completeSso(code: string, state: string): Promise<{ needsEnrollment: boolean; needsPasswordChange?: boolean }> {
+  const res = await raw("POST", "/v1/auth/sso/complete", { code, state });
+  if (!res.ok) return fail(res);
+  return acceptTokens((await res.json()) as Tokens);
 }
 
 /** The first sign-in with a starting password (D239): the person's own password replaces it, and the session starts (or two-step enrolment does). */
@@ -260,6 +306,8 @@ export interface BalanceLine {
   earnedFromOvertime?: boolean;
   /** Whether filing this type takes a file: off, optional or required (D322). Older servers send nothing: off. */
   attachment?: "off" | "optional" | "required";
+  /** With "required": the file is needed only above this amount, in the type's unit; null or missing: always (D324). */
+  attachmentAfter?: string | null;
   balance: string;
   pending: string;
   available: string;

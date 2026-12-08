@@ -16,7 +16,7 @@ export async function leaveFilesBody(files: File[]): Promise<Array<{ filename: s
 }
 
 /** The attachment box of the filing form. `mode` is the company's choice for the leave type; "off" shows nothing. */
-export function LeaveAttachPicker({ mode, files, onChange }: { mode: "optional" | "required"; files: File[]; onChange: (f: File[]) => void }) {
+export function LeaveAttachPicker({ mode, after, unit, files, onChange }: { mode: "optional" | "required"; after?: string | null | undefined; unit?: string | undefined; files: File[]; onChange: (f: File[]) => void }) {
   const [problem, setProblem] = useState<string | null>(null);
   function add(list: FileList | null) {
     if (!list || list.length === 0) return;
@@ -31,7 +31,7 @@ export function LeaveAttachPicker({ mode, files, onChange }: { mode: "optional" 
   }
   return (
     <Field
-      label={mode === "required" ? "Supporting file (needed for this leave)" : "Supporting file (optional)"}
+      label={mode !== "required" ? "Supporting file (optional)" : after ? `Supporting file (needed if more than ${Number(after)} ${unit === "hours" ? "hours" : "days"})` : "Supporting file (needed for this leave)"}
       hint={`PDF, PNG, JPEG or Word, up to 3 MB each, at most ${LEAVE_MAX_FILES} files. Your manager and HR can open them.`}
       error={problem}
     >

@@ -87,9 +87,11 @@ describe("leave attachments on the website (D322)", () => {
     await p.waitFor(() => p.host.querySelector("[role=dialog]"), "the change dialog");
     expect((p.field("Attachment when filing") as HTMLSelectElement).value).toBe("optional");
     await p.choose(p.field("Attachment when filing"), "required");
+    await p.waitFor(() => p.text().includes("Only when longer than (days)"), "the limit field");
+    await p.type(p.field("Only when longer than (days)"), "2");
     expect(await p.axe()).toEqual([]);
     await p.click(p.button("Save changes"));
     await p.waitFor(() => !p.host.querySelector("[role=dialog]"), "the dialog to close");
-    expect((await L().listTypes(T(), W.hr)).items.find((t) => t["code"] === "EL")).toMatchObject({ attachment: "required", requiresDocument: true });
+    expect((await L().listTypes(T(), W.hr)).items.find((t) => t["code"] === "EL")).toMatchObject({ attachment: "required", requiresDocument: true, attachmentAfter: "2.00" });
   });
 });

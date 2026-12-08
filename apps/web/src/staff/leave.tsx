@@ -18,6 +18,8 @@ interface LeaveType {
   requiresDocument: boolean;
   /** Whether filing takes a file: off, optional or required (D322). */
   attachment?: "off" | "optional" | "required";
+  /** With "required": the file is needed only above this amount, in the type's unit; null: always (D324). */
+  attachmentAfter?: string | null;
   /** The company's offset type: approved overtime taken as offset is added to it (D270). */
   earnedFromOvertime?: boolean;
   active: boolean;
@@ -145,7 +147,7 @@ export function LeaveSetupPage({ me }: { me: Me }) {
                     <td>{t.unit === "hours" ? "Hours" : "Days"}</td>
                     <td>{t.dayCount === "working" ? "Working days (by schedule)" : "Calendar days"}</td>
                     <td>{t.allowHalfDay ? "Allowed" : "No"}</td>
-                    <td>{ATTACHMENT_LABEL[modeOf(t)]}</td>
+                    <td>{ATTACHMENT_LABEL[modeOf(t)]}{modeOf(t) === "required" && t.attachmentAfter ? ` (over ${Number(t.attachmentAfter)} ${t.unit === "hours" ? "hours" : "days"})` : ""}</td>
                     {canManage ? (
                       <td>
                         <IconAction icon="edit" tip="Change" label={`Change ${t.name}`} onClick={() => setEditing(t)} />
@@ -307,12 +309,12 @@ const UNITS = [
 ];
 
 function TypeDialog({ hasOffset, onClose, onSaved }: { hasOffset: boolean; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ code: "", name: "", dayCount: "working", unit: "days", half: false, doc: "off", offset: false });
+  const [f, setF] = useState({ code: "", name: "", dayCount: "working", unit: "days", half: false, doc: "off", after: "", offset: false });
   const act = useAction();
   async function save() {
     const r = await act.run(() =>
       request("POST", "/v1/leave/types", {
-        code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, unit: f.unit, allowHalfDay: f.half, attachment: f.doc, ...(f.offset ? { earnedFromOvertime: true } : {}),
+        code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, unit: f.unit, allowHalfDay: f.half, attachment: f.doc, ...(f.doc === "required" && f.after.trim() ? { attachmentAfter: f.after.trim() } : {}), ...(f.offset ? { earnedFromOvertime: true } : {}),
       }),
     );
     if (r !== undefined) onSaved();
@@ -329,6 +331,7 @@ function TypeDialog({ hasOffset, onClose, onSaved }: { hasOffset: boolean; onClo
           Allow half days
         </label>
         <SelectField label="Attachment when filing" value={f.doc} onChange={(v) => setF({ ...f, doc: v })} options={ATTACHMENTS} hint={ATTACHMENT_HINT} />
+        {f.doc === "required" ? <TextField label={`Only when longer than (${f.unit === "hours" ? "hours" : "days"})`} value={f.after} onChange={(v) => setF({ ...f, after: v })} hint="Leave empty to ask for a file on every request. For example 2: sick leave of 3 days or more needs a certificate, a day or two does not." inputMode="decimal" autoComplete="off" /> : null}
         <label className="check">
           <input type="checkbox" checked={f.offset} disabled={hasOffset} onChange={(e) => setF({ ...f, offset: e.target.checked, ...(e.target.checked ? { unit: "hours" } : {}) })} />
           Offset: earned from approved overtime{hasOffset ? " (another type already is)" : ""}
@@ -349,7 +352,7 @@ function TypeDialog({ hasOffset, onClose, onSaved }: { hasOffset: boolean; onClo
 
 /** Change a type's name and switches, and switch it between days and hours with every balance converted (D270). */
 function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveType; otherOffset: LeaveType | null; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ name: type.name, half: type.allowHalfDay, doc: modeOf(type) as string, active: type.active !== false, offset: type.earnedFromOvertime === true });
+  const [f, setF] = useState({ name: type.name, half: type.allowHalfDay, doc: modeOf(type) as string, after: type.attachmentAfter ? String(Number(type.attachmentAfter)) : "", active: type.active !== false, offset: type.earnedFromOvertime === true });
   const [conv, setConv] = useState({ hoursPerDay: "8", reason: "" });
   const act = useAction();
   const unitAct = useAction();
@@ -359,6 +362,9 @@ function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveTy
     if (f.name.trim() !== type.name) body["name"] = f.name.trim();
     if (f.half !== type.allowHalfDay) body["allowHalfDay"] = f.half;
     if (f.doc !== modeOf(type)) body["attachment"] = f.doc;
+    const afterNow = f.doc === "required" && f.after.trim() ? f.after.trim() : null;
+    const afterWas = type.attachmentAfter ? String(Number(type.attachmentAfter)) : null;
+    if (f.doc === "required" && afterNow !== afterWas) body["attachmentAfter"] = afterNow;
     if (f.active !== (type.active !== false)) body["active"] = f.active;
     if (f.offset !== (type.earnedFromOvertime === true)) body["earnedFromOvertime"] = f.offset;
     if (Object.keys(body).length === 0) return onClose();
@@ -378,6 +384,7 @@ function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveTy
           Allow half days
         </label>
         <SelectField label="Attachment when filing" value={f.doc} onChange={(v) => setF({ ...f, doc: v })} options={ATTACHMENTS} hint={ATTACHMENT_HINT} />
+        {f.doc === "required" ? <TextField label={`Only when longer than (${type.unit === "hours" ? "hours" : "days"})`} value={f.after} onChange={(v) => setF({ ...f, after: v })} hint="Leave empty to ask for a file on every request. For example 2: sick leave of 3 days or more needs a certificate, a day or two does not." inputMode="decimal" autoComplete="off" /> : null}
         <label className="check">
           <input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />
           In use (people can file it)

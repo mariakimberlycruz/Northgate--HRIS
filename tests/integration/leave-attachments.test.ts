@@ -163,6 +163,59 @@ describe("keeping and opening the files", () => {
   });
 });
 
+describe("required only when the leave is longer than N (D323)", () => {
+  let sick: string;
+  /** Monday to Wednesday of a different week each time: three working days. */
+  const span = (days: number) => {
+    for (;;) {
+      const start = new Date(Date.UTC(2031, 0, 6 + 7 * next++)); // a Monday
+      const end = new Date(start.getTime() + (days - 1) * 86_400_000);
+      return { startDate: start.toISOString().slice(0, 10), endDate: end.toISOString().slice(0, 10) };
+    }
+  };
+  const fileFor = (typeId: string, days: number, attachments?: unknown) =>
+    L().request(T(), W.emp.principal, { leaveTypeId: typeId, ...span(days), ...(attachments === undefined ? {} : { attachments }) });
+
+  beforeAll(async () => {
+    sick = (await L().createType(T(), W.hr, { code: "SLO", name: "Sick over two", dayCount: "working", attachment: "required", attachmentAfter: "2" })).id;
+    await L().createPolicy(T(), W.hr, { leaveTypeId: sick, name: "slo", schedule: "front_loaded", daysPerPeriod: "40", accrueFrom: "2030-01-01" });
+    await L().runDaily(T(), "2030-01-02");
+  });
+
+  it("needs no file up to the limit and a file above it, and the message says so", async () => {
+    expect((await fileFor(sick, 1)).status).toBe("pending");
+    expect((await fileFor(sick, 2)).status).toBe("pending"); // exactly 2 is not "more than 2"
+    await expect(fileFor(sick, 3)).rejects.toMatchObject({ status: 422, code: "document_required", message: expect.stringContaining("over 2.00 days") });
+    expect((await fileFor(sick, 3, [pdf()])).attachments).toHaveLength(1);
+    // a file is still welcome below the limit
+    expect((await fileFor(sick, 1, [pdf()])).attachments).toHaveLength(1);
+  });
+
+  it("is shown on the type and on the balance line, so the form can tell the person", async () => {
+    expect((await L().listTypes(T(), W.hr)).items.find((t) => t["id"] === sick)).toMatchObject({ attachment: "required", attachmentAfter: "2.00" });
+    expect((await L().balance(T(), W.emp.principal, W.emp.empId)).balances.find((b) => b.leaveTypeId === sick)).toMatchObject({ attachmentAfter: "2.00" });
+  });
+
+  it("can be set, changed and cleared any time; it only goes with a required attachment", async () => {
+    const t = await L().createType(T(), W.hr, { code: "FLX", name: "Flexible limit", dayCount: "working" });
+    await expect(L().updateType(T(), W.hr, t.id, { attachmentAfter: "2" })).rejects.toMatchObject({ status: 400 });
+    await expect(L().createType(T(), W.hr, { code: "BAD", name: "Bad", dayCount: "working", attachment: "optional", attachmentAfter: "2" })).rejects.toMatchObject({ status: 400 });
+    expect(await L().updateType(T(), W.hr, t.id, { attachment: "required", attachmentAfter: "3" })).toMatchObject({ attachmentAfter: "3.00" });
+    expect(await L().updateType(T(), W.hr, t.id, { attachmentAfter: "5" })).toMatchObject({ attachmentAfter: "5.00" });
+    expect(await L().updateType(T(), W.hr, t.id, { attachmentAfter: null })).toMatchObject({ attachment: "required", attachmentAfter: null });
+    await L().updateType(T(), W.hr, t.id, { attachmentAfter: "4" });
+    // leaving "required" drops the limit with it
+    expect(await L().updateType(T(), W.hr, t.id, { attachment: "optional" })).toMatchObject({ attachment: "optional", attachmentAfter: null });
+    await expect(L().updateType(T(), W.hr, t.id, { attachment: "required", attachmentAfter: "0" })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("is converted with the type when it is switched between days and hours", async () => {
+    const t = await L().createType(T(), W.hr, { code: "CNV", name: "Converted", dayCount: "working", attachment: "required", attachmentAfter: "2" });
+    await L().changeUnit(T(), W.hr, t.id, { unit: "hours", hoursPerDay: "8", reason: "test" });
+    expect((await L().listTypes(T(), W.hr)).items.find((x) => x["id"] === t.id)).toMatchObject({ unit: "hours", attachmentAfter: "16.00" });
+  });
+});
+
 describe("erasing a person", () => {
   it("blanks the file's name, marks it removed and queues the stored file for removal, while nothing else about it can change", async () => {
     const leaver = await W.person("employee", { managerEmployeeId: W.mgr.empId, dateHired: "2005-01-01", birthDate: "1980-03-04", lastName: "Leave-leaver" });

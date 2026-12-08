@@ -83,6 +83,8 @@ const typeInput = z
     requiresDocument: z.boolean().optional(),
     /** Whether people can attach a file when filing this type: off, optional or required (D322). */
     attachment: z.enum(ATTACHMENT_MODES).optional(),
+    /** With "required": only for requests longer than this, in the type's unit. Empty: every request (D323). */
+    attachmentAfter: positiveDays.refine((v) => Number(v) > 0, "more than 0").nullable().optional(),
     /** The company's offset type: approved overtime taken as offset is credited to it. One per company. */
     earnedFromOvertime: z.boolean().optional(),
   })
@@ -93,6 +95,7 @@ const typeUpdateInput = z
     allowHalfDay: z.boolean().optional(),
     requiresDocument: z.boolean().optional(),
     attachment: z.enum(ATTACHMENT_MODES).optional(),
+    attachmentAfter: positiveDays.refine((v) => Number(v) > 0, "more than 0").nullable().optional(),
     active: z.boolean().optional(),
     earnedFromOvertime: z.boolean().optional(),
   })
@@ -188,6 +191,8 @@ export interface BalanceLine {
   earnedFromOvertime: boolean;
   /** Whether this type takes a file when filed (D322). */
   attachment: AttachmentMode;
+  /** With "required": the file is needed only above this amount (the type's unit); null: always (D323). */
+  attachmentAfter: string | null;
   /** Sum of the ledger up to the date asked. */
   balance: string;
   /** Days in requests still waiting for a decision. */
@@ -310,11 +315,12 @@ export class LeaveService {
       const id = newId();
       const unit = v.unit ?? "days";
       const attachment = modeAsked(v, "off") ?? "off";
+      if (v.attachmentAfter != null && attachment !== "required") throw fail(400, "validation_error", "Invalid request: attachmentAfter only goes with a required attachment.");
       await tx.query(
-        `INSERT INTO leave_type (id, tenant_id, code, name, day_count, allow_half_day, requires_document, attachment, unit, earned_from_overtime, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [id, tenantId, v.code, v.name, v.dayCount, v.allowHalfDay ?? false, attachment === "required", attachment, unit, v.earnedFromOvertime ?? false, principal.userId],
+        `INSERT INTO leave_type (id, tenant_id, code, name, day_count, allow_half_day, requires_document, attachment, attachment_after, unit, earned_from_overtime, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [id, tenantId, v.code, v.name, v.dayCount, v.allowHalfDay ?? false, attachment === "required", attachment, v.attachmentAfter ?? null, unit, v.earnedFromOvertime ?? false, principal.userId],
       );
-      await recordAudit(tx, { tenantId, action: "leave_type.create", entity: "leave_type", entityId: id, actorUserId: principal.userId, after: { code: v.code, unit, attachment, earnedFromOvertime: v.earnedFromOvertime ?? false }, occurredAt: this.d.clock.now() });
+      await recordAudit(tx, { tenantId, action: "leave_type.create", entity: "leave_type", entityId: id, actorUserId: principal.userId, after: { code: v.code, unit, attachment, attachmentAfter: v.attachmentAfter ?? null, earnedFromOvertime: v.earnedFromOvertime ?? false }, occurredAt: this.d.clock.now() });
       return { id, code: v.code, name: v.name };
     });
   }
@@ -329,7 +335,7 @@ export class LeaveService {
     const rows = await this.d.db.withTenant(tenantId, (tx) => tx.query(`SELECT * FROM leave_type WHERE deleted_at IS NULL ORDER BY code`));
     return {
       items: rows.map((r) => ({
-        id: r["id"], code: r["code"], name: r["name"], dayCount: r["day_count"], unit: r["unit"], allowHalfDay: r["allow_half_day"], requiresDocument: r["requires_document"], attachment: r["attachment"],
+        id: r["id"], code: r["code"], name: r["name"], dayCount: r["day_count"], unit: r["unit"], allowHalfDay: r["allow_half_day"], requiresDocument: r["requires_document"], attachment: r["attachment"], attachmentAfter: r["attachment_after"] === null ? null : dec2(r["attachment_after"]),
         earnedFromOvertime: r["earned_from_overtime"], active: r["active"],
       })),
     };
@@ -351,7 +357,13 @@ export class LeaveService {
       delete changes["requiresDocument"];
       delete changes["attachment"];
       if (asked !== undefined) Object.assign(changes, { attachment: asked, requiresDocument: asked === "required" });
-      const cols: Record<string, string> = { name: "name", allowHalfDay: "allow_half_day", requiresDocument: "requires_document", attachment: "attachment", active: "active", earnedFromOvertime: "earned_from_overtime" };
+      // the threshold belongs to "required" only: leaving that mode clears it, and setting it on another mode is refused
+      const mode: AttachmentMode = asked ?? type["attachment"];
+      if (mode !== "required") {
+        if (v.attachmentAfter != null) throw fail(400, "validation_error", "Invalid request: attachmentAfter only goes with a required attachment.");
+        if (type["attachment_after"] !== null) changes["attachmentAfter"] = null;
+      }
+      const cols: Record<string, string> = { name: "name", allowHalfDay: "allow_half_day", requiresDocument: "requires_document", attachment: "attachment", attachmentAfter: "attachment_after", active: "active", earnedFromOvertime: "earned_from_overtime" };
       const vals: unknown[] = [id, principal.userId];
       const sets = Object.entries(changes).map(([k, val]) => (vals.push(val), `${cols[k]} = $${vals.length}`));
       await tx.query(`UPDATE leave_type SET ${sets.join(", ")}, updated_by = $2 WHERE id = $1`, vals);
@@ -359,7 +371,7 @@ export class LeaveService {
       await recordAudit(tx, { tenantId, action: "leave_type.update", entity: "leave_type", entityId: id, actorUserId: principal.userId, before, after: changes, occurredAt: this.d.clock.now() });
       const [r] = await tx.query(`SELECT * FROM leave_type WHERE id = $1`, [id]); // in this transaction, so the reply shows the change
       return {
-        id: r!["id"], code: r!["code"], name: r!["name"], dayCount: r!["day_count"], unit: r!["unit"], allowHalfDay: r!["allow_half_day"], requiresDocument: r!["requires_document"], attachment: r!["attachment"],
+        id: r!["id"], code: r!["code"], name: r!["name"], dayCount: r!["day_count"], unit: r!["unit"], allowHalfDay: r!["allow_half_day"], requiresDocument: r!["requires_document"], attachment: r!["attachment"], attachmentAfter: r!["attachment_after"] === null ? null : dec2(r!["attachment_after"]),
         earnedFromOvertime: r!["earned_from_overtime"], active: r!["active"],
       };
     });
@@ -411,7 +423,7 @@ export class LeaveService {
           p["id"], conv(p["days_per_period"]), conv(p["carry_over_max_days"]), conv(p["max_negative_days"]), principal.userId]);
       }
       await tx.query(`UPDATE leave_request SET days = GREATEST(round(days * $2::numeric, 2), 0.01), updated_by = $3 WHERE leave_type_id = $1`, [id, factor.toString(), principal.userId]);
-      await tx.query(`UPDATE leave_type SET unit = $2, updated_by = $3 WHERE id = $1`, [id, v.unit, principal.userId]);
+      await tx.query(`UPDATE leave_type SET unit = $2, attachment_after = CASE WHEN attachment_after IS NULL THEN NULL ELSE GREATEST(round(attachment_after * $4::numeric, 2), 0.01) END, updated_by = $3 WHERE id = $1`, [id, v.unit, principal.userId, factor.toString()]);
       await recordAudit(tx, {
         tenantId, action: "leave_type.change_unit", entity: "leave_type", entityId: id, actorUserId: principal.userId, reason: v.reason,
         before: { unit: type["unit"] }, after: { unit: v.unit, hoursPerDay: hpd.toFixed(2), people: balances.length }, occurredAt: this.d.clock.now(),
@@ -808,9 +820,11 @@ export class LeaveService {
       // what the company decided for this type (D322): no file, a file if the person wants, or a file always
       const mode = type["attachment"] as AttachmentMode;
       if (files.length > 0 && mode === "off") throw fail(422, "attachment_not_allowed", `${type["name"]} does not take attachments.`);
-      if (mode === "required" && files.length === 0) {
+      // "required" can be limited to longer requests (D323); the amount is in the type's own unit
+      const needed = mode === "required" && (type["attachment_after"] === null || amount.gt(type["attachment_after"]));
+      if (needed && files.length === 0) {
         const ok = v.documentId && isUuid(v.documentId) ? await tx.query(`SELECT 1 FROM document WHERE id = $1 AND employee_id = $2 AND deleted_at IS NULL`, [v.documentId, emp["id"]]) : [];
-        if (ok.length === 0) throw fail(422, "document_required", `${type["name"]} needs a supporting file. Attach one to your request.`);
+        if (ok.length === 0) throw fail(422, "document_required", type["attachment_after"] === null ? `${type["name"]} needs a supporting file. Attach one to your request.` : `${type["name"]} over ${dec2(type["attachment_after"])} ${unitWord(unit)} needs a supporting file. Attach one to your request.`);
       }
 
       const mine = { day_part: dayPart, start_min: window?.[0] ?? null, end_min: window?.[1] ?? null };
@@ -1043,7 +1057,7 @@ export class LeaveService {
     return this.d.db.withTenant(tenantId, async (tx) => {
       await this.employeeFor(tx, employeeId, principal, "leave.read");
       const rows = await tx.query(
-        `SELECT t.id, t.code, t.name, t.unit, t.earned_from_overtime, t.attachment,
+        `SELECT t.id, t.code, t.name, t.unit, t.earned_from_overtime, t.attachment, t.attachment_after,
                 COALESCE((SELECT SUM(l.days) FROM leave_ledger l WHERE l.employee_id = $1 AND l.leave_type_id = t.id AND l.effective_date <= $2::date), 0) AS bal,
                 COALESCE((SELECT SUM(l.days) FROM leave_ledger l WHERE l.employee_id = $1 AND l.leave_type_id = t.id), 0) AS total,
                 COALESCE((SELECT SUM(r.days) FROM leave_request r WHERE r.employee_id = $1 AND r.leave_type_id = t.id AND r.status = 'pending' AND r.deleted_at IS NULL), 0) AS pend
@@ -1058,7 +1072,7 @@ export class LeaveService {
       return {
         employeeId, asOf: date,
         balances: rows.map((r) => ({
-          leaveTypeId: r["id"], code: r["code"], name: r["name"], unit: r["unit"], earnedFromOvertime: r["earned_from_overtime"], attachment: r["attachment"],
+          leaveTypeId: r["id"], code: r["code"], name: r["name"], unit: r["unit"], earnedFromOvertime: r["earned_from_overtime"], attachment: r["attachment"], attachmentAfter: r["attachment_after"] === null ? null : dec2(r["attachment_after"]),
           balance: dec2(r["bal"]), pending: dec2(r["pend"]), available: dec2(new Decimal(r["total"]).minus(r["pend"])),
         })),
       };

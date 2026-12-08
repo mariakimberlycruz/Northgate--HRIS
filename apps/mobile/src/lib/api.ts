@@ -323,6 +323,8 @@ export interface BalanceLine {
   earnedFromOvertime?: boolean;
   /** Whether filing this type takes a file: off, optional or required (D322). Older servers send nothing: off. */
   attachment?: "off" | "optional" | "required";
+  /** With "required": the file is needed only above this amount, in the type's unit; null or missing: always (D323). */
+  attachmentAfter?: string | null;
   balance: string;
   pending: string;
   available: string;

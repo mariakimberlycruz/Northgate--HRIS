@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode, type MouseEvent as ReactMouseEvent } from "react";
 import { Dialog, StatusPill, statusLabel, IconAction, AddButton } from "./kit";
-import { ApiError, changeStartingPassword, download, leaveAmount, login, request, type Announcement, type BalanceLine, type DirectoryItem, type LeaveFile, type LeaveRequest, type Me, type Notice, type Payslip, type Task } from "./api";
+import { ApiError, changeStartingPassword, completeSso, download, leaveAmount, login, request, signInOptions, startSso, takeSsoReturn, type SignInOptions, type SsoProvider, type Announcement, type BalanceLine, type DirectoryItem, type LeaveFile, type LeaveRequest, type Me, type Notice, type Payslip, type Task } from "./api";
 import { demoCode, DevSignIn } from "./devsignin";
 import { Enrollment } from "./staff/enroll";
 import { AnnouncementDialog, posterText } from "./staff/admin-settings";
@@ -92,6 +92,26 @@ function ChooseOwnPassword({ onEnroll }: { onEnroll: () => void }) {
   );
 }
 
+const MicrosoftMark = () => (
+  <svg viewBox="0 0 21 21" aria-hidden="true">
+    <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+    <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+    <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+    <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+  </svg>
+);
+const GoogleMark = () => (
+  <svg viewBox="0 0 48 48" aria-hidden="true">
+    <path fill="#ea4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z" />
+    <path fill="#4285f4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.4-4.8 7.1l7.6 5.9c4.5-4.1 7-10.2 7-17.5z" />
+    <path fill="#fbbc05" d="M10.5 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.9-6.1C.9 16.4 0 20.1 0 24s.9 7.6 2.6 10.8l7.9-6.1z" />
+    <path fill="#34a853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.8 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z" />
+  </svg>
+);
+
+// the answer from Microsoft / Google arrives as ?code=…&state=… on the page address; read once (React may run an effect twice in development)
+let ssoReturn: ReturnType<typeof takeSsoReturn> | undefined;
+
 export function LoginPage() {
   const [tenantSlug, setTenant] = useState(() => {
     try {
@@ -108,6 +128,61 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [enrolling, setEnrolling] = useState(false);
   const [choosingPassword, setChoosingPassword] = useState(false);
+  const [ways, setWays] = useState<SignInOptions>({ password: true, microsoft: false, google: false });
+
+  // which ways this company allows (Microsoft, Google, password): asked a moment after the company ID stops changing
+  useEffect(() => {
+    const slug = tenantSlug.trim();
+    if (slug.length < 2) {
+      setWays({ password: true, microsoft: false, google: false });
+      return;
+    }
+    let live = true;
+    const timer = setTimeout(() => {
+      signInOptions(slug).then((o) => live && setWays(o)).catch(() => live && setWays({ password: true, microsoft: false, google: false }));
+    }, 350);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [tenantSlug]);
+
+  // coming back from Microsoft / Google: finish the sign-in
+  useEffect(() => {
+    if (ssoReturn === undefined) ssoReturn = takeSsoReturn();
+    const back = ssoReturn;
+    if (!back) return;
+    ssoReturn = null;
+    setBusy(true);
+    void (async () => {
+      try {
+        if (!back.ok) throw new Error("The sign-in was not started in this browser tab. Please start again.");
+        const r = await completeSso(back.code, back.state);
+        if (r.needsPasswordChange) setChoosingPassword(true);
+        else if (r.needsEnrollment) setEnrolling(true);
+      } catch (err) {
+        setError(err instanceof ApiError && err.status === 401 ? "We could not sign you in with that account. It may not be set up for this company. Ask your HR administrator." : messageOf(err));
+      } finally {
+        setBusy(false);
+      }
+    })();
+  }, []);
+
+  async function withProvider(p: SsoProvider) {
+    setBusy(true);
+    setError(null);
+    try {
+      try {
+        localStorage.setItem("ng.company", tenantSlug.trim());
+      } catch {
+        /* optional */
+      }
+      await startSso(p, tenantSlug);
+    } catch (err) {
+      setError(messageOf(err));
+      setBusy(false);
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -151,6 +226,22 @@ export function LoginPage() {
         <Field label="Company ID" hint="The short name your company uses, for example acme">
           {(p) => <input {...p} value={tenantSlug} onChange={(e) => setTenant(e.target.value)} autoComplete="organization" autoCapitalize="none" required />}
         </Field>
+        {ways.microsoft || ways.google ? (
+          <div className="sso-buttons">
+            {ways.microsoft ? (
+              <button type="button" className="sso-btn" disabled={busy || !tenantSlug.trim()} onClick={() => void withProvider("microsoft")}>
+                <MicrosoftMark /> Continue with Microsoft
+              </button>
+            ) : null}
+            {ways.google ? (
+              <button type="button" className="sso-btn" disabled={busy || !tenantSlug.trim()} onClick={() => void withProvider("google")}>
+                <GoogleMark /> Continue with Google
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {ways.password && (ways.microsoft || ways.google) ? <div className="sso-or" role="separator">or sign in with your password</div> : null}
+        {ways.password ? <>
         <Field label="Work email">
           {(p) => <input {...p} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required />}
         </Field>
@@ -162,10 +253,13 @@ export function LoginPage() {
             {(p) => <input {...p} value={totpCode} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={8} required />}
           </Field>
         ) : null}
+        </> : null}
         <ErrorNote error={error} />
-        <button type="submit" className="primary" disabled={busy}>
-          {busy ? "Signing in…" : "Sign in"}
-        </button>
+        {ways.password ? (
+          <button type="submit" className="primary" disabled={busy}>
+            {busy ? "Signing in…" : "Sign in"}
+          </button>
+        ) : null}
       </form>
       <p className="muted"><a href="/download.html">Get the app for your phone or computer</a></p>
       {import.meta.env.DEV && import.meta.env["VITE_DEMO_PASSWORD"] ? (
@@ -777,7 +871,8 @@ function LeaveRequestDialog({ balances, initialType, onClose, onDone }: { balanc
   }, [inHours, part]);
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (attach === "required" && files.length === 0) {
+    // with a limit ("only over 2 days") the server judges the length; without one the form can tell at once
+    if (attach === "required" && !chosen?.attachmentAfter && files.length === 0) {
       setError(`${chosen?.name ?? "This leave"} needs a supporting file. Choose one under "Supporting file".`);
       return;
     }
@@ -834,7 +929,7 @@ function LeaveRequestDialog({ balances, initialType, onClose, onDone }: { balanc
           </div>
         )}
         <Field label="Reason (optional)">{(p) => <textarea {...p} value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />}</Field>
-        {attach !== "off" ? <LeaveAttachPicker mode={attach} files={files} onChange={setFiles} /> : null}
+        {attach !== "off" ? <LeaveAttachPicker mode={attach} after={chosen?.attachmentAfter} unit={chosen?.unit} files={files} onChange={setFiles} /> : null}
         <ErrorNote error={error} />
         <div className="row">
           <button type="submit" className="primary" disabled={busy || !typeId}>

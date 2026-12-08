@@ -332,7 +332,7 @@ export function LeaveScreen({ me, initialType, initialDate }: { me: Me; initialT
   }
   if (!me.employee) return <Body><Empty text="Your account has no employee record, so you cannot request leave." /></Body>;
   async function submit() {
-    if (attach === "required" && files.length === 0) return setFileErr(`${chosen?.name ?? "This leave"} needs a supporting file. Tap "Attach a file".`);
+    if (attach === "required" && !chosen?.attachmentAfter && files.length === 0) return setFileErr(`${chosen?.name ?? "This leave"} needs a supporting file. Tap "Attach a file".`);
     const when = byTime ? { startDate: start, endDate: start, startTime: fromT, endTime: toT } : { startDate: start, endDate: end, ...(part !== "full" ? { dayPart: part } : {}) };
     const r = await act.run(async () => {
       const attachments = attach === "off" ? [] : await Promise.all(files.map(async (f) => ({ filename: f.name, contentType: f.mimeType, contentBase64: await readPicked({ uri: f.uri, ...(f.blob ? { file: f.blob } : {}) }, "base64") })));
@@ -378,7 +378,7 @@ export function LeaveScreen({ me, initialType, initialDate }: { me: Me; initialT
         <TextField label="Reason (optional)" value={reason} onChange={setReason} multiline maxLength={500} />
         {attach !== "off" ? (
           <View style={{ gap: 6 }}>
-            <T v="small">{attach === "required" ? "Supporting file (needed for this leave)" : "Supporting file (optional)"}</T>
+            <T v="small">{attach !== "required" ? "Supporting file (optional)" : chosen?.attachmentAfter ? `Supporting file (needed if more than ${Number(chosen.attachmentAfter)} ${inHours ? "hours" : "days"})` : "Supporting file (needed for this leave)"}</T>
             {files.map((f, i) => (
               <RowWrap key={`${f.name}-${i}`}>
                 <View style={{ flex: 1 }}><T>{f.name}</T></View>
