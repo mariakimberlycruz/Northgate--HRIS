@@ -13,11 +13,14 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@northgate/platform-adapters": "workspace:*",
     "@northgate/platform-db": "workspace:*",
+    "@northgate/platform-documents": "workspace:*",
     "@northgate/platform-hr": "workspace:*",
     "@northgate/platform-identity": "workspace:*",
     "@northgate/platform-jobs": "workspace:*",
     "@northgate/platform-rules": "workspace:*",
+    "@northgate/platform-tenant": "workspace:*",
     "@northgate/platform-workflow": "workspace:*",
     "@northgate/validation": "workspace:*",
     "decimal.js": "^10.6.0",

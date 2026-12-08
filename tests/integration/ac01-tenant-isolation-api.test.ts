@@ -70,13 +70,16 @@ beforeAll(async () => {
   // leave objects that belong to tenant B: a request, a holiday and the employee they belong to
   const bLeaveEmp = (await ctx.services.employees.create(B.tenantId, bOwnerP, employeeInput({ userId: bUser.userId }))).id as string;
   await ctx.services.leave.setupWorkflow(B.tenantId, bOwnerP);
-  const bType = await ctx.services.leave.createType(B.tenantId, bOwnerP, { code: "VL", name: "Vacation", dayCount: "working" });
+  const bType = await ctx.services.leave.createType(B.tenantId, bOwnerP, { code: "VL", name: "Vacation", dayCount: "working", attachment: "optional" });
   await ctx.services.leave.createPolicy(B.tenantId, bOwnerP, { leaveTypeId: bType.id, name: "p", schedule: "front_loaded", daysPerPeriod: "10", accrueFrom: "2030-01-01" });
   await ctx.services.leave.runDaily(B.tenantId, "2030-01-02");
   const bHoliday = await ctx.services.leave.addHoliday(B.tenantId, bOwnerP, { date: "2030-12-25", name: "B holiday", dayType: "regular_holiday" });
   const bUserP = await principalOf(ctx, B, bUser.userId);
-  const bLeave = await ctx.services.leave.request(B.tenantId, bUserP, { leaveTypeId: bType.id, startDate: "2030-03-04", endDate: "2030-03-04" });
+  const bLeave = await ctx.services.leave.request(B.tenantId, bUserP, {
+    leaveTypeId: bType.id, startDate: "2030-03-04", endDate: "2030-03-04", attachments: [{ filename: "b.pdf", contentType: "application/pdf", contentBase64: Buffer.from("%PDF-1.4 b leave").toString("base64") }],
+  });
   targets["/v1/leave/holidays/{id}"] = bHoliday.id;
+  targets["/v1/leave/files/{id}"] = bLeave.attachments[0]!.id;
   for (const p of ["", "/change-unit"]) targets[`/v1/leave/types/{id}${p}`] = bType.id;
   for (const p of ["", "/cancel", "/change-decision"]) targets[`/v1/leave/requests/{id}${p}`] = bLeave.id;
   for (const p of ["/balance", "/ledger", "/adjustments"]) targets[`/v1/leave/employees/{id}${p}`] = bLeaveEmp;
@@ -96,7 +99,9 @@ beforeAll(async () => {
   targets["/v1/attendance/employees/{id}/schedule"] = bLeaveEmp;
   targets["/v1/attendance/shifts/{id}"] = bShift.id; // D277: editing B's shift
   // D317: B's biometric device (the serial is made up and unique to this run)
-  targets["/v1/attendance/devices/{id}"] = (await ctx.services.biometric.create(B.tenantId, bOwnerP, { serialNo: `ISO${Date.now().toString(36).toUpperCase()}`, name: "B gate" })).id;
+  const bDevice = (await ctx.services.biometric.create(B.tenantId, bOwnerP, { serialNo: `ISO${Date.now().toString(36).toUpperCase()}`, name: "B gate" })).id;
+  targets["/v1/attendance/devices/{id}"] = bDevice;
+  targets["/v1/attendance/devices/{id}/token"] = bDevice;
   targets["/v1/employees/{id}/swap-with-manager"] = bLeaveEmp; // D247: a person of tenant B
   // payroll objects that belong to tenant B: a pay group, a pay component, a run, an adjustment and a loan
   const bGroup = await ctx.services.payroll.createGroup(B.tenantId, bOwnerP, { code: "BGRP", name: "B group", frequency: "monthly", hoursPerDay: "8" });

@@ -592,9 +592,15 @@ importers:
 
   platform/leave:
     dependencies:
+      '@northgate/platform-adapters':
+        specifier: workspace:*
+        version: link:../adapters
       '@northgate/platform-db':
         specifier: workspace:*
         version: link:../db
+      '@northgate/platform-documents':
+        specifier: workspace:*
+        version: link:../documents
       '@northgate/platform-hr':
         specifier: workspace:*
         version: link:../hr
@@ -607,6 +613,9 @@ importers:
       '@northgate/platform-rules':
         specifier: workspace:*
         version: link:../rules
+      '@northgate/platform-tenant':
+        specifier: workspace:*
+        version: link:../tenant
       '@northgate/platform-workflow':
         specifier: workspace:*
         version: link:../workflow

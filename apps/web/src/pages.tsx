@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode, type MouseEvent as ReactMouseEvent } from "react";
 import { Dialog, StatusPill, statusLabel, IconAction, AddButton } from "./kit";
-import { ApiError, changeStartingPassword, download, leaveAmount, login, request, type Announcement, type BalanceLine, type DirectoryItem, type LeaveRequest, type Me, type Notice, type Payslip, type Task } from "./api";
+import { ApiError, changeStartingPassword, download, leaveAmount, login, request, type Announcement, type BalanceLine, type DirectoryItem, type LeaveFile, type LeaveRequest, type Me, type Notice, type Payslip, type Task } from "./api";
 import { demoCode, DevSignIn } from "./devsignin";
 import { Enrollment } from "./staff/enroll";
 import { AnnouncementDialog, posterText } from "./staff/admin-settings";
@@ -10,6 +10,7 @@ import { TeamTimeCard } from "./teamtime";
 import { WaitingCard } from "./staff/overview";
 import { BirthdayBurst, isBirthday } from "./birthday";
 import { Icon } from "./icons";
+import { LeaveAttachPicker, LeaveFileChips, leaveFilesBody } from "./leavefiles";
 import { hhmm } from "./ops";
 import { isOffsetType } from "./mytime-data";
 import { CorrectionDialog, OvertimeDialog } from "./time";
@@ -366,6 +367,8 @@ interface MyRequestRow {
   when: string;
   what: string;
   reason: string | null;
+  /** files attached to a leave request (D322) */
+  files?: LeaveFile[];
   status: string;
   cancel: { path: string; label: string } | null;
   /** the approval behind it, for who approves (D264) */
@@ -455,6 +458,7 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
       when: fmtRange(r.startDate, r.endDate),
       what: `${r.leaveType} · ${r.startTime && r.endTime ? `${r.startTime} to ${r.endTime}` : (PART[r.dayPart] ?? "whole day")} · ${leaveAmount(r.days, r.unit)}`,
       reason: r.reason,
+      ...(r.attachments?.length ? { files: r.attachments } : {}),
       status: r.status,
       cancel: r.status === "pending" || r.status === "approved" ? { path: `/v1/leave/requests/${r.id}/cancel`, label: `Cancel the request for ${fmtRange(r.startDate, r.endDate)}` } : null,
       instanceId: r.workflowInstanceId ?? null,
@@ -682,7 +686,10 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
                     <td>{r.when}</td>
                     <td>{KIND_NAME[r.kind]}</td>
                     <td>{r.what}</td>
-                    <td className="leave-reason">{r.reason ?? <span className="muted">None given</span>}</td>
+                    <td className="leave-reason">
+                      {r.reason ?? <span className="muted">None given</span>}
+                      <LeaveFileChips files={r.files} />
+                    </td>
                     <td>
                       <StatusPill status={r.status} />
                       <RequestApprovers instanceId={r.instanceId} status={r.status} label={`${KIND_NAME[r.kind]}, ${r.when}`} />
@@ -756,10 +763,13 @@ function LeaveRequestDialog({ balances, initialType, onClose, onDone }: { balanc
   const [from, setFrom] = useState("08:00");
   const [to, setTo] = useState("12:00");
   const [reason, setReason] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const chosen = balances.find((b) => b.leaveTypeId === typeId);
   const inHours = chosen?.unit === "hours";
+  // the company decides per type whether a file is asked for, welcome or not taken at all (D322)
+  const attach = chosen?.attachment ?? "off";
   // a type counted in hours can be filed from a time to a time on one day (D270); its balance shows in hours
   const byTime = inHours && part === "hours";
   useEffect(() => {
@@ -767,13 +777,19 @@ function LeaveRequestDialog({ balances, initialType, onClose, onDone }: { balanc
   }, [inHours, part]);
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (attach === "required" && files.length === 0) {
+      setError(`${chosen?.name ?? "This leave"} needs a supporting file. Choose one under "Supporting file".`);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const body = byTime
         ? { leaveTypeId: typeId, startDate: start, endDate: start, startTime: from, endTime: to }
         : { leaveTypeId: typeId, startDate: start, endDate: end, ...(part !== "full" ? { dayPart: part } : {}) };
-      const r = await request<LeaveRequest>("POST", "/v1/leave/requests", { ...body, ...(reason.trim() ? { reason: reason.trim() } : {}) });
+      const r = await request<LeaveRequest>("POST", "/v1/leave/requests", {
+        ...body, ...(reason.trim() ? { reason: reason.trim() } : {}), ...(attach !== "off" && files.length > 0 ? { attachments: await leaveFilesBody(files) } : {}),
+      });
       const when = r.startTime && r.endTime ? `${fmtRange(r.startDate, r.endDate)}, ${r.startTime} to ${r.endTime}` : fmtRange(r.startDate, r.endDate);
       onDone(`Your request for ${leaveAmount(r.days, r.unit)} (${when}) was sent to your manager.`);
     } catch (err) {
@@ -818,6 +834,7 @@ function LeaveRequestDialog({ balances, initialType, onClose, onDone }: { balanc
           </div>
         )}
         <Field label="Reason (optional)">{(p) => <textarea {...p} value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />}</Field>
+        {attach !== "off" ? <LeaveAttachPicker mode={attach} files={files} onChange={setFiles} /> : null}
         <ErrorNote error={error} />
         <div className="row">
           <button type="submit" className="primary" disabled={busy || !typeId}>
@@ -888,6 +905,7 @@ export function ApprovalsPage() {
                 <p>
                   {fmtRange(d.startDate, d.endDate)}, {leaveAmount(d.days, d.unit)}
                   {d.reason ? <><br /><span className="muted">Reason: {d.reason}</span></> : null}
+                  {d.attachments?.length ? <><br /><LeaveFileChips files={d.attachments} /></> : null}
                 </p>
               ) : (
                 <p className="muted">Open this request in the full system to see its details.</p>

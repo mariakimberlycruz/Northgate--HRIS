@@ -258,9 +258,18 @@ export interface BalanceLine {
   unit?: "days" | "hours";
   /** The company's offset type, earned from overtime (D270). */
   earnedFromOvertime?: boolean;
+  /** Whether filing this type takes a file: off, optional or required (D322). Older servers send nothing: off. */
+  attachment?: "off" | "optional" | "required";
   balance: string;
   pending: string;
   available: string;
+}
+/** A file attached to a leave request (D322). */
+export interface LeaveFile {
+  id: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
 }
 export interface LeaveRequest {
   id: string;
@@ -277,6 +286,7 @@ export interface LeaveRequest {
   startTime?: string | null;
   endTime?: string | null;
   reason: string | null;
+  attachments?: LeaveFile[];
   status: "pending" | "approved" | "rejected" | "cancelled" | "expired";
   workflowInstanceId: string;
 }

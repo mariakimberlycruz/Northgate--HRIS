@@ -1,8 +1,9 @@
+import * as DocumentPicker from "expo-document-picker";
 import { useEffect, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { Linking, Platform, Pressable, Text, View } from "react-native";
 import { can, clocksInOut, type Me } from "../lib/access";
-import { download, leaveAmount, request, type Announcement, type BalanceLine, type Correction, type DirectoryItem, type LeaveRequest, type Notice, type Overtime, type Payslip, type Task } from "../lib/api";
+import { download, leaveAmount, readPicked, request, type Announcement, type BalanceLine, type Correction, type DirectoryItem, type LeaveRequest, type Notice, type Overtime, type Payslip, type Task } from "../lib/api";
 import { addDays, fmtDate, fmtRange, fmtTime, mins, qs, statusLabel, todayIso } from "../lib/format";
 import { go } from "../lib/nav";
 import { noticeLink } from "../lib/notice";
@@ -269,6 +270,16 @@ function CorrectionSheet({ onClose, onDone, initial }: { onClose: () => void; on
  * "Requests" (the website's request center, D226; it was "Leave"): file leave, overtime, an offset or a punch fix in one place, and follow
  * all of them in one list. /leave?type=… opens it with that leave type chosen (Home's "File offset").
  */
+const LEAVE_FILE_TYPES = ["application/pdf", "image/png", "image/jpeg", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
+const LEAVE_MAX_FILES = 3;
+const LEAVE_MAX_BYTES = 3 * 1024 * 1024;
+interface LeavePicked {
+  uri: string;
+  name: string;
+  mimeType: string;
+  blob?: Blob;
+}
+
 export function LeaveScreen({ me, initialType, initialDate }: { me: Me; initialType?: string; initialDate?: string }) {
   const balances = useLoad(() => (me.employee ? request<{ balances: BalanceLine[] }>("GET", `/v1/leave/employees/${me.employee.id}/balance`) : Promise.resolve({ balances: [] })), [me.employee?.id]);
   const mine = useLoad(() => request<{ items: LeaveRequest[] }>("GET", `/v1/leave/requests?employeeId=${me.employee?.id ?? ""}`), [me.employee?.id]);
@@ -289,6 +300,8 @@ export function LeaveScreen({ me, initialType, initialDate }: { me: Me; initialT
   const [fromT, setFromT] = useState("08:00");
   const [toT, setToT] = useState("12:00");
   const [reason, setReason] = useState("");
+  const [files, setFiles] = useState<LeavePicked[]>([]);
+  const [fileErr, setFileErr] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
   const act = useAction();
   const cancelAct = useAction();
@@ -302,12 +315,32 @@ export function LeaveScreen({ me, initialType, initialDate }: { me: Me; initialT
     setPart(inHours ? "hours" : "full");
   }, [typeId, inHours]);
   const byTime = inHours && part === "hours";
+  // the company decides per type whether a file is asked for, welcome or not taken at all (D322)
+  const attach = chosen?.attachment ?? "off";
+  useEffect(() => {
+    setFiles([]);
+    setFileErr(null);
+  }, [typeId]);
+  async function pickFile() {
+    setFileErr(null);
+    const res = await DocumentPicker.getDocumentAsync({ type: LEAVE_FILE_TYPES, copyToCacheDirectory: true });
+    const a = !res.canceled ? res.assets[0] : undefined;
+    if (!a) return;
+    if (files.length >= LEAVE_MAX_FILES) return setFileErr(`At most ${LEAVE_MAX_FILES} files.`);
+    if ((a.size ?? 0) > LEAVE_MAX_BYTES) return setFileErr(`"${a.name}" is over 3 MB.`);
+    setFiles((prev) => [...prev, { uri: a.uri, name: a.name, mimeType: a.mimeType ?? "application/octet-stream", ...(a.file ? { blob: a.file } : {}) }]);
+  }
   if (!me.employee) return <Body><Empty text="Your account has no employee record, so you cannot request leave." /></Body>;
   async function submit() {
+    if (attach === "required" && files.length === 0) return setFileErr(`${chosen?.name ?? "This leave"} needs a supporting file. Tap "Attach a file".`);
     const when = byTime ? { startDate: start, endDate: start, startTime: fromT, endTime: toT } : { startDate: start, endDate: end, ...(part !== "full" ? { dayPart: part } : {}) };
-    const r = await act.run(() => request<LeaveRequest>("POST", "/v1/leave/requests", { leaveTypeId: typeId, ...when, ...(reason.trim() ? { reason: reason.trim() } : {}) }));
+    const r = await act.run(async () => {
+      const attachments = attach === "off" ? [] : await Promise.all(files.map(async (f) => ({ filename: f.name, contentType: f.mimeType, contentBase64: await readPicked({ uri: f.uri, ...(f.blob ? { file: f.blob } : {}) }, "base64") })));
+      return request<LeaveRequest>("POST", "/v1/leave/requests", { leaveTypeId: typeId, ...when, ...(reason.trim() ? { reason: reason.trim() } : {}), ...(attachments.length ? { attachments } : {}) });
+    });
     if (r && typeof r === "object") {
       act.clear();
+      setFiles([]);
       const span = r.startTime && r.endTime ? `${fmtRange(r.startDate, r.endDate)}, ${r.startTime} to ${r.endTime}` : fmtRange(r.startDate, r.endDate);
       setDone(`Your request for ${leaveAmount(r.days, r.unit)} (${span}) was sent to your manager.`);
       setReason("");
@@ -343,6 +376,20 @@ export function LeaveScreen({ me, initialType, initialDate }: { me: Me; initialT
           </>
         )}
         <TextField label="Reason (optional)" value={reason} onChange={setReason} multiline maxLength={500} />
+        {attach !== "off" ? (
+          <View style={{ gap: 6 }}>
+            <T v="small">{attach === "required" ? "Supporting file (needed for this leave)" : "Supporting file (optional)"}</T>
+            {files.map((f, i) => (
+              <RowWrap key={`${f.name}-${i}`}>
+                <View style={{ flex: 1 }}><T>{f.name}</T></View>
+                <Button small label="Remove" a11y={`Remove ${f.name}`} onPress={() => setFiles((prev) => prev.filter((_, j) => j !== i))} />
+              </RowWrap>
+            ))}
+            {files.length < LEAVE_MAX_FILES ? <Button small label="Attach a file" a11y="Attach a supporting file" onPress={() => void pickFile()} /> : null}
+            <T v="muted">PDF, PNG, JPEG or Word, up to 3 MB each. Your manager and HR can open them.</T>
+            <ErrorNote error={fileErr} />
+          </View>
+        ) : null}
         <ErrorNote error={act.error} />
         <Note message={done} />
         <Button kind="primary" label={act.busy ? "Sending…" : "Send request"} busy={act.busy} disabled={!typeId} onPress={() => void submit()} />

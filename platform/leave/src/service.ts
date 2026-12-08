@@ -1,10 +1,14 @@
+import { createHash } from "node:crypto";
 import { Decimal } from "decimal.js";
 import { z } from "zod";
+import type { ScanAdapter, StorageAdapter } from "@northgate/platform-adapters";
 import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
+import { checkUploadedFile } from "@northgate/platform-documents";
 import { accessLevel, businessDate, loadScope, type HrScope } from "@northgate/platform-hr";
 import { authorize, type Principal } from "@northgate/platform-identity";
 import type { OutboxMessage, OutboxService } from "@northgate/platform-jobs";
 import type { RuleService } from "@northgate/platform-rules";
+import type { FieldCipher } from "@northgate/platform-tenant";
 import type { WorkflowService } from "@northgate/platform-workflow";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
 
@@ -59,6 +63,14 @@ const parseWith = <T extends z.ZodType>(schema: T, input: unknown): z.infer<T> =
 };
 
 const positiveDays = z.string().regex(/^\d{1,4}(\.\d{1,2})?$/, "a number with at most 2 decimals");
+const ATTACHMENT_MODES = ["off", "optional", "required"] as const;
+type AttachmentMode = (typeof ATTACHMENT_MODES)[number];
+const MAX_ATTACHMENTS = 3;
+/** 3 files of 3 MB come to about 12 MB of base64 text, inside the 16 MB the filing route accepts. */
+const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+/** The mode a request to create or change a type asks for; `attachment` wins over the older `requiresDocument` switch. */
+const modeAsked = (v: { attachment?: AttachmentMode | undefined; requiresDocument?: boolean | undefined }, current: AttachmentMode): AttachmentMode | undefined =>
+  v.attachment ?? (v.requiresDocument === undefined ? undefined : v.requiresDocument ? "required" : current === "required" ? "off" : current);
 const typeInput = z
   .object({
     code: z.string().regex(/^[A-Z][A-Z0-9_]{0,15}$/, "capital letters, digits and underscore, starting with a letter"),
@@ -67,7 +79,10 @@ const typeInput = z
     /** What balances and requests of this type are counted in (D270). */
     unit: z.enum(["days", "hours"]).optional(),
     allowHalfDay: z.boolean().optional(),
+    /** Older clients: true means `attachment: "required"`. */
     requiresDocument: z.boolean().optional(),
+    /** Whether people can attach a file when filing this type: off, optional or required (D322). */
+    attachment: z.enum(ATTACHMENT_MODES).optional(),
     /** The company's offset type: approved overtime taken as offset is credited to it. One per company. */
     earnedFromOvertime: z.boolean().optional(),
   })
@@ -77,6 +92,7 @@ const typeUpdateInput = z
     name: z.string().trim().min(1).max(100).optional(),
     allowHalfDay: z.boolean().optional(),
     requiresDocument: z.boolean().optional(),
+    attachment: z.enum(ATTACHMENT_MODES).optional(),
     active: z.boolean().optional(),
     earnedFromOvertime: z.boolean().optional(),
   })
@@ -122,6 +138,8 @@ const requestInput = z
     endTime: z.string().regex(HHMM, "a time like 12:00").optional(),
     reason: z.string().trim().max(500).optional(),
     documentId: z.string().optional(),
+    /** Files for the approver, as base64 text; only where the leave type takes attachments (D322). */
+    attachments: z.array(z.object({ filename: z.string().max(200), contentType: z.string().max(100), contentBase64: z.string() }).strict()).max(MAX_ATTACHMENTS).optional(),
   })
   .strict();
 
@@ -149,9 +167,17 @@ export interface RequestView {
   endTime: string | null;
   reason: string | null;
   documentId: string | null;
+  /** Files attached when it was filed (D322). */
+  attachments: AttachmentView[];
   status: "pending" | "approved" | "rejected" | "cancelled" | "expired";
   workflowInstanceId: string;
   createdAt: string;
+}
+export interface AttachmentView {
+  id: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
 }
 export interface BalanceLine {
   leaveTypeId: string;
@@ -160,6 +186,8 @@ export interface BalanceLine {
   unit: "days" | "hours";
   /** The company's offset type, earned from overtime. */
   earnedFromOvertime: boolean;
+  /** Whether this type takes a file when filed (D322). */
+  attachment: AttachmentMode;
   /** Sum of the ledger up to the date asked. */
   balance: string;
   /** Days in requests still waiting for a decision. */
@@ -196,7 +224,7 @@ const requestSql = `SELECT r.*, to_char(r.start_date,'YYYY-MM-DD') AS start_s, t
 const requestView = (r: Row): RequestView => ({
   id: r["id"], employeeId: r["employee_id"], leaveTypeId: r["leave_type_id"], leaveType: r["type_code"], startDate: r["start_s"], endDate: r["end_s"],
   dayPart: r["day_part"], days: dec2(r["days"]), unit: r["type_unit"], startTime: r["start_min"] === null ? null : toHHMM(r["start_min"]),
-  endTime: r["end_min"] === null ? null : toHHMM(r["end_min"]), reason: r["reason"], documentId: r["document_id"], status: r["status"],
+  endTime: r["end_min"] === null ? null : toHHMM(r["end_min"]), reason: r["reason"], documentId: r["document_id"], attachments: [], status: r["status"],
   workflowInstanceId: r["workflow_instance_id"], createdAt: (r["created_at"] as Date).toISOString(),
 });
 const unitWord = (unit: string): string => (unit === "hours" ? "hours" : "days");
@@ -239,6 +267,10 @@ export interface LeaveDeps {
   clock: Clock;
   workflow: WorkflowService;
   rules: RuleService;
+  /** Files on requests (D322). Without them, a type that takes attachments cannot be filed. */
+  cipher?: FieldCipher | null;
+  storage?: StorageAdapter | null;
+  scanner?: ScanAdapter | null;
 }
 
 /**
@@ -277,11 +309,12 @@ export class LeaveService {
       if (v.earnedFromOvertime) await this.noOtherOffsetType(tx, null);
       const id = newId();
       const unit = v.unit ?? "days";
+      const attachment = modeAsked(v, "off") ?? "off";
       await tx.query(
-        `INSERT INTO leave_type (id, tenant_id, code, name, day_count, allow_half_day, requires_document, unit, earned_from_overtime, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [id, tenantId, v.code, v.name, v.dayCount, v.allowHalfDay ?? false, v.requiresDocument ?? false, unit, v.earnedFromOvertime ?? false, principal.userId],
+        `INSERT INTO leave_type (id, tenant_id, code, name, day_count, allow_half_day, requires_document, attachment, unit, earned_from_overtime, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [id, tenantId, v.code, v.name, v.dayCount, v.allowHalfDay ?? false, attachment === "required", attachment, unit, v.earnedFromOvertime ?? false, principal.userId],
       );
-      await recordAudit(tx, { tenantId, action: "leave_type.create", entity: "leave_type", entityId: id, actorUserId: principal.userId, after: { code: v.code, unit, earnedFromOvertime: v.earnedFromOvertime ?? false }, occurredAt: this.d.clock.now() });
+      await recordAudit(tx, { tenantId, action: "leave_type.create", entity: "leave_type", entityId: id, actorUserId: principal.userId, after: { code: v.code, unit, attachment, earnedFromOvertime: v.earnedFromOvertime ?? false }, occurredAt: this.d.clock.now() });
       return { id, code: v.code, name: v.name };
     });
   }
@@ -296,7 +329,7 @@ export class LeaveService {
     const rows = await this.d.db.withTenant(tenantId, (tx) => tx.query(`SELECT * FROM leave_type WHERE deleted_at IS NULL ORDER BY code`));
     return {
       items: rows.map((r) => ({
-        id: r["id"], code: r["code"], name: r["name"], dayCount: r["day_count"], unit: r["unit"], allowHalfDay: r["allow_half_day"], requiresDocument: r["requires_document"],
+        id: r["id"], code: r["code"], name: r["name"], dayCount: r["day_count"], unit: r["unit"], allowHalfDay: r["allow_half_day"], requiresDocument: r["requires_document"], attachment: r["attachment"],
         earnedFromOvertime: r["earned_from_overtime"], active: r["active"],
       })),
     };
@@ -312,15 +345,21 @@ export class LeaveService {
       const v = parseWith(typeUpdateInput, input);
       if (Object.keys(v).length === 0) throw fail(400, "validation_error", "Invalid request: nothing to change.");
       if (v.earnedFromOvertime) await this.noOtherOffsetType(tx, id);
-      const cols: Record<string, string> = { name: "name", allowHalfDay: "allow_half_day", requiresDocument: "requires_document", active: "active", earnedFromOvertime: "earned_from_overtime" };
+      // the attachment mode and the older requires-document switch are one setting; it is stored in both so each reads right (D322)
+      const asked = modeAsked(v, type["attachment"]);
+      const changes: Record<string, unknown> = { ...v };
+      delete changes["requiresDocument"];
+      delete changes["attachment"];
+      if (asked !== undefined) Object.assign(changes, { attachment: asked, requiresDocument: asked === "required" });
+      const cols: Record<string, string> = { name: "name", allowHalfDay: "allow_half_day", requiresDocument: "requires_document", attachment: "attachment", active: "active", earnedFromOvertime: "earned_from_overtime" };
       const vals: unknown[] = [id, principal.userId];
-      const sets = Object.entries(v).map(([k, val]) => (vals.push(val), `${cols[k]} = $${vals.length}`));
+      const sets = Object.entries(changes).map(([k, val]) => (vals.push(val), `${cols[k]} = $${vals.length}`));
       await tx.query(`UPDATE leave_type SET ${sets.join(", ")}, updated_by = $2 WHERE id = $1`, vals);
-      const before = Object.fromEntries(Object.keys(v).map((k) => [k, type[cols[k]!]]));
-      await recordAudit(tx, { tenantId, action: "leave_type.update", entity: "leave_type", entityId: id, actorUserId: principal.userId, before, after: v, occurredAt: this.d.clock.now() });
+      const before = Object.fromEntries(Object.keys(changes).map((k) => [k, type[cols[k]!]]));
+      await recordAudit(tx, { tenantId, action: "leave_type.update", entity: "leave_type", entityId: id, actorUserId: principal.userId, before, after: changes, occurredAt: this.d.clock.now() });
       const [r] = await tx.query(`SELECT * FROM leave_type WHERE id = $1`, [id]); // in this transaction, so the reply shows the change
       return {
-        id: r!["id"], code: r!["code"], name: r!["name"], dayCount: r!["day_count"], unit: r!["unit"], allowHalfDay: r!["allow_half_day"], requiresDocument: r!["requires_document"],
+        id: r!["id"], code: r!["code"], name: r!["name"], dayCount: r!["day_count"], unit: r!["unit"], allowHalfDay: r!["allow_half_day"], requiresDocument: r!["requires_document"], attachment: r!["attachment"],
         earnedFromOvertime: r!["earned_from_overtime"], active: r!["active"],
       };
     });
@@ -640,8 +679,95 @@ export class LeaveService {
   // Requests
   // ---------------------------------------------------------------------------------------------------------------
 
+  /**
+   * Checks and virus-scans the files sent with a request before anything is written (D322): at most three, 3 MB each, PDF, PNG, JPEG or
+   * .docx, content matching its type. Scanning happens outside the transaction, like every other upload.
+   */
+  private async prepareFiles(tenantId: string, principal: Principal, input: unknown): Promise<Array<ReturnType<typeof checkUploadedFile> & { scan: "clean" | "skipped" }>> {
+    const raw = (input as { attachments?: unknown } | null | undefined)?.attachments;
+    if (raw === undefined || raw === null) return [];
+    if (!Array.isArray(raw)) throw fail(400, "validation_error", "Invalid request: attachments must be a list of files.");
+    if (raw.length === 0) return [];
+    if (raw.length > MAX_ATTACHMENTS) throw fail(422, "too_many_files", `A request can have at most ${MAX_ATTACHMENTS} files.`);
+    if (!this.d.storage || !this.d.cipher) throw fail(503, "storage_unavailable", "File storage is not available right now, so files cannot be attached.");
+    const out: Array<ReturnType<typeof checkUploadedFile> & { scan: "clean" | "skipped" }> = [];
+    for (const a of raw) {
+      const file = checkUploadedFile((a ?? {}) as Row, MAX_ATTACHMENT_BYTES);
+      let scan: "clean" | "skipped" = "skipped";
+      if (this.d.scanner) {
+        let result;
+        try {
+          result = await this.d.scanner.scan(file.bytes);
+        } catch {
+          throw fail(503, "scan_unavailable", "The file could not be scanned right now, so it was not accepted. Try again shortly.");
+        }
+        if (!result.clean) {
+          await this.d.db.withTenant(tenantId, (tx) =>
+            recordAudit(tx, { tenantId, action: "leave_request_file.rejected_malware", entity: "leave_request", entityId: tenantId, actorUserId: principal.userId, after: { signature: result.signature ?? "unknown" }, occurredAt: this.d.clock.now() }),
+          );
+          throw fail(422, "malware_detected", "The file was rejected because it appears to contain malware.");
+        }
+        scan = result.skipped ? "skipped" : "clean";
+      }
+      out.push({ ...file, scan });
+    }
+    return out;
+  }
+
+  /** Encrypts and stores the files of a request, inside the filing transaction, so a request and its files exist together or not at all. */
+  private async storeFiles(tx: Tx, tenantId: string, principal: Principal, requestId: string, files: Array<ReturnType<typeof checkUploadedFile> & { scan: "clean" | "skipped" }>): Promise<void> {
+    for (const f of files) {
+      const fid = newId();
+      const sealed = await this.d.cipher!.encrypt(tenantId, f.bytes, `leave_request_file.${fid}`, tx);
+      const key = `tenants/${tenantId}/leave/${requestId}/${fid}`;
+      await this.d.storage!.put(key, sealed, "application/octet-stream");
+      await tx.query(
+        `INSERT INTO leave_request_file (id, tenant_id, request_id, storage_key, size_bytes, sha256, content_type, original_name, scan_status, uploaded_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [fid, tenantId, requestId, key, f.bytes.length, createHash("sha256").update(f.bytes).digest("hex"), f.contentType, f.filename, f.scan, principal.userId],
+      );
+    }
+  }
+
+  /** Adds each request's file list (names only, never the bytes) to its view. */
+  private async withFiles(tx: Tx, views: RequestView[]): Promise<RequestView[]> {
+    if (views.length === 0) return views;
+    const rows = await tx.query(
+      `SELECT id, request_id, original_name, content_type, size_bytes FROM leave_request_file WHERE request_id = ANY($1::uuid[]) AND deleted_at IS NULL ORDER BY created_at, id`,
+      [views.map((v) => v.id)],
+    );
+    for (const v of views) {
+      v.attachments = rows.filter((f) => f["request_id"] === v.id).map((f) => ({ id: f["id"], fileName: f["original_name"], contentType: f["content_type"], sizeBytes: Number(f["size_bytes"]) }));
+    }
+    return views;
+  }
+
+  /** Opens one attached file for whoever may read the request. Anyone but the person who filed it is logged. */
+  async downloadFile(tenantId: string, principal: Principal, fileId: string): Promise<{ bytes: Uint8Array; fileName: string; contentType: string }> {
+    if (!this.d.storage || !this.d.cipher) throw fail(503, "storage_unavailable", "File storage is not available right now.");
+    if (!isUuid(fileId)) throw notFound("File");
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const [f] = await tx.query(`SELECT * FROM leave_request_file WHERE id = $1 AND deleted_at IS NULL`, [fileId]);
+      if (!f) throw notFound("File");
+      const r = await this.loadRequest(tx, f["request_id"]).catch(() => null);
+      if (!r) throw notFound("File");
+      const scope = await loadScope(tx, principal, this.today());
+      if (!this.can(principal, "leave.read", this.employeeOf(r), scope)) throw notFound("File");
+      const sealed = await this.d.storage!.get(f["storage_key"]);
+      const bytes = Buffer.from(await this.d.cipher!.decrypt(tenantId, sealed, `leave_request_file.${f["id"]}`, tx));
+      if (createHash("sha256").update(bytes).digest("hex") !== f["sha256"]) throw fail(500, "integrity_failure", "The stored file failed its integrity check.");
+      if (r["emp_user_id"] !== principal.userId) {
+        await tx.query(
+          `INSERT INTO access_log (id, tenant_id, actor_user_id, actor_role, entity, entity_id, fields, reason, occurred_at) VALUES ($1,$2,$3,$4,'leave_request_file',$5,$6,$7,$8)`,
+          [newId(), tenantId, principal.userId, principal.roles.join(","), fileId, ["document"], "Leave attachment opened", this.d.clock.now()],
+        );
+      }
+      return { bytes, fileName: f["original_name"], contentType: f["content_type"] };
+    });
+  }
+
   async request(tenantId: string, principal: Principal, input: unknown): Promise<RequestView> {
     this.anyone(principal, tenantId);
+    const files = await this.prepareFiles(tenantId, principal, input);
     return this.d.db.withTenant(tenantId, async (tx) => {
       const [emp] = await tx.query(`SELECT *, to_char(date_hired,'YYYY-MM-DD') AS hired_s FROM employee WHERE user_id = $1 AND deleted_at IS NULL`, [principal.userId]);
       if (!emp) throw forbidden("Only an employee can request leave.");
@@ -679,9 +805,12 @@ export class LeaveService {
       const policy = this.winner(policies, { ...emp, __typeId: type["id"] }, await this.employmentTypeOn(tx, emp["id"], v.startDate), v.startDate);
       if (!policy && !offsetType) throw fail(422, "no_leave_policy", "No leave policy covers this person for that leave type.");
 
-      if (type["requires_document"]) {
+      // what the company decided for this type (D322): no file, a file if the person wants, or a file always
+      const mode = type["attachment"] as AttachmentMode;
+      if (files.length > 0 && mode === "off") throw fail(422, "attachment_not_allowed", `${type["name"]} does not take attachments.`);
+      if (mode === "required" && files.length === 0) {
         const ok = v.documentId && isUuid(v.documentId) ? await tx.query(`SELECT 1 FROM document WHERE id = $1 AND employee_id = $2 AND deleted_at IS NULL`, [v.documentId, emp["id"]]) : [];
-        if (ok.length === 0) throw fail(422, "document_required", "This kind of leave needs a supporting document of your own.");
+        if (ok.length === 0) throw fail(422, "document_required", `${type["name"]} needs a supporting file. Attach one to your request.`);
       }
 
       const mine = { day_part: dayPart, start_min: window?.[0] ?? null, end_min: window?.[1] ?? null };
@@ -717,11 +846,12 @@ export class LeaveService {
         },
       });
       await tx.query(`UPDATE leave_request SET workflow_instance_id = $2 WHERE id = $1`, [id, inst.id]);
+      await this.storeFiles(tx, tenantId, principal, id, files);
       await recordAudit(tx, {
         tenantId, action: "leave_request.create", entity: "leave_request", entityId: id, actorUserId: principal.userId,
-        after: { leaveType: type["code"], startDate: v.startDate, endDate: v.endDate, days: amount.toFixed(2), unit, ...(times ? { startTime: times.start, endTime: times.end } : {}) }, occurredAt: this.d.clock.now(),
+        after: { leaveType: type["code"], startDate: v.startDate, endDate: v.endDate, days: amount.toFixed(2), unit, ...(files.length ? { files: files.length } : {}), ...(times ? { startTime: times.start, endTime: times.end } : {}) }, occurredAt: this.d.clock.now(),
       });
-      return requestView((await tx.query(`${requestSql} WHERE r.id = $1`, [id]))[0]!);
+      return (await this.withFiles(tx, [requestView((await tx.query(`${requestSql} WHERE r.id = $1`, [id]))[0]!)]))[0]!;
     });
   }
 
@@ -740,7 +870,7 @@ export class LeaveService {
       const r = await this.loadRequest(tx, id);
       const scope = await loadScope(tx, principal, this.today());
       if (!this.can(principal, "leave.read", this.employeeOf(r), scope)) throw forbidden();
-      return requestView(r);
+      return (await this.withFiles(tx, [requestView(r)]))[0]!;
     });
   }
 
@@ -753,7 +883,7 @@ export class LeaveService {
         `${requestSql} WHERE r.deleted_at IS NULL AND ($1::text IS NULL OR r.status = $1) AND ($2::uuid IS NULL OR r.employee_id = $2) ORDER BY r.start_date DESC, r.id LIMIT 500`,
         [o.status ?? null, o.employeeId ?? null],
       );
-      return { items: rows.filter((r) => this.can(principal, "leave.read", this.employeeOf(r), scope)).map(requestView).slice(0, 200) };
+      return { items: await this.withFiles(tx, rows.filter((r) => this.can(principal, "leave.read", this.employeeOf(r), scope)).map(requestView).slice(0, 200)) };
     });
   }
 
@@ -913,7 +1043,7 @@ export class LeaveService {
     return this.d.db.withTenant(tenantId, async (tx) => {
       await this.employeeFor(tx, employeeId, principal, "leave.read");
       const rows = await tx.query(
-        `SELECT t.id, t.code, t.name, t.unit, t.earned_from_overtime,
+        `SELECT t.id, t.code, t.name, t.unit, t.earned_from_overtime, t.attachment,
                 COALESCE((SELECT SUM(l.days) FROM leave_ledger l WHERE l.employee_id = $1 AND l.leave_type_id = t.id AND l.effective_date <= $2::date), 0) AS bal,
                 COALESCE((SELECT SUM(l.days) FROM leave_ledger l WHERE l.employee_id = $1 AND l.leave_type_id = t.id), 0) AS total,
                 COALESCE((SELECT SUM(r.days) FROM leave_request r WHERE r.employee_id = $1 AND r.leave_type_id = t.id AND r.status = 'pending' AND r.deleted_at IS NULL), 0) AS pend
@@ -928,7 +1058,7 @@ export class LeaveService {
       return {
         employeeId, asOf: date,
         balances: rows.map((r) => ({
-          leaveTypeId: r["id"], code: r["code"], name: r["name"], unit: r["unit"], earnedFromOvertime: r["earned_from_overtime"],
+          leaveTypeId: r["id"], code: r["code"], name: r["name"], unit: r["unit"], earnedFromOvertime: r["earned_from_overtime"], attachment: r["attachment"],
           balance: dec2(r["bal"]), pending: dec2(r["pend"]), available: dec2(new Decimal(r["total"]).minus(r["pend"])),
         })),
       };

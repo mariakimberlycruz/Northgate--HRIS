@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import { leaveAmount, request, type Correction, type LeaveRequest, type Overtime, type Task } from "../lib/api";
+import { download, leaveAmount, request, type Correction, type LeaveFile, type LeaveRequest, type Overtime, type Task } from "../lib/api";
 import { fmtDate, fmtRange, fmtTime, mins, statusLabel, todayIso } from "../lib/format";
 import { go } from "../lib/nav";
 import { Avatar, Badge, Body, Button, Card, Empty, ErrorNote, Facts, FormSheet, Item, List, LoadState, Note, Segments, Sheet, Split, T, TextField, useAction, useLoad, buzz, type Tone } from "../ui/kit";
@@ -23,6 +23,8 @@ export interface Described {
   who: string;
   title: string;
   lines: string[];
+  /** Files attached to a leave request (D322). */
+  files?: LeaveFile[];
   due: "today" | "overdue" | null;
 }
 
@@ -67,7 +69,7 @@ export function useQueue() {
     if (t.entityType === "leave_request" && d?.leave[t.entityId]) {
       const r = d.leave[t.entityId]!;
       const who = name(r.employeeId) || "A team member";
-      return { task: t, who, title: who, lines: [`${r.leaveType} · ${fmtRange(r.startDate, r.endDate)}${r.startTime && r.endTime ? `, ${r.startTime} to ${r.endTime}` : ""} · ${leaveAmount(r.days, r.unit)}`, ...(r.reason ? [`Reason: ${r.reason}`] : [])], due };
+      return { task: t, who, title: who, lines: [`${r.leaveType} · ${fmtRange(r.startDate, r.endDate)}${r.startTime && r.endTime ? `, ${r.startTime} to ${r.endTime}` : ""} · ${leaveAmount(r.days, r.unit)}`, ...(r.reason ? [`Reason: ${r.reason}`] : [])], ...(r.attachments?.length ? { files: r.attachments } : {}), due };
     }
     if (t.entityType === "overtime_request" && d?.overtime[t.entityId]) {
       const o = d.overtime[t.entityId]!;
@@ -114,6 +116,9 @@ export function QueueItem({ d, onDone, compact }: { d: Described; onDone: (msg: 
         <Button small label="Decline" a11y={`Decline: ${d.title}, ${kind.text}`} onPress={() => setDeclining(true)} style={{ flex: 1 }} />
         {compact ? null : <Button small kind="ghost" label="Details" a11y={`Details of ${d.title}`} onPress={() => setDetails(true)} />}
       </View>
+      {d.files?.map((f) => (
+        <Button key={f.id} small kind="ghost" label={`Open ${f.fileName}`} a11y={`Open attached file ${f.fileName}`} onPress={() => void act.run(() => download(`/v1/leave/files/${f.id}`, f.fileName))} />
+      ))}
       {!declining ? <ErrorNote error={act.error} /> : null}
       {declining ? (
         <FormSheet title={`Decline: ${d.title}`} submit="Decline" danger busy={act.busy} error={act.error} disabled={!reason.trim()} onClose={() => setDeclining(false)} onSubmit={() => void decide("reject")}>

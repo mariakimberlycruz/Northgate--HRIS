@@ -38,7 +38,7 @@ export const securityHeaders = (_req: Req, res: Res, next: Next): void => {
 
 const MB = 1024 * 1024;
 /** The only endpoints that take file or import-sized bodies. Everything else is small. */
-const LARGE = /^\/v1\/(employees\/[^/]+\/documents|documents\/[^/]+\/versions|employees\/import|attendance\/punches\/import|payroll\/parallel-imports)\/?$/;
+const LARGE = /^\/v1\/(employees\/[^/]+\/documents|documents\/[^/]+\/versions|employees\/import|attendance\/punches\/import|payroll\/parallel-imports|leave\/requests)\/?$/;
 const PUBLIC = /^\/v1\/(auth|oauth)\//;
 
 export const bodyLimitFor = (path: string): number => (LARGE.test(path) ? 16 * MB : PUBLIC.test(path) ? 16 * 1024 : MB);

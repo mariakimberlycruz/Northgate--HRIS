@@ -1,8 +1,14 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req, Res } from "@nestjs/common";
 import type { Services } from "../compose.js";
 import { authOf, SERVICES, type HttpRequest } from "../http.js";
 
 type Obj = Record<string, unknown> | undefined;
+
+interface FileResponse {
+  status(code: number): unknown;
+  setHeader(name: string, value: string | number): unknown;
+  end(body: Buffer): unknown;
+}
 
 /**
  * Leave. A person files and cancels their own requests; managers and HR see what their grants allow. Objects are looked up
@@ -102,6 +108,21 @@ export class LeaveController {
   async request(@Body() body: unknown, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
     return this.s.leave.request(principal.tenantId, principal, body);
+  }
+
+  /** A file attached to a request (D322): whoever may read the request may open it. */
+  @Get("files/:id")
+  async file(@Param("id") id: string, @Req() req: HttpRequest, @Res() res: FileResponse) {
+    const { principal } = authOf(req);
+    const f = await this.s.leave.downloadFile(principal.tenantId, principal, id);
+    const body = Buffer.from(f.bytes);
+    res.status(200);
+    res.setHeader("Content-Type", f.contentType);
+    res.setHeader("Content-Length", body.length);
+    res.setHeader("Content-Disposition", `attachment; filename="${f.fileName.replace(/[^A-Za-z0-9._-]+/g, "_")}"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "no-store");
+    res.end(body);
   }
 
   @Get("requests/:id")

@@ -103,6 +103,11 @@ export async function anonymiseEmployee(tx: Tx, employeeId: string, now: Date, r
     `UPDATE certificate_attachment SET original_name = '[erased]', deleted_at = COALESCE(deleted_at, $2) WHERE request_id IN (SELECT id FROM coe_request WHERE employee_id = $1)`,
     [employeeId, now],
   );
+  // files attached to leave requests (D322): the names go now, the files are queued for removal with the rest below
+  await tx.query(
+    `UPDATE leave_request_file SET original_name = '[erased]', deleted_at = COALESCE(deleted_at, $2) WHERE request_id IN (SELECT id FROM leave_request WHERE employee_id = $1) AND deleted_at IS NULL`,
+    [employeeId, now],
+  );
   // KPI scorecards (D304-D312): what the person, their manager or HR wrote goes; the weights and scores stay, anonymous, for the company's
   // totals (addendum A1 5.5). Finalized scorecards are locked (D308): erasure lifts the lock for this transaction only (migration 0033).
   await tx.query(`SELECT set_config('app.perf_erasure', 'on', true)`);

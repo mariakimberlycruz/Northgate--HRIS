@@ -23,6 +23,7 @@ interface LeaveType {
   earnedFromOvertime?: boolean;
   allowHalfDay: boolean;
   requiresDocument: boolean;
+  attachment?: "off" | "optional" | "required";
   active: boolean;
 }
 interface Policy {
@@ -82,7 +83,7 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
           <LoadState l={types} what="leave types" empty="No leave types yet." isEmpty={(d) => d.items.length === 0} />
           <List>
             {types.data?.items.map((t) => (
-              <Item key={t.id} title={`${t.name} (${t.code})`} sub={`${t.unit === "hours" ? "In hours" : "In days"}${t.earnedFromOvertime ? " · offset, earned from overtime" : ""} · ${t.dayCount === "working" ? "Working days" : "Calendar days"} · half days ${t.allowHalfDay ? "allowed" : "no"} · document ${t.requiresDocument ? "needed" : "not needed"}`} right={canManage ? <Button small label={t.unit === "hours" ? "Use days" : "Use hours"} a11y={`Count ${t.name} in ${t.unit === "hours" ? "days" : "hours"}`} onPress={() => setConverting(t)} /> : null} />
+              <Item key={t.id} title={`${t.name} (${t.code})`} sub={`${t.unit === "hours" ? "In hours" : "In days"}${t.earnedFromOvertime ? " · offset, earned from overtime" : ""} · ${t.dayCount === "working" ? "Working days" : "Calendar days"} · half days ${t.allowHalfDay ? "allowed" : "no"} · attachment ${t.attachment === "required" || (t.attachment === undefined && t.requiresDocument) ? "required" : t.attachment === "optional" ? "optional" : "off"}`} right={canManage ? <Button small label={t.unit === "hours" ? "Use days" : "Use hours"} a11y={`Count ${t.name} in ${t.unit === "hours" ? "days" : "hours"}`} onPress={() => setConverting(t)} /> : null} />
             ))}
           </List>
         </Card>
@@ -132,17 +133,17 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
 }
 
 function TypeSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ code: "", name: "", dayCount: "working", unit: "days", half: false, doc: false, offset: false });
+  const [f, setF] = useState({ code: "", name: "", dayCount: "working", unit: "days", half: false, doc: "off", offset: false });
   const act = useAction();
   return (
-    <FormSheet title="Add leave type" submit="Add leave type" busy={act.busy} error={act.error} disabled={!f.code.trim() || !f.name.trim()} onClose={onClose} onSubmit={async () => { if (await act.run(() => request("POST", "/v1/leave/types", { code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, unit: f.unit, allowHalfDay: f.half, requiresDocument: f.doc, ...(f.offset ? { earnedFromOvertime: true } : {}) }))) onSaved(); }}>
+    <FormSheet title="Add leave type" submit="Add leave type" busy={act.busy} error={act.error} disabled={!f.code.trim() || !f.name.trim()} onClose={onClose} onSubmit={async () => { if (await act.run(() => request("POST", "/v1/leave/types", { code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, unit: f.unit, allowHalfDay: f.half, attachment: f.doc, ...(f.offset ? { earnedFromOvertime: true } : {}) }))) onSaved(); }}>
       <TextField label="Code" hint="Capital letters and digits, like VL" value={f.code} onChange={(v) => setF({ ...f, code: v })} autoCapitalize="characters" />
       <TextField label="Name" value={f.name} onChange={(v) => setF({ ...f, name: v })} />
       <SelectField label="Counted in" value={f.unit} onChange={(v) => setF({ ...f, unit: v })} options={[{ value: "days", label: "Days" }, { value: "hours", label: "Hours (can be filed for part of a day)" }]} />
       <SelectField label="Count days as" value={f.dayCount} onChange={(v) => setF({ ...f, dayCount: v })} options={[{ value: "working", label: "Working days" }, { value: "calendar", label: "Calendar days" }]} />
       <Check label="Allow half days" value={f.half} onChange={(v) => setF({ ...f, half: v })} />
       <Check label="Offset: earned from approved overtime" value={f.offset} onChange={(v) => setF({ ...f, offset: v, ...(v ? { unit: "hours" } : {}) })} />
-      <Check label="Requires a document" value={f.doc} onChange={(v) => setF({ ...f, doc: v })} />
+      <SelectField label="Attachment when filing" hint="For a medical certificate or other proof. The manager and HR can open the files." value={f.doc} onChange={(v) => setF({ ...f, doc: v })} options={[{ value: "off", label: "Not taken" }, { value: "optional", label: "Optional" }, { value: "required", label: "Required" }]} />
     </FormSheet>
   );
 }

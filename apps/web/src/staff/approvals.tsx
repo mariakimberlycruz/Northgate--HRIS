@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { leaveAmount, request, type DirectoryItem, type LeaveRequest, type Task } from "../api";
+import { leaveAmount, request, type DirectoryItem, type LeaveFile, type LeaveRequest, type Task } from "../api";
 import { Dialog, SubNav, statusLabel, StatusPill } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, messageOf, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { Icon } from "../icons";
+import { LeaveFileChips } from "../leavefiles";
 import { hhmm } from "../ops";
 import { DecidedList } from "./decided";
 import { ApproveAll } from "./approve-all";
@@ -112,13 +113,13 @@ export function ApprovalsInboxPage({ instance }: { instance?: string | null } = 
     }
   }
 
-  const describe = (t: Task): { who: string; kind: string; title: string; what: string; reason: string | null; lines: string[] } => {
+  const describe = (t: Task): { who: string; kind: string; title: string; what: string; reason: string | null; lines: string[]; files?: LeaveFile[] } => {
     const d = details.data;
     if (t.entityType === "leave_request" && d?.leave[t.entityId]) {
       const r = d.leave[t.entityId]!;
       const who = name.get(r.employeeId) ?? "A team member";
       const what = `${fmtRange(r.startDate, r.endDate)}, ${leaveAmount(r.days, r.unit)}${r.startTime && r.endTime ? `, ${r.startTime} to ${r.endTime}` : ""}`;
-      return { who, kind: "leave", title: `${who}: ${r.leaveType} leave`, what: `${r.leaveType} leave · ${what}`, reason: r.reason ?? null, lines: [what] };
+      return { who, kind: "leave", title: `${who}: ${r.leaveType} leave`, what: `${r.leaveType} leave · ${what}`, reason: r.reason ?? null, lines: [what], ...(r.attachments?.length ? { files: r.attachments } : {}) };
     }
     if (t.entityType === "overtime_request" && d?.overtime[t.entityId]) {
       const o = d.overtime[t.entityId]!;
@@ -289,6 +290,7 @@ export function ApprovalsInboxPage({ instance }: { instance?: string | null } = 
                         <strong>{x.who}</strong>
                         <span className="muted sm">{x.what}</span>
                         {x.reason ? <span className="muted sm ap-note">“{x.reason}”</span> : null}
+                        {x.files?.length ? <span className="muted sm">{x.files.length === 1 ? "1 file attached" : `${x.files.length} files attached`}</span> : null}
                         <span className="ap-tags">
                           <span className={`pill ${KIND_TONE[x.kind] ?? "pill-muted"}`}>{statusLabel(x.kind)}</span>
                           {s ? <span className={`sla ${s.cls}`}>{s.text}</span> : null}
@@ -338,6 +340,12 @@ export function ApprovalsInboxPage({ instance }: { instance?: string | null } = 
                     <div className="quote">
                       <p className="muted sm">Reason given</p>
                       <p>{x.reason}</p>
+                    </div>
+                  ) : null}
+                  {x.files?.length ? (
+                    <div className="quote">
+                      <p className="muted sm">Files attached</p>
+                      <LeaveFileChips files={x.files} />
                     </div>
                   ) : null}
                   <ApprovalTrail key={sel.instanceId} instanceId={sel.instanceId} myStep={sel.stepKey} />

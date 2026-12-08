@@ -16,6 +16,8 @@ interface LeaveType {
   unit?: "days" | "hours";
   allowHalfDay: boolean;
   requiresDocument: boolean;
+  /** Whether filing takes a file: off, optional or required (D322). */
+  attachment?: "off" | "optional" | "required";
   /** The company's offset type: approved overtime taken as offset is added to it (D270). */
   earnedFromOvertime?: boolean;
   active: boolean;
@@ -122,7 +124,7 @@ export function LeaveSetupPage({ me }: { me: Me }) {
                 <th scope="col">Counted in</th>
                 <th scope="col">Counts</th>
                 <th scope="col">Half days</th>
-                <th scope="col">Document needed</th>
+                <th scope="col">Attachment</th>
                 {canManage ? <th scope="col">Actions</th> : null}
               </tr>
             </thead>
@@ -143,7 +145,7 @@ export function LeaveSetupPage({ me }: { me: Me }) {
                     <td>{t.unit === "hours" ? "Hours" : "Days"}</td>
                     <td>{t.dayCount === "working" ? "Working days (by schedule)" : "Calendar days"}</td>
                     <td>{t.allowHalfDay ? "Allowed" : "No"}</td>
-                    <td>{t.requiresDocument ? "Yes" : "No"}</td>
+                    <td>{ATTACHMENT_LABEL[modeOf(t)]}</td>
                     {canManage ? (
                       <td>
                         <IconAction icon="edit" tip="Change" label={`Change ${t.name}`} onClick={() => setEditing(t)} />
@@ -290,18 +292,27 @@ export function LeaveSetupPage({ me }: { me: Me }) {
   );
 }
 
+const ATTACHMENTS = [
+  { value: "off", label: "Not taken (no attachment box on the form)" },
+  { value: "optional", label: "Optional (people may attach a file)" },
+  { value: "required", label: "Required (a file must be attached to file it)" },
+];
+const ATTACHMENT_LABEL: Record<string, string> = { off: "Off", optional: "Optional", required: "Required" };
+const modeOf = (t: { attachment?: string | undefined; requiresDocument: boolean }): "off" | "optional" | "required" => (t.attachment as "off" | "optional" | "required" | undefined) ?? (t.requiresDocument ? "required" : "off");
+const ATTACHMENT_HINT = "For a medical certificate or other proof. Files are checked for viruses, kept encrypted, and opened by the manager and HR only.";
+
 const UNITS = [
   { value: "days", label: "Days" },
   { value: "hours", label: "Hours (can be filed for part of a day)" },
 ];
 
 function TypeDialog({ hasOffset, onClose, onSaved }: { hasOffset: boolean; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ code: "", name: "", dayCount: "working", unit: "days", half: false, doc: false, offset: false });
+  const [f, setF] = useState({ code: "", name: "", dayCount: "working", unit: "days", half: false, doc: "off", offset: false });
   const act = useAction();
   async function save() {
     const r = await act.run(() =>
       request("POST", "/v1/leave/types", {
-        code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, unit: f.unit, allowHalfDay: f.half, requiresDocument: f.doc, ...(f.offset ? { earnedFromOvertime: true } : {}),
+        code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, unit: f.unit, allowHalfDay: f.half, attachment: f.doc, ...(f.offset ? { earnedFromOvertime: true } : {}),
       }),
     );
     if (r !== undefined) onSaved();
@@ -317,10 +328,7 @@ function TypeDialog({ hasOffset, onClose, onSaved }: { hasOffset: boolean; onClo
           <input type="checkbox" checked={f.half} onChange={(e) => setF({ ...f, half: e.target.checked })} />
           Allow half days
         </label>
-        <label className="check">
-          <input type="checkbox" checked={f.doc} onChange={(e) => setF({ ...f, doc: e.target.checked })} />
-          Requires a document
-        </label>
+        <SelectField label="Attachment when filing" value={f.doc} onChange={(v) => setF({ ...f, doc: v })} options={ATTACHMENTS} hint={ATTACHMENT_HINT} />
         <label className="check">
           <input type="checkbox" checked={f.offset} disabled={hasOffset} onChange={(e) => setF({ ...f, offset: e.target.checked, ...(e.target.checked ? { unit: "hours" } : {}) })} />
           Offset: earned from approved overtime{hasOffset ? " (another type already is)" : ""}
@@ -341,7 +349,7 @@ function TypeDialog({ hasOffset, onClose, onSaved }: { hasOffset: boolean; onClo
 
 /** Change a type's name and switches, and switch it between days and hours with every balance converted (D270). */
 function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveType; otherOffset: LeaveType | null; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ name: type.name, half: type.allowHalfDay, doc: type.requiresDocument, active: type.active !== false, offset: type.earnedFromOvertime === true });
+  const [f, setF] = useState({ name: type.name, half: type.allowHalfDay, doc: modeOf(type) as string, active: type.active !== false, offset: type.earnedFromOvertime === true });
   const [conv, setConv] = useState({ hoursPerDay: "8", reason: "" });
   const act = useAction();
   const unitAct = useAction();
@@ -350,7 +358,7 @@ function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveTy
     const body: Record<string, unknown> = {};
     if (f.name.trim() !== type.name) body["name"] = f.name.trim();
     if (f.half !== type.allowHalfDay) body["allowHalfDay"] = f.half;
-    if (f.doc !== type.requiresDocument) body["requiresDocument"] = f.doc;
+    if (f.doc !== modeOf(type)) body["attachment"] = f.doc;
     if (f.active !== (type.active !== false)) body["active"] = f.active;
     if (f.offset !== (type.earnedFromOvertime === true)) body["earnedFromOvertime"] = f.offset;
     if (Object.keys(body).length === 0) return onClose();
@@ -369,10 +377,7 @@ function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveTy
           <input type="checkbox" checked={f.half} onChange={(e) => setF({ ...f, half: e.target.checked })} />
           Allow half days
         </label>
-        <label className="check">
-          <input type="checkbox" checked={f.doc} onChange={(e) => setF({ ...f, doc: e.target.checked })} />
-          Requires a document
-        </label>
+        <SelectField label="Attachment when filing" value={f.doc} onChange={(v) => setF({ ...f, doc: v })} options={ATTACHMENTS} hint={ATTACHMENT_HINT} />
         <label className="check">
           <input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />
           In use (people can file it)

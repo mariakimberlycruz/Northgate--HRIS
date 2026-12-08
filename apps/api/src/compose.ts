@@ -161,7 +161,7 @@ export function buildServices(o: ServicesOptions): Services {
     documentSettings: new DocumentSettingsService({ db, clock }),
     coe: new CoeService({ db, clock, cipher, sensitive, storage: o.storage ?? null, scanner: o.scanner ?? null }),
     rules,
-    leave: new LeaveService({ db, clock, workflow, rules }),
+    leave: new LeaveService({ db, clock, workflow, rules, cipher, storage: o.storage ?? null, scanner: o.scanner ?? null }),
     attendance,
     biometric: new BiometricDeviceService({ db, clock, attendance }),
     // locking a run makes its payslips (D318); without object storage there is nowhere to put them, so the button stays the only way

@@ -61,6 +61,16 @@ export async function queueFileRemovals(tx: Tx, runId: string, employeeId: strin
      RETURNING id`,
     [employeeId, runId, now],
   );
+  // files attached to the person's leave requests (D322): medical certificates and the like
+  const leave = await tx.query(
+    `INSERT INTO stored_file_removal (id, tenant_id, employee_id, file_kind, source_id, storage_key, purge_run_id, requested_at)
+     SELECT gen_random_uuid(), f.tenant_id, r.employee_id, 'leave_file', f.id, f.storage_key, $2, $3
+       FROM leave_request_file f JOIN leave_request r ON r.id = f.request_id AND r.tenant_id = f.tenant_id
+      WHERE r.employee_id = $1
+     ON CONFLICT (tenant_id, file_kind, source_id) DO NOTHING
+     RETURNING id`,
+    [employeeId, runId, now],
+  );
   // files on the person's KPIs (D304-D312)
   const kpi = await tx.query(
     `INSERT INTO stored_file_removal (id, tenant_id, employee_id, file_kind, source_id, storage_key, purge_run_id, requested_at)
@@ -80,7 +90,7 @@ export async function queueFileRemovals(tx: Tx, runId: string, employeeId: strin
         [employeeId, userId, runId, now],
       )
     : [];
-  return docs.length + slips.length + certs.length + kpi.length + exports.length;
+  return docs.length + slips.length + certs.length + leave.length + kpi.length + exports.length;
 }
 
 /** Queues the removal of the stored files of report exports (a retention purge, or a replay of one). */
