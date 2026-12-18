@@ -237,10 +237,7 @@ async function share(uri: string, mimeType?: string): Promise<void> {
   else throw new ApiError(0, "share", "This device cannot share files.");
 }
 
-export async function login(input: { tenantSlug: string; email: string; password: string; totpCode?: string }): Promise<{ needsEnrollment: boolean; needsPasswordChange?: boolean }> {
-  const res = await raw("POST", "/v1/auth/login", { tenantSlug: input.tenantSlug, email: input.email, password: input.password, ...(input.totpCode ? { totpCode: input.totpCode } : {}) }).catch(network);
-  if (!res.ok) return fail(res);
-  const t = (await res.json()) as Tokens;
+async function acceptTokens(t: Tokens): Promise<{ needsEnrollment: boolean; needsPasswordChange?: boolean }> {
   access = t.accessToken;
   // signed in with the company's starting password (D239): a short-lived token that may only choose the person's own password
   if (t.scope === "password_change") return { needsEnrollment: false, needsPasswordChange: true };
@@ -248,6 +245,55 @@ export async function login(input: { tenantSlug: string; email: string; password
   if (t.refreshToken) await prefs.set("refresh", t.refreshToken);
   announce(true);
   return { needsEnrollment: false };
+}
+
+export async function login(input: { tenantSlug: string; email: string; password: string; totpCode?: string }): Promise<{ needsEnrollment: boolean; needsPasswordChange?: boolean }> {
+  const res = await raw("POST", "/v1/auth/login", { tenantSlug: input.tenantSlug, email: input.email, password: input.password, ...(input.totpCode ? { totpCode: input.totpCode } : {}) }).catch(network);
+  if (!res.ok) return fail(res);
+  return acceptTokens((await res.json()) as Tokens);
+}
+
+// ---- Sign in with Microsoft or Google (D324). The phone opens the provider in the browser; the provider returns to an address on the API,
+// which hands the answer back to this app by its link (northgate://sso). Finishing needs a secret the app was given at the start, so another
+// app that caught the link cannot sign in with it.
+export type SsoProvider = "microsoft" | "google";
+export interface SignInOptions {
+  password: boolean;
+  microsoft: boolean;
+  google: boolean;
+}
+export const SSO_LINK_PREFIX = "northgate://sso";
+
+export async function signInOptions(tenantSlug: string): Promise<SignInOptions> {
+  const res = await raw("GET", `/v1/auth/options?app=1&tenant=${encodeURIComponent(tenantSlug.trim())}`).catch(network);
+  if (!res.ok) return fail(res);
+  return (await res.json()) as SignInOptions;
+}
+
+let pendingSso: { state: string; verifier: string } | null = null;
+
+/** The address to open in the browser. The state and secret stay here until the app is opened again by the return link. */
+export async function startSso(provider: SsoProvider, tenantSlug: string): Promise<string> {
+  const res = await raw("POST", `/v1/auth/sso/${provider}/start`, { tenantSlug: tenantSlug.trim(), app: true }).catch(network);
+  if (!res.ok) return fail(res);
+  const b = (await res.json()) as { url: string; state: string; verifier: string };
+  pendingSso = { state: b.state, verifier: b.verifier };
+  return b.url;
+}
+
+/** The app was opened by northgate://sso?...: finish the sign-in. Null: that link is not an answer we are waiting for. */
+export async function finishSso(link: string): Promise<{ needsEnrollment: boolean; needsPasswordChange?: boolean } | null> {
+  if (!link.startsWith(SSO_LINK_PREFIX)) return null;
+  const q = new URLSearchParams(link.includes("?") ? link.slice(link.indexOf("?") + 1) : "");
+  const pending = pendingSso;
+  pendingSso = null;
+  if (!pending) return null;
+  if (q.get("error")) throw new ApiError(401, "sso_cancelled", "The sign-in was cancelled or refused by the provider.");
+  const code = q.get("code");
+  if (!code || q.get("state") !== pending.state) throw new ApiError(400, "sso_state_invalid", "The sign-in did not start in this app. Please try again.");
+  const res = await raw("POST", "/v1/auth/sso/complete", { code, state: pending.state, appVerifier: pending.verifier }).catch(network);
+  if (!res.ok) return fail(res);
+  return acceptTokens((await res.json()) as Tokens);
 }
 
 /** The first sign-in with a starting password (D239): the person's own password replaces it, and the session starts (or two-step set-up does). */

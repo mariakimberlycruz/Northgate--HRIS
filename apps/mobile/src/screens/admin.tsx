@@ -389,7 +389,8 @@ interface RoleRow {
   key: string;
   name: string;
 }
-const PRIVILEGED = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "payroll_specialist"];
+const PRIVILEGED = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "payroll_specialist", "it_device_admin"];
+const isPriv = (k: string) => PRIVILEGED.includes(k) || k.startsWith("custompriv_");
 const NOT_GRANTABLE = ["integration_client", "platform_super_admin", "payroll_specialist"];
 type Action = "disable" | "sessions" | "mfa" | "password" | "resend" | "enable";
 const COPY: Record<Action, { title: string; confirm: string; body: (n: string) => string; path: string; done: string }> = {
@@ -416,8 +417,8 @@ export function UsersScreen({ me }: { me: Me }) {
   const isOwner = me.roles.includes("owner");
   const canManage = me.permissions.includes("user.manage");
   const roleName = (k: string) => roles.data?.roles.find((r) => r.key === k)?.name ?? statusLabel(k);
-  const mayAct = (u: UserRow) => canManage && u.id !== me.userId && (isOwner || !u.roles.some((r) => PRIVILEGED.includes(r)));
-  const grantable = (roles.data?.roles ?? []).filter((r) => !NOT_GRANTABLE.includes(r.key) && (isOwner || !PRIVILEGED.includes(r.key)));
+  const mayAct = (u: UserRow) => canManage && u.id !== me.userId && (isOwner || !u.roles.some((r) => isPriv(r)));
+  const grantable = (roles.data?.roles ?? []).filter((r) => !NOT_GRANTABLE.includes(r.key) && (isOwner || !isPriv(r.key)));
   return (
     <Body>
       <Note message={note} />

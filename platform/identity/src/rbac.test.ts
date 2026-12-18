@@ -87,3 +87,29 @@ describe("field-level masks", () => {
     expect(fieldVisible(p(["employee"]), "display_name")).toBe(true);
   });
 });
+
+describe("roles the company makes (D327)", () => {
+  it("the prefix of a role's key decides two-step sign-in and who may give it", async () => {
+    const { roleNeedsMfa, roleIsOwnerOnly } = await import("./rbac.js");
+    expect(roleNeedsMfa("custompriv_x_1")).toBe(true);
+    expect(roleNeedsMfa("custom_x_1")).toBe(false);
+    expect(roleNeedsMfa("it_device_admin")).toBe(true);
+    expect(roleNeedsMfa("employee")).toBe(false);
+    expect(roleIsOwnerOnly("custompriv_x_1")).toBe(true);
+    expect(roleIsOwnerOnly("custom_x_1")).toBe(false);
+    expect(roleIsOwnerOnly("it_device_admin")).toBe(true);
+  });
+  it("IT / Device Admin holds the device permission and nothing that touches pay, people or other attendance work", () => {
+    const perms = DEFAULT_ROLE_DEFINITIONS["it_device_admin"]!.grants.map((g) => g.permission);
+    expect(perms).toContain("device.manage");
+    for (const no of ["attendance.manage", "payroll.read", "employee.manage", "user.manage", "role.manage", "leave.manage", "compensation.manage"]) expect(perms).not.toContain(no);
+  });
+  it("no access area reaches a platform permission or a sensitive field", async () => {
+    const { ACCESS_AREAS, resolveAreas } = await import("./areas.js");
+    const all = ACCESS_AREAS.flatMap((a) => a.grants.map((g) => g.permission));
+    for (const no of ["platform.tenant.manage", "rules.verify", "payroll.manage", "payroll.approve", "payroll.prepare", "compensation.manage", "privacy.purge", "role.manage", "rules.publish"]) expect(all).not.toContain(no);
+    expect(ACCESS_AREAS.every((a) => a.grants.every((g) => g.scope === "tenant"))).toBe(true);
+    expect(resolveAreas(["people_manage"]).ok).toBe(false);
+    expect(resolveAreas(["people_view", "people_manage"]).ok).toBe(true);
+  });
+});

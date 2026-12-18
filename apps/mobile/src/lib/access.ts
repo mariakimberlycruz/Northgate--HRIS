@@ -7,6 +7,8 @@ export interface Me {
   displayName: string | null;
   roles: string[];
   permissions: string[];
+  /** held over the whole company, not only the person's own record (D327) */
+  broadPermissions?: string[];
   employee: {
     id: string; employeeNo: string; name: string; department: string | null; position: string | null;
     /** Overtime paid, taken as offset hours, or the person's choice per request (D270). */
@@ -24,9 +26,13 @@ export const can = (...perms: string[]): Gate => (m) => perms.some((p) => m.perm
 export const clocksInOut = (m: Me): boolean => m.employee !== null && m.employee.clocksInOut !== false && can("attendance.punch")(m);
 
 /** Roles whose work happens in the staff screens (see the web app for why "read" permissions alone are not enough). */
-export const STAFF_ROLES = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "auditor", "payroll_specialist", "platform_super_admin", "data_protection_officer"];
-export const isStaff = (m: Me): boolean => m.roles.some((r) => STAFF_ROLES.includes(r));
-export const staffCan = (...perms: string[]): Gate => (m) => isStaff(m) && perms.some((p) => m.permissions.includes(p));
+/** Everyone except employees, managers and system connections (built-in staff roles, IT / Device Admin, and roles the company made, D327). */
+export const isStaffRole = (r: string): boolean => !["employee", "manager", "integration_client"].includes(r);
+export const isStaff = (m: Me): boolean => m.roles.some(isStaffRole);
+const BUILT_IN_STAFF = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "auditor", "payroll_specialist", "platform_super_admin", "data_protection_officer"];
+/** Built-in staff roles are judged by permission names; IT / Device Admin and made roles by what they hold over the whole company (see the web app). */
+export const staffCan = (...perms: string[]): Gate => (m) =>
+  m.roles.some((r) => BUILT_IN_STAFF.includes(r)) ? perms.some((p) => m.permissions.includes(p)) : isStaff(m) && perms.some((p) => (m.broadPermissions ?? []).includes(p));
 export const platformStaff: Gate = (m) => m.roles.some((r) => ["platform_super_admin", "payroll_specialist"].includes(r));
 export const auditRoles: Gate = (m) => m.roles.some((r) => ["owner", "auditor"].includes(r));
 export const approver: Gate = (m) => m.isManager || staffCan("leave.manage", "attendance.manage", "workflow.manage")(m);

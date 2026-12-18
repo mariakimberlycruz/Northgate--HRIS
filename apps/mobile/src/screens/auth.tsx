@@ -1,9 +1,10 @@
 import * as Clipboard from "expo-clipboard";
 import * as LocalAuthentication from "expo-local-authentication";
+import * as Linking from "expo-linking";
 import { useEffect, useState } from "react";
 import { Image, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { activate, ApiError, beginEnrollment, changeStartingPassword, confirmEnrollment, getServer, login, logout, messageOf, prefs, saveText, setServer, startSession } from "../lib/api";
+import { activate, ApiError, beginEnrollment, changeStartingPassword, confirmEnrollment, finishSso, getServer, login, logout, messageOf, prefs, saveText, setServer, signInOptions, startSession, startSso, type SignInOptions, type SsoProvider } from "../lib/api";
 import { Body, Button, Card, ErrorNote, Loading, Note, SecretBox, T, TextField, useAction } from "../ui/kit";
 import { useTheme } from "../ui/theme";
 
@@ -50,9 +51,66 @@ export function LoginScreen() {
   const [showServer, setShowServer] = useState(false);
   const [server, setServerText] = useState(getServer());
 
+  const [ways, setWays] = useState<SignInOptions>({ password: true, microsoft: false, google: false });
+
   useEffect(() => {
     void prefs.get("company").then((v) => v && setTenant(v));
   }, []);
+
+  // which ways this company allows (Microsoft, Google, password); asked a moment after the company ID stops changing. Not on the web build of the app:
+  // there the website's own sign-in page does this.
+  useEffect(() => {
+    const slug = tenantSlug.trim();
+    if (Platform.OS === "web" || slug.length < 2) {
+      setWays({ password: true, microsoft: false, google: false });
+      return;
+    }
+    let live = true;
+    const timer = setTimeout(() => {
+      void setServer(server).then(() => signInOptions(slug)).then((o) => live && setWays(o), () => live && setWays({ password: true, microsoft: false, google: false }));
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantSlug]);
+
+  // the provider sent the person back: the browser opened this app with northgate://sso?code=...&state=...
+  useEffect(() => {
+    async function back(url: string | null) {
+      if (!url) return;
+      setBusy(true);
+      setError(null);
+      try {
+        const r = await finishSso(url);
+        if (!r) return;
+        if (r.needsPasswordChange) setChoosing(true);
+        else if (r.needsEnrollment) setEnrolling(true);
+      } catch (err) {
+        setError(err instanceof ApiError && err.status === 401 && err.code !== "sso_cancelled" ? "We could not sign you in with that account. It may not be set up for this company. Ask your HR administrator." : messageOf(err));
+      } finally {
+        setBusy(false);
+      }
+    }
+    const sub = Linking.addEventListener("url", (e) => void back(e.url));
+    void Linking.getInitialURL().then(back);
+    return () => sub.remove();
+  }, []);
+
+  async function withProvider(p: SsoProvider) {
+    setBusy(true);
+    setError(null);
+    try {
+      await setServer(server);
+      await prefs.set("company", tenantSlug.trim());
+      await Linking.openURL(await startSso(p, tenantSlug));
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(o?: { tenant: string; mail: string; pw: string; srv: string }) {
     const t = o?.tenant ?? tenantSlug;
@@ -82,11 +140,20 @@ export function LoginScreen() {
     <Frame title="Sign in to Northgate HRIS">
       <Card>
         <TextField label="Company ID" hint="The short name your company uses, for example acme" value={tenantSlug} onChange={setTenant} autoCapitalize="none" />
+        {ways.microsoft || ways.google ? (
+          <View style={{ gap: 8 }}>
+            {ways.microsoft ? <Button label="Continue with Microsoft" onPress={() => void withProvider("microsoft")} busy={busy} disabled={!tenantSlug.trim()} /> : null}
+            {ways.google ? <Button label="Continue with Google" onPress={() => void withProvider("google")} busy={busy} disabled={!tenantSlug.trim()} /> : null}
+            {ways.password ? <T v="muted" style={{ textAlign: "center" }}>or sign in with your password</T> : null}
+          </View>
+        ) : null}
+        {ways.password ? <>
         <TextField label="Work email" value={email} onChange={setEmail} keyboard="email-address" autoCapitalize="none" autoComplete="email" />
         <TextField label="Password" value={password} onChange={setPassword} secure autoCapitalize="none" autoComplete="current-password" />
         {needCode ? <TextField label="Verification code" hint="Six digits from your authenticator app" value={totpCode} onChange={setCode} keyboard="number-pad" autoComplete="one-time-code" maxLength={8} mono /> : null}
+        </> : null}
         <ErrorNote error={error} />
-        <Button kind="primary" label={busy ? "Signing in…" : "Sign in"} onPress={() => void submit()} busy={busy} disabled={!tenantSlug.trim() || !email.trim() || !password} />
+        {ways.password ? <Button kind="primary" label={busy ? "Signing in…" : "Sign in"} onPress={() => void submit()} busy={busy} disabled={!tenantSlug.trim() || !email.trim() || !password} /> : null}
       </Card>
       {Platform.OS === "web" ? null : <Card title="Server">
         {showServer ? (

@@ -61,6 +61,8 @@ describe("runJob", () => {
 
   it("makes missing payslips every 10 minutes (D320)", async () => {
     expect(JOB_DEFINITIONS.find((j) => j.name === "payroll.payslip_backfill")).toEqual({ name: "payroll.payslip_backfill", everyMs: 10 * 60_000 });
+    const devicePull = { sweepAll: async () => ({ tenants: 1, due: 2, pulled: 2, failed: 0 }) };
+    await expect(runJob("attendance.device_pull", { devicePull } as never)).resolves.toEqual({ tenants: 1, due: 2, pulled: 2, failed: 0 });
     const payslipBackfill = { sweepAll: async () => ({ tenants: 2, runs: 1, payslips: 3 }) };
     await expect(runJob("payroll.payslip_backfill", { payslipBackfill } as never)).resolves.toEqual({ tenants: 2, runs: 1, payslips: 3 });
   });

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { request, type Me } from "../api";
 import { Confirm, Dialog, Form, TextField, statusLabel, useAction, StatusPill, AddButton } from "../kit";
+import { RoleBuilderCard } from "./role-builder";
 import { Card, DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
 
 // 13b-4: users and roles, invitations, the account controls for a compromised or departing person, seat usage, and the page where an invited
@@ -21,8 +22,13 @@ interface RoleRow {
   id: string;
   key: string;
   name: string;
+  custom?: boolean;
+  areas?: string[];
+  people?: number;
 }
-const PRIVILEGED = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "payroll_specialist"];
+const PRIVILEGED = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "payroll_specialist", "it_device_admin"];
+/** Roles only an owner may give or manage: the built-in privileged ones and a made role with a sensitive area (D327). */
+const isPriv = (k: string) => PRIVILEGED.includes(k) || k.startsWith("custompriv_");
 const NOT_GRANTABLE = ["integration_client", "platform_super_admin", "payroll_specialist"];
 
 type Action = "roles" | "disable" | "sessions" | "mfa" | "password" | "resend" | "enable" | "starting";
@@ -38,7 +44,7 @@ export function UsersPage({ me }: { me: Me }) {
   const isOwner = me.roles.includes("owner");
   const canManage = me.permissions.includes("user.manage");
   const roleName = (k: string) => roles.data?.roles.find((r) => r.key === k)?.name ?? statusLabel(k);
-  const mayAct = (u: UserRow) => canManage && u.id !== me.userId && (isOwner || !u.roles.some((r) => PRIVILEGED.includes(r)));
+  const mayAct = (u: UserRow) => canManage && u.id !== me.userId && (isOwner || !u.roles.some((r) => isPriv(r)));
 
   return (
     <>
@@ -125,7 +131,7 @@ export function UsersPage({ me }: { me: Me }) {
                               </button>
                             </>
                           ) : null}
-                          {!u.roles.some((r) => PRIVILEGED.includes(r)) ? (
+                          {!u.roles.some((r) => isPriv(r)) ? (
                             <button type="button" onClick={() => setTarget({ user: u, action: "starting" })} aria-label={`Give the starting password to ${u.displayName}`}>
                               Give starting password
                             </button>
@@ -145,9 +151,10 @@ export function UsersPage({ me }: { me: Me }) {
           </tbody>
         </DataTable>
       ) : null}
+      {me.permissions.includes("role.manage") && roles.data ? <RoleBuilderCard roles={roles.data.roles} onChanged={() => { roles.reload(); users.reload(); }} /> : null}
       {inviting && roles.data ? (
         <InviteDialog
-          roles={roles.data.roles.filter((r) => !NOT_GRANTABLE.includes(r.key) && (isOwner || !PRIVILEGED.includes(r.key)))}
+          roles={roles.data.roles.filter((r) => !NOT_GRANTABLE.includes(r.key) && (isOwner || !isPriv(r.key)))}
           onClose={() => setInviting(false)}
           onDone={(email, name, emailed) => {
             setInviting(false);
@@ -163,7 +170,7 @@ export function UsersPage({ me }: { me: Me }) {
         />
       ) : null}
       {target?.action === "roles" && roles.data ? (
-        <RolesDialog user={target.user} roles={roles.data.roles.filter((r) => !NOT_GRANTABLE.includes(r.key) && (isOwner || !PRIVILEGED.includes(r.key)))} onClose={() => setTarget(null)} onDone={() => { setTarget(null); users.reload(); }} />
+        <RolesDialog user={target.user} roles={roles.data.roles.filter((r) => !NOT_GRANTABLE.includes(r.key) && (isOwner || !isPriv(r.key)))} onClose={() => setTarget(null)} onDone={() => { setTarget(null); users.reload(); }} />
       ) : null}
       {target && target.action !== "roles" ? (
         <AccountAction

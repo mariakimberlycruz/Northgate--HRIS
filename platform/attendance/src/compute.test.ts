@@ -120,3 +120,54 @@ describe("which work date a session belongs to", () => {
     expect(attribute(at(nextDay(D), "00:01"), () => null)).toBe(nextDay(D));
   });
 });
+
+describe("the same arrival or departure on the web and on a biometric clock (D332)", () => {
+  const P = (d: string, t: string, direction: "in" | "out", source: string) => ({ atAbs: at(d, t), direction, source });
+  const d = "2026-03-10";
+
+  it("keeps the earliest in and the latest out when both sources recorded them", () => {
+    const r = pairPunches([P(d, "08:05", "in", "web"), P(d, "07:55", "in", "device"), P(d, "17:00", "out", "web"), P(d, "17:10", "out", "device")]);
+    expect(r.sessions).toEqual([{ inAbs: at(d, "07:55"), outAbs: at(d, "17:10") }]);
+    expect(r.openIns).toEqual([]);
+    expect(r.orphanOuts).toEqual([]);
+  });
+
+  it("works whichever source is earlier or later", () => {
+    const r = pairPunches([P(d, "07:50", "in", "web"), P(d, "08:02", "in", "device"), P(d, "17:20", "out", "web"), P(d, "17:05", "out", "device")]);
+    expect(r.sessions).toEqual([{ inAbs: at(d, "07:50"), outAbs: at(d, "17:20") }]);
+  });
+
+  it("a night shift crossing midnight keeps its earliest in and latest out", () => {
+    const n = "2026-03-11";
+    const r = pairPunches([P(d, "21:58", "in", "device"), P(d, "22:03", "in", "web"), P(n, "06:00", "out", "web"), P(n, "06:07", "out", "device")]);
+    expect(r.sessions).toEqual([{ inAbs: at(d, "21:58"), outAbs: at(n, "06:07") }]);
+  });
+
+  it("one source repeating itself is still a forgotten punch, as before", () => {
+    const r = pairPunches([P(d, "08:00", "in", "device"), P(d, "09:00", "in", "device"), P(d, "17:00", "out", "device")]);
+    expect(r.openIns).toHaveLength(1);
+    expect(r.sessions).toHaveLength(1);
+  });
+
+  it("a web punch and a clock scan more than two hours apart are two events, so a missing punch still shows", () => {
+    const r = pairPunches([P(d, "08:00", "in", "web"), P(d, "13:00", "in", "device"), P(d, "17:00", "out", "device")]);
+    expect(r.openIns).toHaveLength(1);
+    const o = pairPunches([P(d, "08:00", "in", "device"), P(d, "17:00", "out", "web"), P(d, "19:30", "out", "device")]);
+    expect(o.orphanOuts).toHaveLength(1);
+  });
+
+  it("two hours apart or less still merge", () => {
+    const r = pairPunches([P(d, "08:00", "in", "web"), P(d, "09:55", "in", "device"), P(d, "17:00", "out", "web"), P(d, "18:50", "out", "device")]);
+    expect(r.sessions).toEqual([{ inAbs: at(d, "08:00"), outAbs: at(d, "18:50") }]);
+  });
+
+  it("a web in on one day and a clock in the next morning are not merged", () => {
+    const r = pairPunches([P(d, "08:00", "in", "web"), P("2026-03-11", "08:00", "in", "device")]);
+    expect(r.openIns).toHaveLength(2);
+  });
+
+  it("punches without a source behave as before", () => {
+    const r = pairPunches([{ atAbs: at(d, "08:00"), direction: "in" }, { atAbs: at(d, "08:03"), direction: "in" }, { atAbs: at(d, "17:00"), direction: "out" }]);
+    expect(r.openIns).toHaveLength(1);
+  });
+});

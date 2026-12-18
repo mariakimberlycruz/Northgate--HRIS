@@ -2,7 +2,7 @@ import { createKms, type EmailAdapter, type KmsAdapter, type KmsOptions, type Km
 import { AuditChainVerifier, AuditViewer, SensitiveReader } from "@northgate/platform-audit";
 import { Db, systemClock, type Clock } from "@northgate/platform-db";
 import { CoeService, DocumentService, DocumentSettingsService } from "@northgate/platform-documents";
-import { AttendanceService, BiometricDeviceService } from "@northgate/platform-attendance";
+import { AttendanceService, BiometricDeviceService, pullConfigFromEnv } from "@northgate/platform-attendance";
 import { LeaveService } from "@northgate/platform-leave";
 import { IntegrationService, type WebhookTransport } from "@northgate/platform-integration";
 import { PayrollOutputsService, PayrollService } from "@northgate/platform-payroll";
@@ -11,7 +11,7 @@ import { PortalService } from "@northgate/platform-portal";
 import { ReportingService } from "@northgate/platform-reporting";
 import { CountryPackService, RuleService } from "@northgate/platform-rules";
 import { EmployeeImportService, EmployeeService, ErasureLedger, OrgImportService, OrgService, PgOrgResolver, PrivacyServices, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
-import { AccessService, AuthService, EmployeeAccountService, InvitationMailer, ProvisioningService, RoleService, SessionService, TokenService, UserService } from "@northgate/platform-identity";
+import { AccessService, AuthService, EmployeeAccountService, InvitationMailer, ProvisioningService, RoleService, SessionService, SsoService, TokenService, UserService, type SsoConfig } from "@northgate/platform-identity";
 import { OutboxService } from "@northgate/platform-jobs";
 import { MailSettingsService, NotificationService } from "@northgate/platform-notifications";
 import { WorkflowService, type OrgResolver } from "@northgate/platform-workflow";
@@ -59,6 +59,8 @@ export interface ServicesOptions {
   /** Tests: how a company's own mail server is reached. */
   makeMailAdapter?: ConstructorParameters<typeof MailSettingsService>[0]["makeAdapter"];
   webhookLagMs?: number;
+  /** Sign in with Microsoft / Google (D324): client credentials per provider. Without them the buttons never appear. */
+  sso?: SsoConfig | null;
 }
 
 export interface Services {
@@ -102,6 +104,7 @@ export interface Services {
   seats: SeatService;
   tokens: TokenService;
   auth: AuthService;
+  sso: SsoService;
   access: AccessService;
   users: UserService;
   accounts: EmployeeAccountService;
@@ -163,7 +166,7 @@ export function buildServices(o: ServicesOptions): Services {
     rules,
     leave: new LeaveService({ db, clock, workflow, rules, cipher, storage: o.storage ?? null, scanner: o.scanner ?? null }),
     attendance,
-    biometric: new BiometricDeviceService({ db, clock, attendance }),
+    biometric: new BiometricDeviceService({ db, clock, attendance, pull: { config: pullConfigFromEnv(process.env) } }),
     // locking a run makes its payslips (D318); without object storage there is nowhere to put them, so the button stays the only way
     payroll: new PayrollService({ db, clock, sensitive, rules, attendance, ...(o.storage ? { afterLock: (t, p, r) => payrollOutputs.generatePayslips(t, p, r) } : {}) }),
     payrollOutputs,
@@ -176,10 +179,11 @@ export function buildServices(o: ServicesOptions): Services {
     seats,
     tokens,
     auth: new AuthService(db, tenants, tokens, cipher, clock),
+    sso: new SsoService(o.jwtSecret, clock, o.sso ?? null),
     access,
     users,
     accounts,
-    roles: new RoleService(db),
+    roles: new RoleService(db, clock),
     sessions: new SessionService(db, clock),
     provisioning: new ProvisioningService(db, tenants, users, kms, clock),
     openApi: buildOpenApi,

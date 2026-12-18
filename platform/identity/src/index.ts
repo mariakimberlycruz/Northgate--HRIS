@@ -10,3 +10,5 @@ export * from "./sessions.js";
 export * from "./tokens.js";
 export * from "./totp.js";
 export * from "./users.js";
+export * from "./sso.js";
+export * from "./areas.js";

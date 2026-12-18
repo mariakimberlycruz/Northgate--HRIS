@@ -41,7 +41,12 @@ export class EmployeesController {
   @HttpCode(200)
   async import(@Body() body: { csv?: unknown; dryRun?: unknown; resolve?: unknown } | undefined, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
-    return this.s.imports.run(principal.tenantId, principal, body?.csv, { dryRun: body?.dryRun === true, resolve: body?.resolve });
+    const report = await this.s.imports.run(principal.tenantId, principal, body?.csv, { dryRun: body?.dryRun === true, resolve: body?.resolve });
+    // new hires that came with a biometric ID take the scans the clock already holds for that ID (D332)
+    if (body?.dryRun !== true && report.imported > 0 && typeof body?.csv === "string" && /^[^\r\n]*\bbiometric_id\b/.test(body.csv.replace(/^\uFEFF/, ""))) {
+      await this.s.biometric.releaseHeld(principal.tenantId, principal).catch(() => undefined);
+    }
+    return report;
   }
 
   /** Bulk switch for people already on file: { csv: "employee_no,clocks_in_out
@@ -107,6 +112,22 @@ export class EmployeesController {
   async event(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
     return this.s.employees.recordEvent(principal.tenantId, principal, id, body);
+  }
+
+  /** Changes the date and reason of a separation entered wrong: { effectiveFrom, reason }. */
+  @Post(":id/separation/correct")
+  @HttpCode(200)
+  async correctSeparation(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.employees.correctSeparation(principal.tenantId, principal, id, body);
+  }
+
+  /** Cancels a separation entered by mistake (reinstates the person): { reason }. */
+  @Post(":id/separation/cancel")
+  @HttpCode(200)
+  async cancelSeparation(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.employees.cancelSeparation(principal.tenantId, principal, id, body);
   }
 
   @Get(":id/compensation")

@@ -289,6 +289,8 @@ export interface Me {
   displayName: string | null;
   roles: string[];
   permissions: string[];
+  /** held over the whole company, not only the person's own record */
+  broadPermissions?: string[];
   employee: {
     id: string; employeeNo: string; name: string; department: string | null; position: string | null; clocksInOut?: boolean; celebrateBirthday?: boolean;
     /** Overtime paid, taken as offset hours, or the person's choice per request (D270). */

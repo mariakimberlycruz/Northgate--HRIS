@@ -3,12 +3,13 @@ import { DomainError, invalidCredentials } from "@northgate/validation";
 import { newId, recordSecurityEvent, type Clock, type Db, type Tx } from "@northgate/platform-db";
 import type { FieldCipher, TenantService } from "@northgate/platform-tenant";
 import { dummyVerify, hashPassword, verifyPassword } from "./password.js";
-import { MFA_REQUIRED_ROLES } from "./rbac.js";
+import { roleNeedsMfa } from "./rbac.js";
 import { revokeSessionsInTx } from "./sessions.js";
 import { sha256Hex, type AccessClaims, type SessionScope, type TokenService } from "./tokens.js";
 import { generateTotpSecret, totpUri, verifyTotp } from "./totp.js";
 import { roleKeysForUsers } from "./users.js";
 import { ensureManagerRoleIn, manilaDate } from "./accounts.js";
+import type { SsoIdentity } from "./sso.js";
 
 const MAX_FAILED = 5;
 const LOCK_MS = 15 * 60_000;
@@ -69,6 +70,9 @@ export class AuthService {
       await dummyVerify(input.password);
       throw invalidCredentials();
     }
+    if (!(await this.signInOptions(tenant.id)).password) {
+      throw new DomainError(403, "password_login_disabled", "Your company signs in with Microsoft or Google. Use one of those buttons.");
+    }
 
     // Failures must COMMIT (counter, lockout, audit) before we answer, so the outcome is returned, not thrown.
     const outcome = await this.db.withTenant(tenant.id, async (tx): Promise<LoginOutcome & { dummy?: boolean }> => {
@@ -114,7 +118,7 @@ export class AuthService {
       const [own] = await tx.query(`SELECT id FROM employee WHERE user_id = $1 AND deleted_at IS NULL`, [u["id"]]);
       if (own) await ensureManagerRoleIn(tx, tenant.id, own["id"], null, manilaDate(now), now);
       const roles = (await roleKeysForUsers(tx, [u["id"]])).get(u["id"]) ?? [];
-      const privileged = roles.some((r) => MFA_REQUIRED_ROLES.has(r));
+      const privileged = roles.some((r) => roleNeedsMfa(r));
       const scope: SessionScope = u["must_change_password"] ? "password_change" : privileged && !u["mfa_enrolled_at"] ? "mfa_enrollment" : "full";
 
       await tx.query(
@@ -143,6 +147,82 @@ export class AuthService {
     return this.issue(outcome.issue);
   }
 
+  // ------------------------------------------------------------------------------------------------ sign in with Microsoft or Google (D324)
+  private async signInOptions(tenantId: string): Promise<{ password: boolean; microsoft: boolean; google: boolean; microsoftDirectory: string | null; googleDomain: string | null }> {
+    const r = (await this.db.withTenant(tenantId, (tx) =>
+      tx.query(`SELECT password_login_enabled, sso_microsoft_enabled, sso_google_enabled, sso_microsoft_directory, sso_google_domain FROM tenant WHERE id = $1`, [tenantId]),
+    ))[0]!;
+    return { password: r["password_login_enabled"], microsoft: r["sso_microsoft_enabled"], google: r["sso_google_enabled"], microsoftDirectory: r["sso_microsoft_directory"], googleDomain: r["sso_google_domain"] };
+  }
+
+  /**
+   * The provider has already proved who this is (SsoService). Here the company decides whether that person may enter: the provider must
+   * be switched on for the company, the account must be from the company's directory / domain, and it must belong to someone the company
+   * has set up. Nobody is created by signing in. Every refusal gives the same answer, so a stranger learns nothing about who works here.
+   * The provider's own sign-in (with its two-step check) stands in for our authenticator code.
+   */
+  async loginWithIdentity(input: { tenantSlug: string; identity: SsoIdentity; ip?: string | undefined; userAgent?: string | undefined }): Promise<TokenPair> {
+    const tenant = await this.tenants.resolveBySlug(input.tenantSlug.trim());
+    if (!tenant || tenant.status !== "active") throw invalidCredentials();
+    const id = input.identity;
+    const opts = await this.signInOptions(tenant.id);
+    const allowed =
+      id.provider === "microsoft"
+        ? opts.microsoft && !!opts.microsoftDirectory && id.directory === opts.microsoftDirectory.toLowerCase()
+        : opts.google && (!opts.googleDomain || id.directory === opts.googleDomain.toLowerCase() || id.email.endsWith(`@${opts.googleDomain.toLowerCase()}`));
+
+    const outcome = await this.db.withTenant(tenant.id, async (tx): Promise<{ kind: "ok"; issue: IssueData } | { kind: "refused" }> => {
+      const now = this.clock.now();
+      const refuse = async (reason: string, userId: string | null) => {
+        await recordSecurityEvent(tx, {
+          tenantId: tenant.id, eventType: "auth.login_failed", occurredAt: now, actorUserId: userId, entity: "app_user", entityId: userId,
+          ip: input.ip ?? null, details: { reason, provider: id.provider },
+        });
+        return { kind: "refused" as const };
+      };
+      if (!allowed) return refuse("sso_not_allowed", null);
+
+      // already linked: the provider's own account id decides, whatever the e-mail address is now
+      let link = (await tx.query(`SELECT id, user_id FROM user_identity WHERE provider = $1 AND issuer = $2 AND subject = $3`, [id.provider, id.issuer, id.subject]))[0];
+      const byEmail = link
+        ? null
+        : (await tx.query(`SELECT id FROM app_user WHERE lower(email) = lower($1) AND deleted_at IS NULL`, [id.email]))[0] ?? null;
+      const userId: string | undefined = link ? link["user_id"] : byEmail?.["id"];
+      if (!userId) return refuse("sso_unknown_person", null);
+      const u = (await tx.query(`SELECT id, status FROM app_user WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [userId]))[0];
+      if (!u || (u["status"] !== "active" && u["status"] !== "invited")) return refuse("sso_account_not_active", userId);
+      if (!link) {
+        // the person already has a different Microsoft / Google account linked: not silently replaced
+        const other = (await tx.query(`SELECT id FROM user_identity WHERE user_id = $1 AND provider = $2`, [userId, id.provider]))[0];
+        if (other) return refuse("sso_other_account_linked", userId);
+        await tx.query(`INSERT INTO user_identity (id, tenant_id, user_id, provider, issuer, subject, email) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [newId(), tenant.id, userId, id.provider, id.issuer, id.subject, id.email]);
+        await recordSecurityEvent(tx, { tenantId: tenant.id, eventType: "auth.sso_linked", occurredAt: now, actorUserId: userId, entity: "app_user", entityId: userId, ip: input.ip ?? null, details: { provider: id.provider } });
+        link = { user_id: userId };
+      }
+      if (u["status"] === "invited") {
+        // proving control of the invited address through the provider is the same proof as the e-mailed link
+        await tx.query(
+          `UPDATE app_user SET status = 'active', invite_token_hash = NULL, invite_expires_at = NULL, must_change_password = false, starting_password_expires_at = NULL WHERE id = $1`,
+          [userId],
+        );
+        await recordSecurityEvent(tx, { tenantId: tenant.id, eventType: "user.activated", occurredAt: now, actorUserId: userId, entity: "app_user", entityId: userId, details: { via: id.provider } });
+      }
+      await tx.query(`UPDATE user_identity SET last_login_at = $2, email = $3 WHERE tenant_id = $4 AND provider = $5 AND user_id = $1`, [userId, now, id.email, tenant.id, id.provider]);
+
+      const [own] = await tx.query(`SELECT id FROM employee WHERE user_id = $1 AND deleted_at IS NULL`, [userId]);
+      if (own) await ensureManagerRoleIn(tx, tenant.id, own["id"], null, manilaDate(now), now);
+      const roles = (await roleKeysForUsers(tx, [userId])).get(userId) ?? [];
+      await tx.query(`UPDATE app_user SET failed_login_count = 0, locked_until = NULL WHERE id = $1`, [userId]);
+      const sessionId = await this.createSession(tx, tenant.id, userId, "full", now, input.ip, input.userAgent);
+      await tx.query(`UPDATE auth_session SET via_sso = $2 WHERE id = $1`, [sessionId, id.provider]);
+      const refreshToken = await this.issueRefresh(tx, tenant.id, sessionId, null, now, now.getTime() + SESSION_MS);
+      await recordSecurityEvent(tx, { tenantId: tenant.id, eventType: "auth.login", occurredAt: now, actorUserId: userId, entity: "auth_session", entityId: sessionId, ip: input.ip ?? null, details: { scope: "full", via: id.provider } });
+      return { kind: "ok", issue: { userId, tenantId: tenant.id, sessionId, roles, scope: "full", tenantKind: tenant.kind, refreshToken } };
+    });
+    if (outcome.kind === "refused") throw invalidCredentials();
+    return this.issue(outcome.issue);
+  }
+
   /**
    * The first sign-in with a starting password (D239): the person chooses their own password, and the session becomes a normal one (or a
    * two-step enrolment one for a role that needs it). The new password must follow the company's rules and differ from the starting one.
@@ -168,7 +248,7 @@ export class AuthService {
         [u["id"], await hashPassword(password)],
       );
       const roles = (await roleKeysForUsers(tx, [u["id"]])).get(u["id"]) ?? [];
-      const scope: SessionScope = roles.some((r) => MFA_REQUIRED_ROLES.has(r)) && !u["mfa_enrolled_at"] ? "mfa_enrollment" : "full";
+      const scope: SessionScope = roles.some((r) => roleNeedsMfa(r)) && !u["mfa_enrolled_at"] ? "mfa_enrollment" : "full";
       const sessionExpires = now.getTime() + (scope === "full" ? SESSION_MS : ENROLL_SESSION_MS);
       await tx.query(`UPDATE auth_session SET scope = $2, expires_at = $3 WHERE id = $1`, [claims.sid, scope, new Date(sessionExpires)]);
       const refreshToken = scope === "full" ? await this.issueRefresh(tx, tenantId, claims.sid!, null, now, sessionExpires) : undefined;
@@ -248,7 +328,7 @@ export class AuthService {
       ))[0];
       if (!rt) return { kind: "invalid" };
       const s = (await tx.query(
-        `SELECT s.id, s.user_id, s.scope, s.expires_at, s.revoked_at, u.status, u.mfa_enrolled_at
+        `SELECT s.id, s.user_id, s.scope, s.expires_at, s.revoked_at, s.via_sso, u.status, u.mfa_enrolled_at
            FROM auth_session s JOIN app_user u ON u.id = s.user_id AND u.tenant_id = s.tenant_id
           WHERE s.id = $1 FOR UPDATE OF s`, [rt["session_id"]],
       ))[0];
@@ -267,7 +347,7 @@ export class AuthService {
 
       const roles = (await roleKeysForUsers(tx, [s["user_id"]])).get(s["user_id"]) ?? [];
       // A role change that made the user privileged without MFA forces a fresh sign-in.
-      if (roles.some((r) => MFA_REQUIRED_ROLES.has(r)) && !s["mfa_enrolled_at"]) return { kind: "invalid" };
+      if (!s["via_sso"] && roles.some((r) => roleNeedsMfa(r)) && !s["mfa_enrolled_at"]) return { kind: "invalid" };
 
       await tx.query(`UPDATE refresh_token SET used_at = $2 WHERE id = $1`, [rt["id"], now]);
       await tx.query(`UPDATE auth_session SET last_seen_at = $2 WHERE id = $1`, [s["id"], now]);

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { attWorld, type AttWorld } from "../../../tests/integration/attendance-helpers";
 import { createTestContext, PASSWORD, type TestContext } from "../../../tests/integration/harness";
 import { expectAccessible, openApp, type Page } from "./driver";
+import { startZkSim } from "../../../tests/integration/zk-sim";
 
 // The HR Devices screen (D317, D319): register a device, connect it (an ADMS clock by serial number, anything else by a secret token shown
 // once), see who it last talked to, give an ID to a person and have the waiting scans become punches. Real web app, real API, real Postgres.
@@ -19,10 +20,15 @@ const open = async (who: { email: string; password: string }, route: string) => 
 const SN = `WEB${Date.now().toString(36).toUpperCase()}`;
 
 beforeAll(async () => {
+  // pulling by IP address: this test's server may reach this computer only
+  process.env["DEVICE_PULL_ENABLED"] = "true";
+  process.env["DEVICE_PULL_ALLOWED_CIDRS"] = "127.0.0.0/8";
   ctx = await createTestContext();
   W = await attWorld(ctx, "e2e-dev");
 });
 afterAll(async () => {
+  delete process.env["DEVICE_PULL_ENABLED"];
+  delete process.env["DEVICE_PULL_ALLOWED_CIDRS"];
   for (const p of pages) await p.unmount().catch(() => undefined);
   await ctx.close();
 });
@@ -68,6 +74,8 @@ describe("HR: biometric devices", () => {
   it("a scan from an unknown ID waits, and giving the ID to a person turns it into their punch", async () => {
     const res = await ctx.http("POST", "/v1/devices/ingest", { token, body: { punches: [{ pin: "9001", time: "2025-05-05T08:00:00+08:00", direction: "in" }] } });
     expect(res.status).toBe(200);
+    // leave the page and come back, so the list is read again
+    await p.go("#/attendance");
     await p.go("#/attendance/devices");
     await p.waitFor(() => p.text().includes("IDs waiting for a person") && p.text().includes("9001"), "the waiting ID");
     await p.click(p.button("Give ID 9001 to a person"));
@@ -98,6 +106,75 @@ describe("HR: biometric devices", () => {
     expect(old.status).toBe(401);
     const fresh = await ctx.http("POST", "/v1/devices/ingest", { token: next, body: { punches: [] } });
     expect(fresh.status).toBe(200);
+  });
+
+  it("imports a USB file: shows the layout, asks for the date order, previews the counts, then stores the punches", async () => {
+    const ip = p;
+    await ip.go("#/attendance");
+    await ip.go("#/attendance/devices");
+    await ip.waitFor(() => ip.text().includes("Warehouse"), "the list");
+    await ip.click(ip.button("Add device"));
+    await ip.choose(ip.field("How it connects"), "file");
+    await ip.type(ip.field("Name"), "Ward 3 unit");
+    await ip.type(ip.field("Device label"), `${SN}U`);
+    await ip.click(ip.button("Add device"));
+    await ip.waitFor(() => ip.text().includes("USB file"), "the USB device in the list");
+    // the ID on the device (digits), not the employee number
+    const empNo = "7001";
+    await ctx.admin.query(`UPDATE employee SET biometric_id = $2 WHERE id = $1`, [W.emp2.empId, empNo]);
+    await ip.click(ip.button("Import a file into Ward 3 unit"));
+    expect(await ip.axe()).toEqual([]);
+    // the clock writes YY/MM/DD, which can be read two ways: nothing is imported until HR says which
+    await ip.attach(ip.field("Attendance file"), new File([`${empNo}\t26/06/02\t22:00:05\n${empNo}\t26/06/03\t06:01:10\n`], "ATTLOG.dat", { type: "text/plain" }));
+    await ip.waitFor(() => ip.text().includes("more than one order"), "the date question");
+    expect(ip.button("Import").hasAttribute("disabled")).toBe(true);
+    await ip.choose(ip.field("Dates are written as"), "ymd");
+    await ip.waitFor(() => ip.text().includes("2 new scans would be stored"), "the preview");
+    expect((await ctx.admin.query(`SELECT 1 FROM time_log WHERE tenant_id = $1 AND employee_id = $2 AND source = 'device'`, [W.T.tenantId, W.emp2.empId])).rows).toHaveLength(0);
+    expect(await ip.axe()).toEqual([]);
+    await ip.click(ip.button("Import"));
+    await ip.waitFor(() => ip.text().includes("Imported. 2 new scans stored"), "the result");
+    const rows = (await ctx.admin.query(`SELECT direction FROM time_log WHERE tenant_id = $1 AND employee_id = $2 AND source = 'device' ORDER BY punched_at`, [W.T.tenantId, W.emp2.empId])).rows;
+    expect(rows.map((r) => r.direction)).toEqual(["in", "out"]);
+  });
+
+  it("adds a network clock by IP address, checks it, and pulls its log into punches", async () => {
+    const day = new Date(ctx.clock.now().getTime() - 2 * 86400_000 + 8 * 3600_000).toISOString().slice(0, 10);
+    const sim = await startZkSim({ records: [{ pin: "7001", time: `${day} 08:00:00`, punch: 0 }, { pin: "7001", time: `${day} 17:00:00`, punch: 1 }] });
+    try {
+      await p.go("#/attendance");
+      await p.go("#/attendance/devices");
+      await p.waitFor(() => p.text().includes("Warehouse"), "the list");
+      await p.click(p.button("Add device"));
+      await p.choose(p.field("How it connects"), "pull");
+      await p.type(p.field("Name"), "Ward 5 clock");
+      await p.type(p.field("Device label"), `${SN}P`);
+      await p.type(p.field("IP address"), "8.8.8.8");
+      await p.click(p.button("Add device"));
+      // an address outside the allowed ranges is refused, with the reason
+      await p.waitFor(() => p.text().includes("outside the address ranges"), "the refusal");
+      await p.type(p.field("IP address"), "127.0.0.1");
+      await p.type(p.field("Port"), String(sim.port));
+      expect(await p.axe()).toEqual([]);
+      await p.click(p.button("Add device"));
+      await p.waitFor(() => p.text().includes(`127.0.0.1:${sim.port}`) && p.text().includes("IP address (pulled)"), "the device in the list");
+      await p.click(p.button("Pull now from Ward 5 clock"));
+      expect(await p.axe()).toEqual([]);
+      // the narrower read offers dates and a people checklist with Select all (D331), and is still accessible
+      await p.choose(p.field("What to pull"), "some");
+      await p.waitFor(() => p.text().includes("Select all") && p.text().includes("From date") && p.text().includes("To date"), "the dates and people");
+      expect(await p.axe()).toEqual([]);
+      await p.choose(p.field("What to pull"), "new");
+      await p.click(p.button("Check the device"));
+      await p.waitFor(() => p.text().includes("The device holds 2 scans") && p.text().includes("Nothing is stored yet"), "the preview");
+      expect((await ctx.admin.query(`SELECT 1 FROM time_log WHERE tenant_id = $1 AND employee_id = $2 AND device_id LIKE $3`, [W.T.tenantId, W.emp2.empId, `${SN}P%`])).rows).toHaveLength(0);
+      await p.click(p.button("Pull"));
+      await p.waitFor(() => p.text().includes("Pulled: 2 new scans stored"), "the result");
+      const rows = (await ctx.admin.query(`SELECT direction FROM time_log WHERE tenant_id = $1 AND employee_id = $2 AND device_id LIKE $3 ORDER BY punched_at`, [W.T.tenantId, W.emp2.empId, `${SN}P%`])).rows;
+      expect(rows.map((r) => r.direction)).toEqual(["in", "out"]);
+    } finally {
+      await sim.close();
+    }
   });
 
   it("is not offered to an employee", async () => {

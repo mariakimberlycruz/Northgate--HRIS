@@ -235,6 +235,22 @@ describe("adjustments", () => {
     expect(e.status).toBe("error");
     expect(e.error).toMatch(/negative/i);
   });
+
+  it("a period whose taxable part is below zero has no tax, and the run does not fail on it", async () => {
+    const w = await payrollWorld(ctx, "paynegtax");
+    const item = async (code: string, kind: "earning" | "deduction", over: Record<string, unknown>) => (await P().createComponent(w.T.tenantId, w.owner, { code, name: code, kind, source: "item", sortOrder: 50, ...over })).id;
+    const transpo = await item("TRANSPO", "earning", { taxable: false });
+    const hmo = await item("HMOSHARE", "deduction", { preTax: true });
+    // pay 3 days x 1200 = 3600 taxable; a pre-tax deduction of 6000 takes the taxable part below zero, but the untaxed allowance keeps net pay above zero
+    await P().createPayItem(w.T.tenantId, w.officer, { employeeId: w.emp2.empId, componentId: transpo, amount: "5000", startDate: "2025-01-01" });
+    await P().createPayItem(w.T.tenantId, w.officer, { employeeId: w.emp2.empId, componentId: hmo, amount: "6000", startDate: "2025-01-01" });
+    const run = await P().createRun(w.T.tenantId, w.officer, runBody(w));
+    await P().compute(w.T.tenantId, w.officer, run.id, {});
+    const t = await totals(w, run.id, w.emp2.empId);
+    expect(t.status).toBe("computed");
+    const l = (await P().listLines(w.T.tenantId, w.officer, run.id, { employeeId: w.emp2.empId })).lines;
+    expect(l.filter((x) => x.kind === "tax").every((x) => Number(x.amount) >= 0)).toBe(true);
+  });
 });
 
 describe("loans", () => {

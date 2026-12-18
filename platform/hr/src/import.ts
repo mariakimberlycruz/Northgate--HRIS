@@ -80,7 +80,7 @@ const REQUIRED = ["first_name", "last_name", "birth_date", "sex", "email_work", 
 const OPTIONAL = [
   "employee_no", "middle_name", "civil_status", "mobile", "company_code", "department_code", "position_code", "branch_code", "cost_center_code",
   "job_grade_code", "manager_employee_no", "sss_no", "philhealth_no", "pagibig_no", "tin", "clocks_in_out", "shift_code", "shift_effective_from", "create_login",
-  "level", "approver_1", "approver_2", "approver_3", "approver_4", "approver_5",
+  "biometric_id", "level", "approver_1", "approver_2", "approver_3", "approver_4", "approver_5",
 ];
 
 /**
@@ -243,6 +243,9 @@ export class EmployeeImportService {
         // D253: a level may add its job grade (organization rights); approver columns need the right to set approvers
         const mayAddGrade = this.org !== null && authorize(principal, "org.manage", { tenantId }, scope).allowed;
         const maySetApprovers = this.approvers !== null && authorize(principal, "workflow.manage", { tenantId }, scope).allowed;
+        // a biometric_id column (D332) needs the right to manage devices; IDs already on file or repeated in the file are caught per row
+        const maySetPins = authorize(principal, "device.manage", { tenantId }, scope).allowed;
+        const pinsInFile = new Map<string, number>();
         // employee numbers and e-mails of rows that could not be added, so a row naming one as approver says why
         const failed = new Set<string>();
         const markFailed = (rec: Record<string, string>) => {
@@ -289,6 +292,18 @@ export class EmployeeImportService {
             if (rec["shift_effective_from"] !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(rec["shift_effective_from"])) mapped.errors.push("shift_effective_from: write the date like 2025-01-06");
             else if (rec["shift_effective_from"] !== undefined && rec["date_hired"] !== undefined && rec["shift_effective_from"] < rec["date_hired"]) mapped.errors.push("shift_effective_from: before the hire date");
           } else if (rec["shift_effective_from"] !== undefined) mapped.errors.push("shift_effective_from: give a shift_code too");
+          // the person's ID on the time clocks (D332)
+          const pin = rec["biometric_id"];
+          if (pin !== undefined) {
+            if (!maySetPins) mapped.errors.push("biometric_id: you may not set biometric IDs (leave the column out)");
+            else if (!/^[0-9A-Za-z]{1,24}$/.test(pin)) mapped.errors.push("biometric_id: letters and digits, 1 to 24 characters");
+            else if (pinsInFile.has(pin)) mapped.errors.push(`biometric_id: ${pin} is also on line ${pinsInFile.get(pin)} of this file`);
+            else {
+              const [taken] = await tx.query(`SELECT employee_no FROM employee WHERE biometric_id = $1 AND deleted_at IS NULL`, [pin]);
+              if (taken) mapped.errors.push(`biometric_id: ${pin} already belongs to ${taken["employee_no"]}`);
+              else pinsInFile.set(pin, line);
+            }
+          }
           // D239: "no" keeps this person without a sign-in account when the company gives new hires one automatically
           const createLogin = rec["create_login"] === undefined ? true : yesNo(rec["create_login"]);
           if (createLogin === undefined) mapped.errors.push("create_login: write yes or no");
@@ -331,6 +346,7 @@ export class EmployeeImportService {
           try {
             if (level) mapped.input["jobGradeId"] = await this.gradeFor(tx, tenantId, principal, level, mayAddGrade, mapped.input["positionId"] as string | undefined);
             const hired = await this.employees.createIn(tx, tenantId, principal, mapped.input, { scope, createLogin: createLogin !== false });
+            if (pin !== undefined) await tx.query(`UPDATE employee SET biometric_id = $2 WHERE id = $1`, [hired["id"], pin]);
             if (shiftId && this.shifts && shiftFrom) await this.shifts.assignIn(tx, tenantId, principal.userId, hired["id"] as string, shiftId, shiftFrom);
             if (approverIds.length > 0 && this.approvers) {
               try {

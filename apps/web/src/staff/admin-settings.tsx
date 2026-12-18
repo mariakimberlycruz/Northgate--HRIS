@@ -14,6 +14,9 @@ interface Tenant {
   planCode: string;
   status: string;
   passwordMinLength: number;
+  signIn: { password: boolean; microsoft: boolean; google: boolean; microsoftDirectory: string | null; googleDomain: string | null };
+  /** Which of Microsoft / Google this server has credentials for. */
+  ssoAvailable: string[];
 }
 interface Branding {
   displayName: string;
@@ -123,6 +126,8 @@ export function SettingsPage({ me }: { me: Me }) {
           </>
         ) : null}
       </Card>
+
+      <SignInCard tenant={tenant.data} isOwner={isOwner} onSaved={() => tenant.reload()} />
 
       <Card title="The look of messages">
         {branding.loading ? <Loading what="branding" /> : <ErrorNote error={branding.error} />}
@@ -401,5 +406,55 @@ export function AnnouncementDialog({ onClose, onDone }: { onClose: () => void; o
         </div>
       </Form>
     </Dialog>
+  );
+}
+
+/** How people sign in (D324): the password form, Microsoft, Google. At least one stays on; a way this server has no credentials for cannot be switched on. */
+function SignInCard({ tenant, isOwner, onSaved }: { tenant: Tenant | null; isOwner: boolean; onSaved: () => void }) {
+  const [f, setF] = useState<{ password: boolean; microsoft: boolean; google: boolean; directory: string; domain: string } | null>(null);
+  const act = useAction();
+  useEffect(() => {
+    if (tenant?.signIn) setF({ password: tenant.signIn.password, microsoft: tenant.signIn.microsoft, google: tenant.signIn.google, directory: tenant.signIn.microsoftDirectory ?? "", domain: tenant.signIn.googleDomain ?? "" });
+  }, [tenant]);
+  if (!tenant || !f) return null;
+  const has = (p: string) => tenant.ssoAvailable.includes(p);
+  const box = (key: "password" | "microsoft" | "google", label: string, hint: string, disabled = false) => (
+    <label className="check">
+      <input type="checkbox" checked={f[key]} disabled={disabled || !isOwner} onChange={(e) => setF({ ...f, [key]: e.target.checked })} /> <span><strong>{label}</strong> <span className="muted">{hint}</span></span>
+    </label>
+  );
+  return (
+    <Card title="How people sign in">
+      <p className="muted">People pick one of the ways you switch on. Someone can only sign in with Microsoft or Google if you have already added them here with the same e-mail address.</p>
+      <Form
+        label="How people sign in"
+        onSubmit={async () => {
+          const ok = await act.run(
+            () => request("PATCH", "/v1/tenant/sign-in", { password: f.password, microsoft: f.microsoft, google: f.google, microsoftDirectory: f.directory.trim() || null, googleDomain: f.domain.trim() || null }),
+            "Sign-in settings saved.",
+          );
+          if (ok) onSaved();
+        }}
+      >
+        {box("password", "E-mail and password", "")}
+        {box("microsoft", "Microsoft", has("microsoft") ? "Work or school accounts (Microsoft 365, Outlook)" : "Not set up on this server yet", !has("microsoft"))}
+        {f.microsoft || has("microsoft") ? (
+          <TextField label="Microsoft 365 directory (tenant) ID" value={f.directory} onChange={(v) => setF({ ...f, directory: v })} hint="Required for Microsoft. Only people of your own Microsoft 365 are let in. Find it in Microsoft Entra, under Overview." />
+        ) : null}
+        {box("google", "Google", has("google") ? "Gmail and Google Workspace accounts" : "Not set up on this server yet", !has("google"))}
+        {f.google || has("google") ? (
+          <TextField label="Only this Google domain (optional)" value={f.domain} onChange={(v) => setF({ ...f, domain: v })} hint="For example acme.com. Leave empty to allow any Google account you have added." />
+        ) : null}
+        <ErrorNote error={act.error} />
+        <Status message={act.done} />
+        {isOwner ? (
+          <button type="submit" className="primary" disabled={act.busy}>
+            Save sign-in settings
+          </button>
+        ) : (
+          <p className="muted">Only an owner can change these settings.</p>
+        )}
+      </Form>
+    </Card>
   );
 }

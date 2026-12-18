@@ -102,7 +102,11 @@ beforeAll(async () => {
   const bDevice = (await ctx.services.biometric.create(B.tenantId, bOwnerP, { serialNo: `ISO${Date.now().toString(36).toUpperCase()}`, name: "B gate" })).id;
   targets["/v1/attendance/devices/{id}"] = bDevice;
   targets["/v1/attendance/devices/{id}/token"] = bDevice;
+  targets["/v1/attendance/devices/{id}/pull"] = bDevice;
+  targets["/v1/attendance/devices/{id}/import"] = bDevice;
   targets["/v1/employees/{id}/swap-with-manager"] = bLeaveEmp; // D247: a person of tenant B
+  targets["/v1/employees/{id}/separation/correct"] = bLeaveEmp; // D328: fixing a separation
+  targets["/v1/employees/{id}/separation/cancel"] = bLeaveEmp;
   // payroll objects that belong to tenant B: a pay group, a pay component, a run, an adjustment and a loan
   const bGroup = await ctx.services.payroll.createGroup(B.tenantId, bOwnerP, { code: "BGRP", name: "B group", frequency: "monthly", hoursPerDay: "8" });
   const bComp = await ctx.services.payroll.createComponent(B.tenantId, bOwnerP, { code: "BALLOW", name: "B allowance", kind: "earning", source: "allowance" });

@@ -174,16 +174,40 @@ describe("HR: employees", () => {
     if (p.text().includes("Change recorded")) await p.click(p.button("OK"));
     await p.waitFor(() => p.text().includes("Transfer"), "the transfer in the history");
 
-    await p.click(p.button("Record separation…"));
-    await p.type(p.field("Separation effective"), "2026-01-31");
+    await p.click(p.button("Inactive"));
+    await p.type(p.field("Inactive from"), "2026-01-31");
     await p.type(p.field("Reason"), "Resigned");
     await p.click(p.button("Continue…"));
-    expect(p.host.querySelector("[role='dialog']")?.textContent).toContain("cannot be undone");
+    expect(p.host.querySelector("[role='dialog']")?.textContent).toContain("reactivate them afterwards");
     expect(await p.axe()).toEqual([]);
-    await p.click(p.button("Record separation"));
+    await p.click(p.button("Yes, make inactive"));
     await p.waitFor(() => !p.host.querySelector("[role='dialog']"), "the dialog to close");
-    await p.waitFor(() => p.text().includes("Separation"), "the separation in the history");
-    await p.waitFor(() => { try { p.button("Record separation…"); return false; } catch { return true; } }, "no further changes to be offered"); // none for a separated employee
+    await p.waitFor(() => p.text().includes("Inactive"), "the inactive entry in the history");
+    await p.waitFor(() => { try { p.button("Inactive"); return false; } catch { return true; } }, "no further changes to be offered"); // none for a separated employee
+  });
+
+  it("fixes a separation entered wrong: edits its date, then cancels it and the person can be separated again", async () => {
+    await p.click(p.button("Edit"));
+    await p.type(p.field("Inactive from"), "2026-02-07");
+    await p.type(p.field("Reason"), "Resigned, last day 6 Feb");
+    await p.click(p.button("Save changes"));
+    await p.waitFor(() => !p.host.querySelector("[role='dialog']"), "the edit dialog to close");
+    await p.waitFor(() => p.text().includes("Resigned, last day 6 Feb"), "the corrected reason in the history");
+
+    await p.click(p.button("Reactivate"));
+    await p.type(p.field("Why is it being reactivated?"), "Entered on the wrong person");
+    await p.click(p.button("Continue…"));
+    await p.click(p.button("Yes, reactivate"));
+    await p.waitFor(() => !p.host.querySelector("[role='dialog']"), "the cancel dialog to close");
+    await p.waitFor(() => { try { p.button("Inactive"); return true; } catch { return false; } }, "the person to be employed again");
+
+    await p.click(p.button("Inactive"));
+    await p.type(p.field("Inactive from"), "2026-01-31");
+    await p.type(p.field("Reason"), "Resigned");
+    await p.click(p.button("Continue…"));
+    await p.click(p.button("Yes, make inactive"));
+    await p.waitFor(() => !p.host.querySelector("[role='dialog']"), "the dialog to close");
+    await p.waitFor(() => { try { p.button("Inactive"); return false; } catch { return true; } }, "separated again");
   });
 
   it("does not offer Compensation, and the address is refused with a message, not a blank page", async () => {

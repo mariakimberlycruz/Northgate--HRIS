@@ -64,7 +64,7 @@ export const bodyLimits = (req: Req, res: Res, next: Next): void => {
 };
 
 const GROUPS: Array<[RegExp, keyof Omit<AuthRateLimits, "windowSeconds">]> = [
-  [/^\/v1\/auth\/(login|mfa\/verify)\/?$/, "login"],
+  [/^\/v1\/auth\/(login|mfa\/verify|sso\/complete|sso\/(microsoft|google)\/start)\/?$/, "login"],
   [/^\/v1\/auth\/refresh\/?$/, "refresh"],
   [/^\/v1\/auth\/activate\/?$/, "activate"],
   [/^\/v1\/oauth\/token\/?$/, "token"],

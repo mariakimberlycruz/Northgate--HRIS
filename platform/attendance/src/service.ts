@@ -6,7 +6,7 @@ import { authorize, type Principal } from "@northgate/platform-identity";
 import type { OutboxMessage, OutboxService } from "@northgate/platform-jobs";
 import type { WorkflowService } from "@northgate/platform-workflow";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
-import { absMinute, addDaysTo, attribute, computeDay, fromAbs, localDate, pairPunches, toAbs, type DayResult, type HolidayType, type ShiftSpec } from "./compute.js";
+import { absMinute, addDaysTo, attribute, computeDay, fromAbs, localDate, pairPunches, pairPunchesDetailed, toAbs, type DayResult, type HolidayType, type ShiftSpec } from "./compute.js";
 
 type Row = Record<string, any>;
 const fail = (status: number, code: string, message: string, details?: unknown) => new DomainError(status, code, message, details);
@@ -105,6 +105,51 @@ const SCHEDULE_DAYS_AHEAD = 90;
 /** A new regular shift can start from today up to this many days ahead. */
 const REGULAR_DAYS_AHEAD = 180;
 const SCHEDULE_VIEW_DAYS = 62;
+const TIME_ENTRIES_DAYS = 62;
+
+/** One raw punch in the Time entries view, and what became of it (D333). */
+export interface EntryPunch {
+  id: string;
+  at: string;
+  direction: "in" | "out";
+  /** web, device (a biometric clock), import, api or correction */
+  source: string;
+  /** the clock's name, for a device punch */
+  device: string | null;
+  /** counted in the day's time in / out and hours: false when merged into another punch of the same arrival or departure */
+  used: boolean;
+  /** why a punch needs a look, or what it was merged into, in words */
+  note: string | null;
+}
+export interface EntryDay {
+  date: string;
+  /** the first time in and last time out the day's hours come from (ISO instants), null when there is none */
+  timeIn: string | null;
+  timeOut: string | null;
+  status: string | null;
+  dayType: string | null;
+  restDay: boolean;
+  scheduledMinutes: number;
+  workedMinutes: number;
+  lateMinutes: number;
+  undertimeMinutes: number;
+  otMinutesApproved: number;
+  otMinutesAvailable: number;
+  ndMinutes: number;
+  locked: boolean;
+  shift: { code: string; start: string; end: string } | null;
+  /** problems in words: a missing time out, a missing time in */
+  problems: string[];
+  punches: EntryPunch[];
+}
+export interface TimeEntries {
+  employeeId: string;
+  from: string;
+  to: string;
+  days: EntryDay[];
+  /** scans from IDs nobody has yet, in the whole company (HR gives the ID to a person to release them) */
+  waitingForAPerson: number;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Views
@@ -877,6 +922,95 @@ export class AttendanceService {
     });
   }
 
+  /**
+   * Every in and out of one person over a period, with the day's time in and time out that payroll's hours come from, and what became of
+   * each punch: used, merged into another (the same arrival on the web and a clock), or left without its pair (D333). It runs the same
+   * pairing and the same work-date rule as the daily computation, so what it shows is what the day was worked out from. At most 62 days.
+   */
+  async timeEntries(tenantId: string, principal: Principal, employeeId: string, o: { from?: unknown; to?: unknown }): Promise<TimeEntries> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      await this.employeeFor(tx, employeeId, principal, "attendance.read");
+      const { from, to } = this.range(o.from, o.to);
+      if (daysBetween(from, to) + 1 > TIME_ENTRIES_DAYS) throw fail(400, "validation_error", `The range can be at most ${TIME_ENTRIES_DAYS} days.`);
+      const lo = addDaysTo(from, -3);
+      const hi = addDaysTo(to, 3);
+      const scheduleFor = await this.scheduler(tx, employeeId, lo, hi);
+      const startAbsFor = (date: string): number | null => {
+        const s = scheduleFor(date).shift;
+        return s ? absMinute(date, s["start_min"]) : null;
+      };
+      const names = new Map((await tx.query(`SELECT serial_no, name FROM biometric_device`)).map((r) => [r["serial_no"] as string, r["name"] as string]));
+      const rows = await tx.query(`SELECT id, direction, source, device_id, punched_at FROM time_log WHERE employee_id = $1 AND punched_at >= $2 AND punched_at < $3`, [
+        employeeId, fromAbs(absMinute(lo, 0)), fromAbs(absMinute(addDaysTo(hi, 1), 0)),
+      ]);
+      const raw = rows.map((r) => ({ id: r["id"] as string, atAbs: toAbs(r["punched_at"] as Date), direction: r["direction"] as "in" | "out", source: r["source"] as string, deviceId: (r["device_id"] as string | null) ?? null }));
+      const punches = raw.map((r) => ({ id: r.id, atAbs: r.atAbs, direction: r.direction, source: r.source }));
+      const { paired, outcomes } = pairPunchesDetailed(punches);
+      const dateOf = new Map<string, string>();
+      for (const o2 of outcomes) {
+        if (o2.role === "in" || o2.role === "out") dateOf.set(o2.punch.id!, attribute(paired.sessions[o2.session!]!.inAbs, startAbsFor));
+        else if (o2.role === "open_in" || o2.role === "orphan_out") dateOf.set(o2.punch.id!, attribute(o2.punch.atAbs, startAbsFor));
+      }
+      for (const o2 of outcomes) if (o2.role === "merged") dateOf.set(o2.punch.id!, dateOf.get(o2.into!.id!) ?? attribute(o2.punch.atAbs, startAbsFor));
+      const byId = new Map(raw.map((r) => [r.id, r]));
+      const dayRows = new Map((await tx.query(`${DAY_SQL} WHERE d.employee_id = $1 AND d.work_date BETWEEN $2::date AND $3::date`, [employeeId, from, to])).map((r) => [r["work_s"] as string, dayView(r)]));
+      const shiftRows = new Map((await tx.query(`SELECT id, code, start_min, end_min FROM shift WHERE deleted_at IS NULL`)).map((r) => [r["id"] as string, r]));
+      const clock = (abs: number) => fromAbs(abs).toISOString();
+      const days = new Map<string, EntryDay>();
+      const dayFor = (date: string): EntryDay => {
+        let d = days.get(date);
+        if (!d) {
+          const v = dayRows.get(date);
+          // the shift the day was worked out under, or else the one the person is scheduled for (a day not worked out yet)
+          const planned = scheduleFor(date);
+          const sh = (v?.shiftId ? shiftRows.get(v.shiftId) : undefined) ?? planned.shift;
+          days.set(
+            date,
+            (d = {
+              date, timeIn: null, timeOut: null, status: v?.status ?? null, dayType: v?.dayType ?? null, restDay: v?.restDay ?? planned.restDay, scheduledMinutes: v?.scheduledMinutes ?? 0,
+              workedMinutes: v?.workedMinutes ?? 0, lateMinutes: v?.lateMinutes ?? 0, undertimeMinutes: v?.undertimeMinutes ?? 0, otMinutesApproved: v?.otMinutesApproved ?? 0,
+              otMinutesAvailable: v?.otMinutesAvailable ?? 0, ndMinutes: v?.ndMinutes ?? 0, locked: v?.locked ?? false,
+              shift: sh ? { code: sh["code"] as string, start: fmtHm(sh["start_min"] as number), end: fmtHm(sh["end_min"] as number) } : null, problems: [], punches: [],
+            }),
+          );
+        }
+        return d;
+      };
+      for (const date of dayRows.keys()) dayFor(date);
+      const note = (role: string, into?: { id?: string }): string | null => {
+        if (role === "open_in") return "No time out after this";
+        if (role === "orphan_out") return "No time in before this";
+        if (role === "merged") {
+          const kept = into?.id ? byId.get(into.id) : undefined;
+          return kept ? `Same ${kept.direction === "in" ? "arrival" : "departure"} as the ${kept.source === "device" ? "clock" : kept.source} punch kept` : "Same event as another punch";
+        }
+        return null;
+      };
+      for (const o2 of outcomes) {
+        const date = dateOf.get(o2.punch.id!);
+        if (!date || date < from || date > to) continue;
+        const r = byId.get(o2.punch.id!)!;
+        const d = dayFor(date);
+        d.punches.push({
+          id: r.id, at: clock(r.atAbs), direction: r.direction, source: r.source, device: r.deviceId ? names.get(r.deviceId) ?? r.deviceId : null,
+          used: o2.role !== "merged", note: note(o2.role, o2.into),
+        });
+        if (o2.role === "open_in" && !d.problems.includes("Missing time out")) d.problems.push("Missing time out");
+        if (o2.role === "orphan_out" && !d.problems.includes("Missing time in")) d.problems.push("Missing time in");
+      }
+      for (const d of days.values()) {
+        d.punches.sort((a, b) => a.at.localeCompare(b.at) || (a.direction === b.direction ? 0 : a.direction === "in" ? -1 : 1));
+        const used = d.punches.filter((p) => p.used);
+        const ins = used.filter((p) => p.direction === "in");
+        const outs = used.filter((p) => p.direction === "out");
+        d.timeIn = ins.length ? ins[0]!.at : null;
+        d.timeOut = outs.length ? outs[outs.length - 1]!.at : null;
+      }
+      const [held] = await tx.query(`SELECT count(*)::int AS n FROM biometric_held_punch WHERE resolved_at IS NULL`);
+      return { employeeId, from, to, days: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)), waitingForAPerson: (held?.["n"] as number) ?? 0 };
+    });
+  }
+
   // ---------------------------------------------------------------------------------------------------------------
   // Computing days
   // ---------------------------------------------------------------------------------------------------------------
@@ -954,8 +1088,8 @@ export class AttendanceService {
       [emp["id"], from, to],
     );
     const punches = (
-      await tx.query(`SELECT punched_at, direction FROM time_log WHERE employee_id = $1 AND punched_at >= $2 AND punched_at < $3`, [emp["id"], fromAbs(absMinute(lo, 0)), fromAbs(absMinute(addDaysTo(hi, 1), 0))])
-    ).map((r) => ({ atAbs: toAbs(r["punched_at"] as Date), direction: r["direction"] as "in" | "out" }));
+      await tx.query(`SELECT punched_at, direction, source FROM time_log WHERE employee_id = $1 AND punched_at >= $2 AND punched_at < $3`, [emp["id"], fromAbs(absMinute(lo, 0)), fromAbs(absMinute(addDaysTo(hi, 1), 0))])
+    ).map((r) => ({ atAbs: toAbs(r["punched_at"] as Date), direction: r["direction"] as "in" | "out", source: r["source"] as string }));
     const paired = pairPunches(punches);
 
     const specOf = (s: Row): ShiftSpec => ({ kind: s["kind"], startMin: s["start_min"], endMin: s["end_min"], breakMin: s["break_min"], graceMin: s["grace_min"], requiredMin: s["required_min"] ?? 0 });

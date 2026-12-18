@@ -3,6 +3,7 @@ import { download, request, type Me } from "../api";
 import { Banner, Confirm, Dialog, Form, SelectField, SubNav, TextField, peso, statusLabel, useAction, StatusPill, IconAction } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, fmtRange, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { usePeople } from "./shared";
+import { canCollectClocks, TimeClockCard } from "./timeclock-card";
 import { InfoTip } from "./infotip";
 import { PIPELINE, pipelineIndex, sumMoney } from "../ops";
 
@@ -264,6 +265,7 @@ export function RunPage({ me, id }: { me: Me; id: string }) {
           <RunNav id={id} current="summary" />
           <RunStages status={status} />
           {emps.data ? <RunTotals items={emps.data.items} /> : null}
+          {editable && canCollectClocks(me) ? <TimeClockCard /> : null}
           <Card title="Where this run stands">
             <p>
               <strong>Status: {statusLabel(status)}.</strong> {STATUS_NOTE[status] ?? ""}

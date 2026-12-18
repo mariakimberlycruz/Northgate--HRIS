@@ -11,6 +11,7 @@ export const DEMO_PEOPLE: Array<{ email: string; name: string; role: string }> =
   { email: "paolo.cruz@acme-demo.test", name: "Paolo Cruz", role: "Payroll officer" },
   { email: "grace.villanueva@acme-demo.test", name: "Grace Villanueva", role: "Payroll approver" },
   { email: "rina.bautista@acme-demo.test", name: "Rina Bautista", role: "Privacy officer" },
+  { email: "marco.dizon@acme-demo.test", name: "Marco Dizon", role: "IT / Device Admin" },
   { email: "owner@acme-demo.test", name: "Olivia Santos", role: "Owner" },
 ];
 

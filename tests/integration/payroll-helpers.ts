@@ -57,8 +57,9 @@ export async function publishPayRules(ctx: TestContext, W: AttWorld): Promise<Re
   });
   ids["tax"] = await rule(ctx, W, RULES.tax, "tax_table", {
     variables: [{ name: "taxable_income", type: "number" }],
-    parameters: { rate: "0.10" },
-    expression: "round(max(taxable_income, 0) * param.rate, 2)",
+    // a bracket table like the real withholding table: it starts at 0, so a negative amount has no bracket (the engine must never send one)
+    tables: { t: { type: "brackets", columns: ["rate"], rows: [{ from: "0", values: { rate: "0.10" } }] } },
+    expression: "round(taxable_income * lookup('t', taxable_income, 'rate'), 2)",
     examples: [{ inputs: { taxable_income: 12462.5 }, expected: "1246.25" }],
   });
   const P = ctx.services.payroll;

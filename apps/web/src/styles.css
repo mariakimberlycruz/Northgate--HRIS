@@ -315,6 +315,14 @@ main:focus { outline: none; }
   .auth .auth-form > main.login { margin: 1rem auto; box-shadow: var(--shadow); }
 }
 .login form > button[type="submit"] { width: 100%; }
+/* Sign in with Microsoft / Google (D324) */
+.sso-buttons { display: grid; gap: 8px; margin: 4px 0 0; }
+.sso-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); font-weight: 600; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+.sso-btn:hover:not(:disabled) { background: var(--surface2); border-color: var(--line); }
+.sso-btn:disabled { opacity: 0.6; cursor: default; }
+.sso-btn svg { width: 18px; height: 18px; flex: none; }
+.sso-or { display: flex; align-items: center; gap: 12px; margin: 16px 0 4px; color: var(--muted); font-size: 12px; }
+.sso-or::before, .sso-or::after { content: ""; flex: 1; height: 1px; background: var(--hair); }
 .login-brand { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem; }
 .brand { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px; background: #0f1b33; text-decoration: none; flex: 0 0 auto; }
 .brand svg { width: 26px; height: 26px; }
@@ -2005,7 +2013,17 @@ main[data-section="people"] .nef .card .field:has(input[type="date"]) { max-widt
 .pf-hero::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: linear-gradient(90deg, var(--brand), color-mix(in srgb, var(--brand) 35%, #14b8a6)); }
 .pf-top { display: flex; align-items: center; gap: 18px; min-width: 0; }
 .pf-av { width: 68px; height: 68px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--brand-soft); color: var(--brand); font-weight: 750; font-size: 1.4rem; letter-spacing: 0.02em; box-shadow: 0 0 0 4px var(--surface), 0 0 0 5px var(--hair); }
-.pf-id { min-width: 0; }
+.pf-id { min-width: 0; flex: 1 1 auto; }
+.pf-top-actions { flex: none; align-self: flex-start; display: flex; gap: 8px; }
+/* a compact, quiet red button at the top right: it is a rare action, so it should not be the loudest thing on the page */
+.pf-top-actions button { min-height: 32px; padding: 4px 12px; font-size: 0.85rem; font-weight: 600; white-space: nowrap; background: var(--surface); }
+.pf-top-actions button.danger-quiet { border-color: color-mix(in srgb, var(--err-ink) 30%, var(--hair)); }
+.pf-top-actions button.danger-quiet:hover { background: var(--err-bg); border-color: var(--err-ink); }
+.pf-top-actions button:focus-visible { outline: 2px solid var(--err-ink); outline-offset: 2px; }
+@media (max-width: 40rem) {
+  .pf-top { flex-wrap: wrap; }
+  .pf-top-actions { width: 100%; justify-content: flex-end; }
+}
 .pf-id h1 { margin: 0; padding: 0; font-size: 1.45rem; line-height: 1.2; }
 .pf-id h1::after { display: none; }
 .pf-role { margin: 4px 0 8px; color: var(--muted); font-weight: 550; }
@@ -2677,3 +2695,19 @@ a.crumb-t:hover { color: var(--brand); text-decoration: underline; text-underlin
 .kpi-toolbar-end { margin-left: auto; display: inline-flex; gap: 6px; }
 .kpi-steps-cell { display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 40rem) { .kpi-toolbar-pick { flex: 1 1 0; } .kpi-toolbar-end { order: 1; margin-bottom: 4px; } .kpi-toolbar .tabs-inline { order: 2; flex-basis: 100%; } }
+
+
+/* Biometric devices: the action buttons stay on one tidy line, and the pull dialog's people checklist scrolls (D331) */
+.device-actions { flex-wrap: nowrap; }
+.device-actions > button { white-space: nowrap; }
+.pull-people { border: 1px solid var(--hair); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+.pull-people legend { font-size: 0.8125rem; font-weight: 600; padding: 0 4px; }
+.pull-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 12rem; overflow-y: auto; display: grid; gap: 4px; }
+.pull-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.pull-dates .field { margin: 0; max-width: none; min-height: 0; }
+.dialog > .field { flex: none; }
+
+/* Attendance: the punches behind one day in the Time entries check (D333) */
+.entry-punches { list-style: none; margin: 0; padding: 4px 0; display: grid; gap: 4px; }
+.entry-punches li.merged { color: var(--muted); }
+.entry-punches li.merged strong { font-weight: 500; }

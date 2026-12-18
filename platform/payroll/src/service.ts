@@ -1076,9 +1076,10 @@ export class PayrollService {
     let preTaxTotal = new Decimal(0);
     const refresh = () => {
       vars["gross"] = gross.toFixed(4);
-      vars["taxable_income"] = taxable.toFixed(4);
+      // a period whose taxable part is below zero (a correction bigger than the pay) has nothing to tax; the withholding table starts at 0
+      vars["taxable_income"] = Decimal.max(taxable, 0).toFixed(4);
       vars["pre_tax_deductions"] = preTaxTotal.toFixed(4);
-      vars["annual_taxable_income"] = new Decimal(ytd.taxable).plus(taxable).toFixed(4);
+      vars["annual_taxable_income"] = Decimal.max(new Decimal(ytd.taxable).plus(taxable), 0).toFixed(4);
     };
     refresh();
     const nonNegative = (r: ComponentRule): Decimal => {

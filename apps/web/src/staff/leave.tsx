@@ -18,7 +18,7 @@ interface LeaveType {
   requiresDocument: boolean;
   /** Whether filing takes a file: off, optional or required (D322). */
   attachment?: "off" | "optional" | "required";
-  /** With "required": the file is needed only above this amount, in the type's unit; null: always (D324). */
+  /** With "required": the file is needed only above this amount, in the type's unit; null: always (D323). */
   attachmentAfter?: string | null;
   /** The company's offset type: approved overtime taken as offset is added to it (D270). */
   earnedFromOvertime?: boolean;

@@ -9,7 +9,7 @@ import { DocumentService } from "@northgate/platform-documents";
 import { HrSweeper, PgOrgResolver, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
 import { AccessService, RoleService } from "@northgate/platform-identity";
 import { FieldCipher, PgDataKeyStore, SeatService } from "@northgate/platform-tenant";
-import { AttendanceService } from "@northgate/platform-attendance";
+import { AttendanceService, BiometricDeviceService, pullConfigFromEnv } from "@northgate/platform-attendance";
 import { LeaveService } from "@northgate/platform-leave";
 import { RuleService } from "@northgate/platform-rules";
 import { OutboxService, runJob } from "@northgate/platform-jobs";
@@ -63,6 +63,8 @@ const deps = {
   workflow,
   leave,
   attendance,
+  // network time clocks are read by IP address when due (D326); off unless DEVICE_PULL_ENABLED=true, and only inside DEVICE_PULL_ALLOWED_CIDRS
+  devicePull: new BiometricDeviceService({ db, clock: systemClock, attendance, pull: { config: pullConfigFromEnv(process.env) } }),
   notifications,
   // the daily jobs need no key material or file access, so the worker holds neither
   hr: new HrSweeper(db, systemClock, new SeatService(db, pgActiveSeatCounter, systemClock)),
@@ -89,7 +91,7 @@ const worker = new Worker(
   async (job) => {
     const result = await runJob(job.name, deps);
     // the frequent jobs (outbox dispatch every 5 s, SLA sweep every minute, digest every 15 minutes) only log when they did something
-    const quiet = job.name === "outbox.dispatch" || job.name === "workflow.sla_sweep" || job.name === "notification.digest" || job.name === "webhooks.sweep" || job.name === "reports.scheduled";
+    const quiet = job.name === "outbox.dispatch" || job.name === "workflow.sla_sweep" || job.name === "notification.digest" || job.name === "webhooks.sweep" || job.name === "reports.scheduled" || job.name === "attendance.device_pull";
     const did = typeof result === "object" && result !== null && Object.entries(result).some(([k, v]) => k !== "tenants" && typeof v === "number" && v > 0);
     if (!quiet || did) log("info", "job done", { job: job.name, result });
     return result;

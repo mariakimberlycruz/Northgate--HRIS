@@ -44,6 +44,15 @@ export const schemas = {
     roleKeys: z.array(z.string().min(1).max(64)).min(1).max(10),
   }).strict(),
   patchTenantSettings: z.object({ name: z.string().trim().min(1).max(200).optional(), passwordMinLength: z.number().int().min(8).max(128).optional() }).strict().refine((v) => Object.keys(v).length > 0, "nothing to change"),
+  patchSignIn: z.object({
+    password: z.boolean().optional(),
+    microsoft: z.boolean().optional(),
+    google: z.boolean().optional(),
+    microsoftDirectory: z.string().trim().toLowerCase().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, "The directory ID looks like 00000000-0000-0000-0000-000000000000.").nullable().optional(),
+    googleDomain: z.string().trim().toLowerCase().regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, "Enter a domain such as acme.com.").max(200).nullable().optional(),
+  }).strict().refine((v) => Object.keys(v).length > 0, "nothing to change"),
+  ssoStart: z.object({ tenantSlug: z.string().trim().min(1).max(64), app: z.boolean().optional() }).strict(),
+  ssoComplete: z.object({ code: z.string().min(1).max(4096), state: z.string().min(1).max(4096), appVerifier: z.string().min(1).max(200).optional() }).strict(),
   setRoles: z.object({ roleKeys: z.array(z.string().min(1).max(64)).min(1).max(10) }).strict(),
   createTenant: z.object({
     name: z.string().trim().min(1).max(200),

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
 import { businessDate, CURRENT_EMPLOYMENT } from "@northgate/platform-hr";
-import type { Principal } from "@northgate/platform-identity";
+import { OWN_WORK, type Principal } from "@northgate/platform-identity";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
 
 type Row = Record<string, any>;
@@ -58,6 +58,8 @@ export class PortalService {
       return {
         userId: principal.userId, email: u?.["email"] ?? null, displayName: u?.["display_name"] ?? null, roles: principal.roles,
         permissions: [...new Set(principal.grants.map((g) => g.permission))].sort(),
+        // what the person holds over the whole company or tenant, not just their own record (D327): decides whether a made role shows admin tabs
+        broadPermissions: [...new Set(principal.grants.filter((g) => (g.scope === "tenant" || g.scope === "company") && !OWN_WORK.some((o) => o.permission === g.permission && o.scope === g.scope)).map((g) => g.permission))].sort(),
         employee: e ? { id: e["id"], employeeNo: e["employee_no"], name: `${e["first_name"]} ${e["last_name"]}`, department: e["department"] ?? null, position: e["position"] ?? null, clocksInOut: e["clocks_in_out"] !== false, celebrateBirthday: e["celebrate_birthday"] === true, overtimeHandling: e["overtime_handling"] ?? "paid" } : null,
         isManager: (reports?.["n"] ?? 0) > 0,
       };

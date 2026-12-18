@@ -13,7 +13,8 @@ Sign-in first: HR, payroll, owner and approver accounts must enrol in two-step v
 | Employee list `/people` (search, status filter, department filter on the page, pagination) | `GET /v1/employees?q&status&limit&offset` | `employee.read` |
 | Employee profile `/people/:id` (tabs: personal, employment history, compensation history, documents) | `GET /v1/employees/:id`, `GET :id/employment`, `GET :id/compensation`, `GET /v1/employees/:id/documents` | `employee.read` (scope decides who); compensation tab `compensation.manage` |
 | Create and edit with effective dates | `POST /v1/employees`, `PATCH /v1/employees/:id`, `POST :id/events` (transfer, promotion, status), `POST :id/compensation` | `employee.manage`; compensation `compensation.manage` |
-| Separation | `POST /v1/employees/:id/events` (type separation, with date and reason) | `employee.manage` |
+| Separation (also the quick **Make inactive…** button on the Personal tab) | `POST /v1/employees/:id/events` (type separation, with date and reason) | `employee.manage` |
+| Fix a wrong separation: **Edit** (date, reason) and **Cancel separation…** (reinstates, needs a free seat) on the entry in Employment history | `POST /v1/employees/:id/separation/correct`, `POST /v1/employees/:id/separation/cancel` | `employee.manage` |
 | Reveal government IDs, bank, salary (reason prompt, masked by default) | `POST /v1/employees/:id/reveal` (logged by the sensitive reader; field rules decide) | field rule per role; the API refuses without a reason |
 | Organization `/org` (companies, branches, departments, cost centres, job grades, positions, org chart) | `GET /v1/org/chart`, `GET/POST /v1/org/{companies,branches,departments,cost-centers,job-grades,positions}`, `PATCH departments/:id`, `PATCH positions/:id` | `org.read` to view, `org.manage` to change |
 | CSV import `/people/import` (dry run, error report download) | `POST /v1/employees/import` `{csv, dryRun}` | `employee.manage` |

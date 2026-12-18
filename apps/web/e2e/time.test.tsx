@@ -292,6 +292,23 @@ describe("HR: attendance days and requests", () => {
     await p.waitFor(() => /Worked/.test(p.text()) && p.host.querySelectorAll("table").length >= 2, "the day view");
   });
 
+  it("the Time entries check lists a person's in and out, says what is missing, and opens the punches behind a day (D333)", async () => {
+    const p = await open(hrCreds(), "#/attendance");
+    await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Attendance", "the page");
+    await p.waitFor(() => p.host.querySelectorAll("select option").length > 2, "the employee list");
+    await p.choose(p.field("Person to check"), W.emp.empId);
+    await p.type(p.field("Entries from"), "2025-03-03");
+    await p.type(p.field("Entries to"), "2025-03-08");
+    await p.click(p.button("Show time entries"));
+    await p.waitFor(() => p.text().includes("Time in") && p.text().includes("Missing time out"), "the entries", 10000);
+    expect(p.text()).toMatch(/\d+ days? (has|have) a missing punch/);
+    expect(await p.axe()).toEqual([]);
+    await p.click(p.host.querySelector("button[aria-label^='Show the']") as HTMLButtonElement);
+    await p.waitFor(() => p.host.querySelectorAll(".entry-punches li").length > 0, "the punches behind a day");
+    expect(p.host.querySelector(".entry-punches")?.textContent).toMatch(/(In|Out) \d+:\d{2} (AM|PM)/);
+    expect(await p.axe()).toEqual([]);
+  });
+
   it("the requests screen shows overtime and corrections with their status", async () => {
     const p = await open(hrCreds(), "#/attendance/requests");
     await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Time requests", "the page");

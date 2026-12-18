@@ -74,6 +74,8 @@ interface DocRow {
 
 const EMPLOYMENT_TYPES = ["regular", "probationary", "project", "casual", "contractual"];
 const STATUSES = ["pre_hire", "active", "on_leave", "separated"];
+/** One word for someone who has left, everywhere on these screens: "Inactive" (the stored status stays "separated"). Not for civil status. */
+const staffLabel = (s: string): string => (s === "separated" || s === "separation" ? "Inactive" : statusLabel(s));
 const fullName = (e: Pick<Employee, "firstName" | "middleName" | "lastName">) => [e.firstName, e.middleName, e.lastName].filter(Boolean).join(" ");
 const opts = (list: string[]) => list.map((v) => ({ value: v, label: statusLabel(v) }));
 const orgOpts = (list: OrgLists[keyof OrgLists]) => list.map((i) => ({ value: i.id, label: orgLabel(i) }));
@@ -112,7 +114,7 @@ export function EmployeeListPage({ me }: { me: Me }) {
       <div className="ph">
         <div>
           <PageHeading>Employees</PageHeading>
-          <p className="muted">{list.data ? `${list.data.total} ${list.data.total === 1 ? "employee" : "employees"}${status ? ` · ${statusLabel(status).toLowerCase()}` : ""}` : "Everyone in the company"}</p>
+          <p className="muted">{list.data ? `${list.data.total} ${list.data.total === 1 ? "employee" : "employees"}${status ? ` · ${staffLabel(status).toLowerCase()}` : ""}` : "Everyone in the company"}</p>
         </div>
         {me.permissions.includes("employee.manage") ? (
           <div className="ph-a">
@@ -136,7 +138,7 @@ export function EmployeeListPage({ me }: { me: Me }) {
           <div className="chips" role="group" aria-label="Status">
             {["", ...STATUSES].map((v) => (
               <button key={v || "all"} type="button" className="chip" aria-pressed={status === v} onClick={() => setStatus(v)}>
-                {v ? statusLabel(v) : "All"}
+                {v ? staffLabel(v) : "All"}
               </button>
             ))}
           </div>
@@ -416,6 +418,9 @@ export function EmployeeProfilePage({ me, id, tab }: { me: Me; id: string; tab: 
   const emp = useLoad(() => request<Employee>("GET", `/v1/employees/${id}`), [id]);
   const org = useOrg(me.permissions.includes("org.read"));
   const canComp = me.permissions.includes("compensation.manage");
+  // quick way to make someone inactive, at the top of every tab: the same separation dialog as the Employment history tab
+  const canManage = me.permissions.includes("employee.manage");
+  const [inactivating, setInactivating] = useState(false);
   const items = [
     { key: "personal", label: "Personal", href: `#/people/${id}` },
     { key: "employment", label: "Employment history", href: `#/people/${id}/employment` },
@@ -452,11 +457,18 @@ export function EmployeeProfilePage({ me, id, tab }: { me: Me; id: string; tab: 
             <PageHeading>{fullName(d)}</PageHeading>
             <p className="pf-role">{[position, department].filter(Boolean).join(" · ") || "No position or department yet"}</p>
             <div className="pf-tags">
-              <span className={`badge badge-${tone}`}>{statusLabel(d.status)}</span>
+              <span className={`badge badge-${tone}`}>{staffLabel(d.status)}</span>
               {e ? <span className="badge badge-info">{statusLabel(e.employmentType)}</span> : null}
               {d.clocksInOut === false ? <span className="badge badge-warn">No time clock</span> : null}
             </div>
           </div>
+          {canManage && d.status !== "separated" ? (
+            <div className="pf-top-actions">
+              <button type="button" className="danger-quiet" onClick={() => setInactivating(true)}>
+                Inactive
+              </button>
+            </div>
+          ) : null}
         </div>
         <dl className="pf-meta">
           <div>
@@ -464,7 +476,7 @@ export function EmployeeProfilePage({ me, id, tab }: { me: Me; id: string; tab: 
             <dd className="num">{d.employeeNo}</dd>
           </div>
           <div>
-            <dt>{d.separatedOn ? "Separated" : "Hired"}</dt>
+            <dt>{d.separatedOn ? "Inactive since" : "Hired"}</dt>
             <dd>
               {fmtDate(d.separatedOn ?? d.dateHired)}
               {d.separatedOn ? null : <span className="muted sm"> · {tenure(d.dateHired)}</span>}
@@ -489,6 +501,7 @@ export function EmployeeProfilePage({ me, id, tab }: { me: Me; id: string; tab: 
       {tab === "employment" ? <EmploymentTab me={me} emp={d} org={org.data} reload={emp.reload} onOrgChanged={org.reload} /> : null}
       {tab === "compensation" ? <CompensationTab emp={d} /> : null}
       {tab === "documents" ? <DocumentsTab me={me} emp={d} /> : null}
+      {inactivating ? <SeparateDialog emp={d} onClose={() => setInactivating(false)} onSaved={() => { setInactivating(false); emp.reload(); }} /> : null}
     </>
   );
 }
@@ -760,7 +773,8 @@ function EmploymentTab({ me, emp, org, reload, onOrgChanged }: { me: Me; emp: Em
   const people = useLoad(() => request<{ items: Employee[] }>("GET", "/v1/employees?limit=200"), []);
   const canManage = me.permissions.includes("employee.manage");
   const [change, setChange] = useState(false);
-  const [separate, setSeparate] = useState(false);
+  // fixing a separation that was entered wrong: change its date and reason, or cancel it
+  const [fixSep, setFixSep] = useState<{ mode: "edit" | "cancel"; entry: Employment } | null>(null);
   const [view, setView] = useState<"timeline" | "table">("timeline");
   const mgr = (id: string | null) => {
     const p = people.data?.items.find((x) => x.id === id);
@@ -790,7 +804,7 @@ function EmploymentTab({ me, emp, org, reload, onOrgChanged }: { me: Me; emp: Em
             <p className="muted sm">
               {rows.length
                 ? `${rows.length} ${rows.length === 1 ? "entry" : "entries"} · ${changes === 0 ? "no" : changes} ${changes === 1 ? "change" : "changes"} since hire · newest first`
-                : "Every hire, move, promotion and separation, with its effective date and reason."}
+                : "Every hire, move, promotion and change to inactive, with its effective date and reason."}
             </p>
           </div>
           <div className="eh-tools">
@@ -803,14 +817,9 @@ function EmploymentTab({ me, emp, org, reload, onOrgChanged }: { me: Me; emp: Em
               </button>
             </div>
             {canManage && emp.status !== "separated" ? (
-              <>
-                <button type="button" className="primary" onClick={() => setChange(true)}>
-                  Record a change…
-                </button>
-                <button type="button" className="danger-quiet" onClick={() => setSeparate(true)}>
-                  Record separation…
-                </button>
-              </>
+              <button type="button" className="primary" onClick={() => setChange(true)}>
+                Record a change…
+              </button>
             ) : null}
           </div>
         </div>
@@ -826,7 +835,7 @@ function EmploymentTab({ me, emp, org, reload, onOrgChanged }: { me: Me; emp: Em
                   <span className="eh-dot" aria-hidden="true" />
                   <div className="eh-body">
                     <div className="eh-top">
-                      <span className={`badge eh-ev eh-ev-${h.eventType}`}>{statusLabel(h.eventType)}</span>
+                      <span className={`badge eh-ev eh-ev-${h.eventType}`}>{staffLabel(h.eventType)}</span>
                       {current ? <span className="badge badge-ok">Current</span> : null}
                       <span className="eh-when">
                         {h.eventType === "separation" ? `Effective ${fmtDate(h.effectiveFrom)}` : `${fmtDate(h.effectiveFrom)} – ${h.effectiveTo ? fmtDate(h.effectiveTo) : "now"}`}
@@ -855,6 +864,16 @@ function EmploymentTab({ me, emp, org, reload, onOrgChanged }: { me: Me; emp: Em
                       <p className="muted sm eh-same">No details changed.</p>
                     ) : null}
                     {h.reason ? <p className="eh-reason">“{h.reason}”</p> : null}
+                    {canManage && h.eventType === "separation" ? (
+                      <div className="row">
+                        <button type="button" onClick={() => setFixSep({ mode: "edit", entry: h })}>
+                          <Icon name="edit" /> Edit
+                        </button>
+                        <button type="button" className="danger-quiet" onClick={() => setFixSep({ mode: "cancel", entry: h })}>
+                          Reactivate
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                 </li>
               );
@@ -880,7 +899,7 @@ function EmploymentTab({ me, emp, org, reload, onOrgChanged }: { me: Me; emp: Em
                 <tr key={h.id}>
                   <td>{fmtDate(h.effectiveFrom)}</td>
                   <td>{h.effectiveTo ? fmtDate(h.effectiveTo) : "Current"}</td>
-                  <td>{statusLabel(h.eventType)}</td>
+                  <td>{staffLabel(h.eventType)}</td>
                   <td>{statusLabel(h.employmentType)}</td>
                   <td>{nameIn(org?.positions, h.positionId)}</td>
                   <td>{nameIn(org?.departments, h.departmentId)}</td>
@@ -893,7 +912,8 @@ function EmploymentTab({ me, emp, org, reload, onOrgChanged }: { me: Me; emp: Em
         ) : null}
       </section>
       {change ? <ChangeDialog emp={emp} org={org} people={people.data?.items ?? []} canAddOrg={me.permissions.includes("org.manage")} onOrgChanged={onOrgChanged} onClose={() => setChange(false)} onSaved={() => { setChange(false); hist.reload(); reload(); }} /> : null}
-      {separate ? <SeparateDialog emp={emp} onClose={() => setSeparate(false)} onSaved={() => { setSeparate(false); hist.reload(); reload(); }} /> : null}
+      {fixSep?.mode === "edit" ? <EditSeparationDialog emp={emp} entry={fixSep.entry} onClose={() => setFixSep(null)} onSaved={() => { setFixSep(null); hist.reload(); reload(); }} /> : null}
+      {fixSep?.mode === "cancel" ? <CancelSeparationDialog emp={emp} entry={fixSep.entry} onClose={() => setFixSep(null)} onSaved={() => { setFixSep(null); hist.reload(); reload(); }} /> : null}
     </>
   );
 }
@@ -1036,23 +1056,23 @@ function SeparateDialog({ emp, onClose, onSaved }: { emp: Employee; onClose: () 
   }
   if (sure)
     return (
-      <Confirm title={`Separate ${fullName(emp)}?`} confirmLabel="Record separation" busy={act.busy} error={act.error} onConfirm={go} onCancel={() => setSure(false)}>
+      <Confirm title={`Make ${fullName(emp)} inactive?`} confirmLabel="Yes, make inactive" busy={act.busy} error={act.error} onConfirm={go} onCancel={() => setSure(false)}>
         <p>
-          Their last day will be before {fmtDate(date)}. Their sign-in account is switched off, their sessions end, and their seat is freed. This cannot be undone from this screen.
+          Their last day will be before {fmtDate(date)}. Their sign-in account is switched off, their sessions end, and their seat is freed. If it was a mistake, you can edit it or reactivate them afterwards from the Employment history tab.
         </p>
       </Confirm>
     );
   return (
-    <Dialog title="Record separation" onClose={onClose}>
-      <Form label="Record separation" onSubmit={() => setSure(true)}>
+    <Dialog title="Inactive" onClose={onClose}>
+      <Form label="Inactive" onSubmit={() => setSure(true)}>
         <div className="chg">
           <p className="chg-lead">
             For <strong>{fullName(emp)}</strong> ({emp.employeeNo}). You are asked to confirm on the next step.
           </p>
           <section className="chg-sec" aria-labelledby="sep-when">
-            <h3 id="sep-when">Separation</h3>
+            <h3 id="sep-when">Inactive</h3>
             <div className="chg-grid">
-              <TextField label="Separation effective" type="date" value={date} onChange={setDate} required hint="The first day they are no longer employed" />
+              <TextField label="Inactive from" type="date" value={date} onChange={setDate} required hint="The first day they are no longer employed" />
             </div>
             <Field label="Reason" hint="Required. Kept in the employment history and the audit log.">
               {(p) => <textarea {...p} value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />}
@@ -1065,6 +1085,90 @@ function SeparateDialog({ emp, onClose, onSaved }: { emp: Employee; onClose: () 
             Cancel
           </button>
           <button type="submit" className="primary" disabled={!reason.trim() || !date}>
+            Continue…
+          </button>
+        </div>
+      </Form>
+    </Dialog>
+  );
+}
+
+/** Changes the date and reason of a separation that was entered wrong. The old entry is set aside and the change is audited. */
+function EditSeparationDialog({ emp, entry, onClose, onSaved }: { emp: Employee; entry: Employment; onClose: () => void; onSaved: () => void }) {
+  const [date, setDate] = useState(entry.effectiveFrom);
+  const [reason, setReason] = useState(entry.reason ?? "");
+  const act = useAction();
+  async function go() {
+    const r = await act.run(() => request("POST", `/v1/employees/${emp.id}/separation/correct`, { effectiveFrom: date, reason: reason.trim() }));
+    if (r !== undefined) onSaved();
+  }
+  return (
+    <Dialog title="Edit inactive date" onClose={onClose}>
+      <Form label="Edit inactive date" onSubmit={go}>
+        <div className="chg">
+          <p className="chg-lead">
+            For <strong>{fullName(emp)}</strong> ({emp.employeeNo}). Correct the date or the reason.
+          </p>
+          <section className="chg-sec" aria-labelledby="sepedit-when">
+            <h3 id="sepedit-when">Inactive</h3>
+            <div className="chg-grid">
+              <TextField label="Inactive from" type="date" value={date} onChange={setDate} required hint="The first day they are no longer employed" />
+            </div>
+            <Field label="Reason" hint="Required. Kept in the employment history and the audit log.">
+              {(p) => <textarea {...p} value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />}
+            </Field>
+          </section>
+          <ErrorNote error={act.error} />
+        </div>
+        <div className="row chg-foot">
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={act.busy || !reason.trim() || !date || (date === entry.effectiveFrom && reason.trim() === (entry.reason ?? ""))}>
+            Save changes
+          </button>
+        </div>
+      </Form>
+    </Dialog>
+  );
+}
+
+/** Takes back a separation entered by mistake: the person is active again, their sign-in account is back on, and they take a seat. */
+function CancelSeparationDialog({ emp, entry, onClose, onSaved }: { emp: Employee; entry: Employment; onClose: () => void; onSaved: () => void }) {
+  const [reason, setReason] = useState("");
+  const [sure, setSure] = useState(false);
+  const act = useAction();
+  async function go() {
+    const r = await act.run(() => request("POST", `/v1/employees/${emp.id}/separation/cancel`, { reason: reason.trim() }));
+    if (r !== undefined) onSaved();
+  }
+  const already = emp.status === "separated";
+  if (sure)
+    return (
+      <Confirm title={`Reactivate ${fullName(emp)}?`} confirmLabel="Yes, reactivate" busy={act.busy} error={act.error} onConfirm={go} onCancel={() => setSure(false)}>
+        <p>
+          {already
+            ? "They become active again, take a seat, and their sign-in account is switched back on if going inactive was what switched it off."
+            : "The planned inactive date is removed and they stay employed."}
+        </p>
+      </Confirm>
+    );
+  return (
+    <Dialog title="Reactivate" onClose={onClose}>
+      <Form label="Reactivate" onSubmit={() => setSure(true)}>
+        <div className="chg">
+          <p className="chg-lead">
+            For <strong>{fullName(emp)}</strong> ({emp.employeeNo}). Use this when they were made inactive (from {fmtDate(entry.effectiveFrom)}) by mistake.
+          </p>
+          <Field label="Why is it being reactivated?" hint="Required. Kept in the audit log.">
+            {(p) => <textarea {...p} value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />}
+          </Field>
+        </div>
+        <div className="row chg-foot">
+          <button type="button" onClick={onClose}>
+            Back
+          </button>
+          <button type="submit" className="primary" disabled={!reason.trim()}>
             Continue…
           </button>
         </div>

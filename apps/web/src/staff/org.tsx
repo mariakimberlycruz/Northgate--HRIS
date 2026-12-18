@@ -286,9 +286,9 @@ function resolveOf(c: Choices): Resolve {
 
 // D253: level and approvers in the same file, so one upload sets up a new hire completely
 const TEMPLATE = [
-  "first_name,last_name,birth_date,sex,email_work,date_hired,employment_type,employee_no,department_code,position_code,level,manager_employee_no,approver_1,approver_2,clocks_in_out,shift_code",
-  "Maria,Santos,1988-09-02,F,maria.example@company.test,2025-01-06,regular,EMP-100001,IT,DBA,Supervisory 3,,,,yes,DAY",
-  "Juan,Dela Cruz,1992-04-18,M,juan.example@company.test,2025-01-06,regular,EMP-100002,IT,DBA-ASST,Rank and file 1,EMP-100001,EMP-100001,hr.example@company.test,yes,DAY",
+  "first_name,last_name,birth_date,sex,email_work,date_hired,employment_type,employee_no,department_code,position_code,level,manager_employee_no,approver_1,approver_2,clocks_in_out,shift_code,biometric_id",
+  "Maria,Santos,1988-09-02,F,maria.example@company.test,2025-01-06,regular,EMP-100001,IT,DBA,Supervisory 3,,,,yes,DAY,101",
+  "Juan,Dela Cruz,1992-04-18,M,juan.example@company.test,2025-01-06,regular,EMP-100002,IT,DBA-ASST,Rank and file 1,EMP-100001,EMP-100001,hr.example@company.test,yes,DAY,102",
 ].join("\n") + "\n";
 const CLOCKING_TEMPLATE = "employee_no,clocks_in_out\nEMP-000001,yes\nEMP-000002,no\n";
 const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
@@ -297,7 +297,7 @@ const REQUIRED_COLS = ["first_name", "last_name", "birth_date", "sex", "email_wo
 const OPTIONAL_COLS = [
   "employee_no", "middle_name", "civil_status", "mobile", "company_code", "department_code", "position_code", "branch_code", "cost_center_code", "job_grade_code",
   "level", "manager_employee_no", "approver_1", "approver_2", "approver_3", "approver_4", "approver_5",
-  "sss_no", "philhealth_no", "pagibig_no", "tin", "clocks_in_out", "shift_code", "shift_effective_from",
+  "sss_no", "philhealth_no", "pagibig_no", "tin", "clocks_in_out", "shift_code", "shift_effective_from", "biometric_id",
 ];
 
 export function ImportPage() {
@@ -345,6 +345,11 @@ export function ImportPage() {
             <dt>Time in, time out and rest days</dt>
             <dd>
               shift_code is a shift on <a href="#/shifts">Shifts and schedules</a>. It starts on the hire date, or on shift_effective_from. Without it, no lates or absences are worked out.
+            </dd>
+            <dt>Biometric ID</dt>
+            <dd>
+              biometric_id is the number the person has on the fingerprint clock (letters and digits). Scans the clock already holds for that number become their punches. For people
+              already on file, use Biometric devices, Who has which ID, Import IDs.
             </dd>
             <dt>Clocks in and out</dt>
             <dd>clocks_in_out is yes or no; yes when left out.</dd>

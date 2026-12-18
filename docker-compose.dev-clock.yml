@@ -1,0 +1,23 @@
+# Developer testing only (D330): a pretend LAN time clock, and pulling switched on for the app roles so "Pull now" works end to end.
+#   docker compose -f docker-compose.yml -f docker-compose.dev-clock.yml up -d dummy-clock api worker scheduler
+# Then give HRIS the clock's address (it is a name on the compose network, but HRIS accepts only an IPv4 address):
+#   docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' <project>-dummy-clock-1
+# Never use this file for a real deployment: the clock is fake and the address range below is wide open on purpose.
+services:
+  dummy-clock:
+    image: node:24-alpine
+    command: ["node", "/scripts/dummy-clock.mjs"]
+    environment:
+      PORT: "4370"
+      LIVE_SECONDS: "45"
+    volumes:
+      - ./scripts:/scripts:ro
+    restart: unless-stopped
+  api:
+    environment: &pull
+      DEVICE_PULL_ENABLED: "true"
+      DEVICE_PULL_ALLOWED_CIDRS: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+  worker:
+    environment: *pull
+  scheduler:
+    environment: *pull

@@ -13,6 +13,8 @@ export interface JobDeps {
   roles: { syncAllTenants(): Promise<unknown> };
   leave: { sweepAll(): Promise<unknown> };
   attendance: { sweepAll(): Promise<unknown> };
+  /** Reads network time clocks by IP address when due (D326). */
+  devicePull: { sweepAll(): Promise<unknown> };
   reporting: { sweepAll(): Promise<unknown> };
   integration: { sweepAll(): Promise<unknown> };
   /** Birthday greetings for people who opted in (D209). */
@@ -52,6 +54,8 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   { name: "payroll.payslip_release", everyMs: 15 * 60_000 },
   // payslips that should exist and do not (a run locked before D318, or a failure at lock) are made, as the person who locked the run (D320)
   { name: "payroll.payslip_backfill", everyMs: 10 * 60_000 },
+  // network time clocks set to be pulled: every device that is due (its own interval, 1 to 1440 minutes) is read by IP address (D326)
+  { name: "attendance.device_pull", everyMs: 60_000 },
   // KPI scorecards: withdraw separated people, follow manager changes, move phases on their dates, refresh attendance KPIs, remind (06:45 Manila)
   { name: "performance.daily", cron: "45 6 * * *", tz: "Asia/Manila" },
   { name: "roles.sync_defaults", cron: "0 3 * * *", tz: "Asia/Manila" },
@@ -89,6 +93,7 @@ const HANDLERS: Record<string, (d: JobDeps) => Promise<unknown>> = {
   "portal.birthdays": (d) => d.portal.sweepBirthdaysAll(),
   "payroll.payslip_release": (d) => d.payslips.sweepAll(),
   "payroll.payslip_backfill": (d) => d.payslipBackfill.sweepAll(),
+  "attendance.device_pull": (d) => d.devicePull.sweepAll(),
   "performance.daily": (d) => d.performance.sweepAll(),
   "privacy.weekly_dry_run": (d) => d.privacy.weeklyDryRunAll(),
   "privacy.file_removals": (d) => d.privacy.retryFileRemovalsAll(),

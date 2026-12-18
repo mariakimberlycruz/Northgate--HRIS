@@ -53,7 +53,7 @@ const GROUPS: Array<{ label: string; sections: Section[] }> = [
   { label: "Payroll", sections: ["payroll"] },
   { label: "Admin", sections: ["admin"] },
 ];
-const ROLE_LABEL: Record<string, string> = { owner: "Owner", hr_admin: "HR admin", payroll_officer: "Payroll officer", payroll_approver: "Payroll approver", auditor: "Auditor", data_protection_officer: "Privacy officer", payroll_specialist: "Payroll specialist", platform_super_admin: "Platform admin", manager: "Manager", employee: "Employee" };
+const ROLE_LABEL: Record<string, string> = { owner: "Owner", hr_admin: "HR admin", payroll_officer: "Payroll officer", payroll_approver: "Payroll approver", auditor: "Auditor", data_protection_officer: "Privacy officer", payroll_specialist: "Payroll specialist", platform_super_admin: "Platform admin", manager: "Manager", employee: "Employee", it_device_admin: "IT / Device Admin" };
 const initialsOf = (s: string) => s.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 
 export function App() {
@@ -140,6 +140,12 @@ export function App() {
 
   const menu = (section: Section) => (me ? ALL_ROUTES.filter((r) => r.section === section && r.menu && r.gate(me)) : []);
   const staffLinks = STAFF_SECTIONS.map((s) => ({ section: s, first: menu(s)[0] })).filter((x) => x.first);
+  // a person whose only screen in Time and leave is Biometric devices (the IT / Device Admin role) sees that group named for what it is
+  const sectionLabel = (section: Section): string => {
+    if (section !== "time") return SECTION_LABEL[section];
+    const own = menu("time");
+    return own.length === 1 && own[0]!.pattern === "/attendance/devices" ? "Biometric setup" : SECTION_LABEL[section];
+  };
   const sub = current.section !== "ess" ? menu(current.section) : [];
   const subCurrent = [...sub].filter((r) => current.pattern === r.pattern || current.pattern.startsWith(`${r.pattern}/`)).sort((x, y) => y.pattern.length - x.pattern.length)[0];
   let company = "";
@@ -157,7 +163,7 @@ export function App() {
 
   type Item = { key: string; href: string; label: string; icon: string; active: boolean; count: number | null };
   const essItems: Item[] = me ? menu("ess").map((r) => ({ key: r.pattern, href: r.pattern, label: labelOf(r), icon: ICON[r.pattern] ?? "grid", active: current.section === "ess" && r.pattern === current.pattern, count: r.pattern === "/approvals" ? queue : null })) : [];
-  const staffItem = (x: { section: Section; first: RouteDef | undefined }): Item => ({ key: x.section, href: x.first!.pattern, label: SECTION_LABEL[x.section], icon: ICON[x.section] ?? "grid", active: current.section === x.section, count: null });
+  const staffItem = (x: { section: Section; first: RouteDef | undefined }): Item => ({ key: x.section, href: x.first!.pattern, label: sectionLabel(x.section), icon: ICON[x.section] ?? "grid", active: current.section === x.section, count: null });
   const groups = [
     { label: "My work", items: essItems },
     ...GROUPS.map((g) => ({ label: g.label, items: staffLinks.filter((x) => g.sections.includes(x.section)).map(staffItem) })),
@@ -188,7 +194,7 @@ export function App() {
           ) : null}
         </a>
         {open ? (
-          <ul className="nv-sub" aria-label={`${SECTION_LABEL[current.section]} screens`}>
+          <ul className="nv-sub" aria-label={`${sectionLabel(current.section)} screens`}>
             {sub.map((r) => (
               <li key={r.pattern}>
                 <a className="nv-s" href={`#${r.pattern}`} aria-current={r === subCurrent ? "page" : undefined}>
@@ -240,10 +246,10 @@ export function App() {
               {/* ... but only when the person may open a screen there: on a refused screen it is plain text, not a dead-end link */}
               {current.section === "ess" || menu(current.section).length > 0 ? (
                 <a className="crumb-t" href={`#${current.section === "ess" ? "/" : menu(current.section)[0]!.pattern}`}>
-                  {current.section === "ess" ? "My work" : SECTION_LABEL[current.section]}
+                  {current.section === "ess" ? "My work" : sectionLabel(current.section)}
                 </a>
               ) : (
-                <span className="crumb-t">{SECTION_LABEL[current.section]}</span>
+                <span className="crumb-t">{sectionLabel(current.section)}</span>
               )}
               <span className="crumb-s" aria-hidden="true">
                 /
@@ -279,7 +285,7 @@ export function App() {
               <Icon name="logout" />
             </button>
           </header>
-          {sub.length > 1 ? <SectionTabs label={`${SECTION_LABEL[current.section]} screens`} side={inSide} items={sub} current={subCurrent} /> : null}
+          {sub.length > 1 ? <SectionTabs label={`${sectionLabel(current.section)} screens`} side={inSide} items={sub} current={subCurrent} /> : null}
           {/* data-section lets a section carry its own look, for example the Administration pages (D230) */}
           <main id="main" tabIndex={-1} data-section={current?.section ?? "none"}>
             <ErrorNote error={error} />

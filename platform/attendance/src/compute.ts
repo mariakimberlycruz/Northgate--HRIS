@@ -25,8 +25,12 @@ export const toAbs = (d: Date): number => Math.floor(d.getTime() / 60_000);
 export const fromAbs = (abs: number): Date => new Date(abs * 60_000);
 
 export interface Punch {
+  /** time_log id, when the caller wants to know what became of each punch (the Time entries view). */
+  id?: string;
   atAbs: number;
   direction: Direction;
+  /** Where the punch came from (time_log.source). Lets the same moment recorded twice, on the web and on a clock, count once. */
+  source?: string;
 }
 export interface Session {
   inAbs: number;
@@ -40,25 +44,82 @@ export interface Paired {
   orphanOuts: number[];
 }
 
+/** Two readings of the same arrival or departure (one on the web, one on a clock) are at most this far apart (D332). */
+const SAME_EVENT_WINDOW_MIN = 2 * 60;
+
+/**
+ * A person who clocks on the web AND on a biometric device gets two in-punches (and two out-punches) for one arrival and one
+ * departure (D332). A run of same-direction punches that holds both a device punch and a punch from somewhere else, within two
+ * hours, is one event: the EARLIEST in and the LATEST out are kept. Repeats from one source alone are left as they are (that is a
+ * forgotten punch, and still shows as one).
+ */
+function mergeSources(sorted: Punch[], dropped?: Array<{ punch: Punch; into: Punch }>): Punch[] {
+  const out: Punch[] = [];
+  for (let i = 0; i < sorted.length; ) {
+    let j = i + 1;
+    while (j < sorted.length && sorted[j]!.direction === sorted[i]!.direction && sorted[j]!.atAbs - sorted[j - 1]!.atAbs <= SAME_EVENT_WINDOW_MIN) j++;
+    const run = sorted.slice(i, j);
+    const device = run.some((p) => p.source === "device");
+    const other = run.some((p) => p.source !== undefined && p.source !== "device");
+    if (run.length > 1 && device && other) {
+      const keep = run[sorted[i]!.direction === "in" ? 0 : run.length - 1]!;
+      out.push(keep);
+      for (const p of run) if (p !== keep) dropped?.push({ punch: p, into: keep });
+    } else out.push(...run);
+    i = j;
+  }
+  return out;
+}
+
+export type PunchRole = "in" | "out" | "open_in" | "orphan_out" | "merged";
+export interface PunchOutcome {
+  punch: Punch;
+  role: PunchRole;
+  /** index into `paired.sessions` for an in or out that formed a session */
+  session?: number;
+  /** for a merged punch: the punch that stands for it */
+  into?: Punch;
+}
+
 /** Pairs each in-punch with the next out-punch, in time order (an in before an out when they are in the same minute). */
 export function pairPunches(punches: Punch[]): Paired {
-  const sorted = [...punches].sort((a, b) => a.atAbs - b.atAbs || (a.direction === b.direction ? 0 : a.direction === "in" ? -1 : 1));
+  return pairPunchesDetailed(punches).paired;
+}
+
+/** The same pairing, saying what became of every punch: part of a session, left open, left without an in, or merged into another (D332). */
+export function pairPunchesDetailed(punches: Punch[]): { paired: Paired; outcomes: PunchOutcome[] } {
+  const dropped: Array<{ punch: Punch; into: Punch }> = [];
+  const sorted = mergeSources([...punches].sort((a, b) => a.atAbs - b.atAbs || (a.direction === b.direction ? 0 : a.direction === "in" ? -1 : 1)), dropped);
   const out: Paired = { sessions: [], openIns: [], orphanOuts: [] };
-  let open: number | null = null;
+  const outcomes: PunchOutcome[] = dropped.map((d) => ({ punch: d.punch, role: "merged" as const, into: d.into }));
+  let open: Punch | null = null;
   for (const p of sorted) {
     if (p.direction === "in") {
-      if (open !== null) out.openIns.push(open);
-      open = p.atAbs;
+      if (open !== null) {
+        out.openIns.push(open.atAbs);
+        outcomes.push({ punch: open, role: "open_in" });
+      }
+      open = p;
     } else if (open !== null) {
-      if (p.atAbs - open > DAY_MIN) {
-        out.openIns.push(open);
+      if (p.atAbs - open.atAbs > DAY_MIN) {
+        out.openIns.push(open.atAbs);
         out.orphanOuts.push(p.atAbs);
-      } else out.sessions.push({ inAbs: open, outAbs: p.atAbs });
+        outcomes.push({ punch: open, role: "open_in" }, { punch: p, role: "orphan_out" });
+      } else {
+        outcomes.push({ punch: open, role: "in", session: out.sessions.length }, { punch: p, role: "out", session: out.sessions.length });
+        out.sessions.push({ inAbs: open.atAbs, outAbs: p.atAbs });
+      }
       open = null;
-    } else out.orphanOuts.push(p.atAbs);
+    } else {
+      out.orphanOuts.push(p.atAbs);
+      outcomes.push({ punch: p, role: "orphan_out" });
+    }
   }
-  if (open !== null) out.openIns.push(open);
-  return out;
+  if (open !== null) {
+    out.openIns.push(open.atAbs);
+    outcomes.push({ punch: open, role: "open_in" });
+  }
+  return { paired: out, outcomes };
 }
 
 const ATTRIBUTION_RADIUS_MIN = 12 * 60;

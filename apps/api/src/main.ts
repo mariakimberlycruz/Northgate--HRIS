@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { createEmail, createScanner, createSecrets, createStorageFromSettings, kmsOptionsFromEnv } from "@northgate/platform-adapters";
 import { loadConfig } from "@northgate/validation";
+import { ssoConfigFromEnv } from "@northgate/platform-identity";
 import { buildServices, createApp, DEFAULT_AUTH_LIMITS } from "./compose.js";
 
 async function bootstrap(): Promise<void> {
@@ -20,6 +21,7 @@ async function bootstrap(): Promise<void> {
     scanner,
     invitationMail: config.emailProvider === "smtp" ? createEmail("smtp", { smtpUrl: config.smtpUrl!, from: config.emailFrom! }) : null,
     webBaseUrl: config.appBaseUrl,
+    sso: ssoConfigFromEnv(process.env, config.appBaseUrl),
     // development only: a company's mail server may be Mailpit or another local host (D188)
     allowLocalMailHosts: process.env["MAIL_ALLOW_LOCAL_HOSTS"] === "true",
     appUrl: config.databaseUrl,

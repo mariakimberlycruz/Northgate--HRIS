@@ -85,6 +85,8 @@ const PEOPLE: Person[] = [
   { first: "Dolores", last: "Pascual", sex: "F", dept: "OPS", position: "Packer", type: "contractual", hired: "2025-02-03", birth: "1997-10-05", basis: "daily", rate: "680" },
   { first: "Nico", last: "Tan", sex: "M", dept: "FIN", position: "Accounting Assistant", type: "regular", hired: "2024-09-02", birth: "1996-02-28", basis: "hourly", rate: "140" },
   { first: "Joy", last: "Mercado", sex: "F", dept: "HR", position: "HR Assistant", type: "regular", hired: "2025-05-05", birth: "1998-12-12", basis: "monthly", rate: "25000" },
+  // the IT person who sets up the time clocks (D327): signs in, sees only Biometric devices besides their own work
+  { first: "Marco", last: "Dizon", sex: "M", dept: "OPS", position: "IT Support", type: "regular", hired: "2024-02-05", birth: "1992-08-08", basis: "monthly", rate: "38000", role: "it_device_admin" },
 ];
 
 const iso = (d: Date): string => d.toISOString().slice(0, 10);
@@ -932,7 +934,7 @@ export function parseCleanupArgs(args: string[]): { companyIds: string[] | undef
 
 async function main(): Promise<void> {
   const command = process.argv[2];
-  if (command !== "seed" && command !== "cleanup" && command !== "hr-desk" && command !== "certificates") throw new Error("Usage: demo seed | demo cleanup | demo hr-desk | demo certificates");
+  if (command !== "seed" && command !== "cleanup" && command !== "hr-desk" && command !== "certificates" && command !== "it-user" && command !== "biometric-sample" && command !== "lan-sample") throw new Error("Usage: demo seed | demo cleanup | demo hr-desk | demo certificates | demo it-user | demo biometric-sample < file | demo lan-sample <ipv4>");
   // the container image sets NODE_ENV=production for every role, so the opt-in is explicit: DEMO_ALLOWED=1, given on the command line by the walkthrough
   if (!process.env["DEMO_ALLOWED"]) {
     throw new Error("Refusing to run: the demo creates fake data and, on cleanup, removes rows the application roles cannot. Set DEMO_ALLOWED=1 only on a development or demo machine.");
@@ -969,6 +971,67 @@ async function main(): Promise<void> {
       if (!tenant) throw new Error("There is no demo company. Seed it first: ROLE=demo node dist/demo.js seed");
       const added = await seedCertificates(services, tenant.id);
       for (const x of added.length > 0 ? added : ["The certificate types are already there; nothing added."]) console.log(`  - ${x}`);
+      return;
+    }
+    if (command === "lan-sample") {
+      // registers the developer dummy LAN clock (scripts/dummy-clock.mjs) as a network device in the demo company, read every 2 minutes
+      const host = process.argv[3] ?? "";
+      const tenant = await services.tenants.resolveBySlug(DEMO_SLUG);
+      if (!tenant) throw new Error("There is no demo company. Seed it first: ROLE=demo node dist/demo.js seed");
+      const T = tenant.id;
+      const uid = async (email: string) => (await services.db.withTenant(T, (tx) => tx.query(`SELECT id FROM app_user WHERE lower(email) = lower($1)`, [email])))[0]!["id"] as string;
+      const owner = await services.access.loadPrincipal(T, await uid(`owner@${DOMAIN}`));
+      const ids: Array<[string, string]> = [["101", "Ana Reyes"], ["102", "Jun Dela Cruz"], ["103", "Mia Flores"], ["104", "Carlo Navarro"], ["105", "Tessa Lim"], ["106", "Ramon Garcia"]];
+      for (const [pin, name] of ids) {
+        const [e] = await services.db.withTenant(T, (tx) => tx.query(`SELECT id FROM employee WHERE deleted_at IS NULL AND first_name || ' ' || last_name = $1`, [name]));
+        if (e) await services.biometric.assignPin(T, owner, { pin, employeeId: e["id"] as string });
+      }
+      const [have] = (await services.biometric.list(T, owner)).items.filter((d) => d.serialNo === "DUMMY-LAN-CLOCK");
+      if (have) await services.biometric.update(T, owner, have.id, { host, port: 4370, pullEnabled: true, pullIntervalMinutes: 2 });
+      else await services.biometric.create(T, owner, { serialNo: "DUMMY-LAN-CLOCK", name: "Ward 1 (dummy LAN clock)", location: "Developer test, not a real device", protocol: "pull", host, port: 4370, pullEnabled: true, pullIntervalMinutes: 2, directionMode: "status" });
+      console.log(`  - Device "Ward 1 (dummy LAN clock)" at ${host}:4370, read every 2 minutes; clock IDs 101 to 106 are given to six people.`);
+      return;
+    }
+    if (command === "biometric-sample") {
+      // registers a USB-only clock ("Regular", a Nideka X639U) and gives six demo people their clock IDs, then shows what importing the file
+      // piped in on stdin WOULD do (a dry run: nothing is stored). The import itself is for the person to do on the Biometric devices screen.
+      const tenant = await services.tenants.resolveBySlug(DEMO_SLUG);
+      if (!tenant) throw new Error("There is no demo company. Seed it first: ROLE=demo node dist/demo.js seed");
+      const T = tenant.id;
+      const uid = async (email: string) => (await services.db.withTenant(T, (tx) => tx.query(`SELECT id FROM app_user WHERE lower(email) = lower($1)`, [email])))[0]!["id"] as string;
+      const owner = await services.access.loadPrincipal(T, await uid(`owner@${DOMAIN}`));
+      let [dev] = (await services.biometric.list(T, owner)).items.filter((d) => d.serialNo === "NIDEKA-REGULAR");
+      if (!dev) dev = await services.biometric.create(T, owner, { serialNo: "NIDEKA-REGULAR", name: "Regular (Nideka X639U)", location: "Demo ward, USB export only", protocol: "file", directionMode: "alternate" });
+      const ids: Array<[string, string]> = [["101", "Ana Reyes"], ["102", "Jun Dela Cruz"], ["103", "Mia Flores"], ["104", "Carlo Navarro"], ["105", "Tessa Lim"], ["106", "Ramon Garcia"]];
+      for (const [pin, name] of ids) {
+        const [e] = await services.db.withTenant(T, (tx) => tx.query(`SELECT id FROM employee WHERE deleted_at IS NULL AND first_name || ' ' || last_name = $1`, [name]));
+        if (e) await services.biometric.assignPin(T, owner, { pin, employeeId: e["id"] as string });
+      }
+      let text = "";
+      for await (const chunk of process.stdin) text += chunk;
+      const r = await services.biometric.importFile(T, owner, dev!.id, { text, dryRun: true, options: { dateOrder: "ymd" } });
+      console.log(`  - Device "${dev!.name}" is registered; clock IDs 101 to 106 are given to six people.`);
+      console.log(`  - A dry run of the sample file: ${JSON.stringify(r.counts)} (first ${r.first}, last ${r.last}). Nothing was stored.`);
+      return;
+    }
+    if (command === "it-user") {
+      // adds the IT / Device Admin sign-in (marco.dizon@acme-demo.test) to a demo company seeded before it existed
+      const tenant = await services.tenants.resolveBySlug(DEMO_SLUG);
+      if (!tenant) throw new Error("There is no demo company. Seed it first: ROLE=demo node dist/demo.js seed");
+      await services.roles.syncDefaults(tenant.id);
+      // DEMO_PASSWORD lets the account share the one the Developer sign-in buttons use; otherwise a new one is made and shown
+      const password = process.env["DEMO_PASSWORD"] || newDemoPassword();
+      const email = `marco.dizon@${DOMAIN}`;
+      const existing = await services.db.withTenant(tenant.id, (tx) => tx.query(`SELECT id FROM app_user WHERE lower(email) = lower($1)`, [email]));
+      let token: string;
+      if (existing.length > 0) {
+        const owner = await services.access.loadPrincipal(tenant.id, (await services.db.withTenant(tenant.id, (tx) => tx.query(`SELECT id FROM app_user WHERE lower(email) = lower($1)`, [`owner@${DOMAIN}`])))[0]!["id"] as string);
+        token = (await services.users.resetPassword(tenant.id, existing[0]!["id"] as string, owner)).inviteToken;
+      } else {
+        token = (await services.users.inviteDirect(tenant.id, { email, displayName: "Marco Dizon", roleKeys: ["it_device_admin"] })).inviteToken;
+      }
+      await services.auth.activate({ tenantSlug: DEMO_SLUG, token, password });
+      console.log(`  - Marco Dizon (IT / Device Admin) marco.dizon@${DOMAIN}, password ${process.env["DEMO_PASSWORD"] ? "(the shared demo password)" : password}`);
       return;
     }
     if (command === "hr-desk") {

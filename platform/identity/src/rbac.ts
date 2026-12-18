@@ -37,6 +37,8 @@ export const PERMISSIONS = [
   "user.read",
   "user.manage",
   "role.read",
+  // create and change the company's own roles (D327); owner only by default
+  "role.manage",
   "tenant.read",
   "tenant.manage",
   "platform.tenant.manage",
@@ -57,6 +59,10 @@ export const PERMISSIONS = [
   "attendance.punch",
   "attendance.request",
   "attendance.manage",
+  // time clocks: add, connect, import and pull from them, and give people their IDs on them (D325, D326, D327); narrower than attendance.manage
+  "device.manage",
+  // payroll: read the time clocks and import their files before a run, without any right to set the devices up (D329)
+  "timeclock.collect",
   "payroll.read",
   "payroll.prepare",
   "payroll.approve",
@@ -103,6 +109,22 @@ export interface RoleDefinition {
  * Default role matrix seeded into every tenant (owner review pending, see decisions.md D20).
  * Company scope equals the whole tenant until the org structure exists (Block 6).
  */
+/** What anyone who works has: their own time, leave, payslips and KPI scorecard, and the company directory. */
+export const OWN_WORK: readonly Grant[] = [
+  { permission: "performance.self", scope: "own" },
+  { permission: "attendance.read", scope: "own" },
+  { permission: "attendance.punch", scope: "own" },
+  { permission: "attendance.request", scope: "own" },
+  { permission: "leave.read", scope: "own" },
+  { permission: "leave.request", scope: "own" },
+  { permission: "payslip.read", scope: "own" },
+  { permission: "coe.request", scope: "own" },
+  { permission: "user.read", scope: "own" },
+  { permission: "employee.read", scope: "own" },
+  { permission: "org.read", scope: "tenant" },
+  { permission: "directory.read", scope: "tenant" },
+];
+
 export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
   owner: {
     name: "Tenant Owner",
@@ -125,6 +147,8 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "user.read", scope: "tenant" },
       { permission: "user.manage", scope: "tenant" },
       { permission: "role.read", scope: "tenant" },
+      { permission: "role.manage", scope: "tenant" },
+      { permission: "device.manage", scope: "tenant" },
       { permission: "tenant.read", scope: "tenant" },
       { permission: "tenant.manage", scope: "tenant" },
       { permission: "workflow.manage", scope: "tenant" },
@@ -186,6 +210,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "leave.manage", scope: "company" },
       { permission: "attendance.read", scope: "company" },
       { permission: "attendance.manage", scope: "company" },
+      { permission: "device.manage", scope: "tenant" },
       { permission: "report.read", scope: "company" },
       { permission: "report.manage", scope: "company" },
       { permission: "directory.read", scope: "tenant" },
@@ -193,6 +218,17 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       // HR handles requests and records consent; erasing and purging need the owner or the data protection officer
       { permission: "privacy.read", scope: "tenant" },
       { permission: "privacy.manage", scope: "tenant" },
+    ],
+  },
+  // The person who looks after the time clocks (D327): adds them, connects them by USB file, push or IP address, and imports or pulls their logs.
+  // Nothing about pay, people records, leave or other attendance administration. Two-step sign-in is required because a device decides who is
+  // recorded as present. Only the owner may give this role.
+  it_device_admin: {
+    name: "IT / Device Admin",
+    privileged: true,
+    grants: [
+      ...OWN_WORK,
+      { permission: "device.manage", scope: "tenant" },
     ],
   },
   payroll_officer: {
@@ -209,6 +245,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "leave.request", scope: "own" },
       { permission: "payslip.read", scope: "own" },
       { permission: "coe.request", scope: "own" },
+      { permission: "timeclock.collect", scope: "tenant" },
       { permission: "coe.manage", scope: "tenant" },
       { permission: "user.read", scope: "own" },
       { permission: "employee.read", scope: "company" },
@@ -354,7 +391,19 @@ export const MFA_REQUIRED_ROLES = new Set(
   Object.entries(DEFAULT_ROLE_DEFINITIONS).filter(([, d]) => d.privileged).map(([k]) => k),
 );
 /** Roles only an owner may grant, so HR Admin cannot escalate. */
-export const OWNER_ONLY_ROLES = new Set(["owner", "hr_admin", "payroll_officer", "payroll_approver", "payroll_specialist", "data_protection_officer"]);
+export const OWNER_ONLY_ROLES = new Set(["owner", "hr_admin", "payroll_officer", "payroll_approver", "payroll_specialist", "data_protection_officer", "it_device_admin"]);
+
+/**
+ * A role the company made itself (D327) has a key starting `custom_` (ordinary access) or `custompriv_` (it holds an area that needs two-step
+ * sign-in). The prefix is what the sign-in checks read, so a role's key changes when an edit moves it between the two.
+ */
+export const CUSTOM_ROLE_PREFIX = "custom_";
+export const CUSTOM_PRIVILEGED_PREFIX = "custompriv_";
+export const isCustomRoleKey = (k: string): boolean => k.startsWith(CUSTOM_ROLE_PREFIX) || k.startsWith(CUSTOM_PRIVILEGED_PREFIX);
+/** Whether holding this role makes two-step sign-in mandatory. */
+export const roleNeedsMfa = (k: string): boolean => MFA_REQUIRED_ROLES.has(k) || k.startsWith(CUSTOM_PRIVILEGED_PREFIX);
+/** Whether only an owner may give this role to someone, or manage someone who holds it. */
+export const roleIsOwnerOnly = (k: string): boolean => OWNER_ONLY_ROLES.has(k) || k.startsWith(CUSTOM_PRIVILEGED_PREFIX);
 
 export function principalFromDefaults(
   userId: string,

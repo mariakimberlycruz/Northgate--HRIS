@@ -510,6 +510,125 @@ export class EmployeeService {
     }
   }
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // Fixing a separation that was entered wrong: change its date and reason, or cancel it (reinstate)
+  // ---------------------------------------------------------------------------------------------------------------
+
+  private reasonOf(v: unknown): string {
+    const reason = typeof v === "string" ? v.trim() : "";
+    if (reason.length < 1 || reason.length > 500) throw fail(400, "validation_error", "Invalid request: give a reason (up to 500 characters).");
+    return reason;
+  }
+
+  /**
+   * Takes the live separation back inside the caller's transaction: the entry is set aside, the entry it replaced is open again and, if the
+   * separation had already taken effect, the person is active again (a seat is needed) and their sign-in account is switched back on, but only
+   * if it was this separation that switched it off. `keepOff` is for a correction that will separate them again straight away.
+   */
+  private async cancelSeparationIn(tx: Tx, tenantId: string, principal: Principal, row: Row, reason: string, o: { keepOff: boolean; audit: boolean }): Promise<{ separatedOn: string; separationReason: string | null; wasSeparated: boolean }> {
+    const id = row["id"] as string;
+    if (row["erased_at"]) throw fail(409, "erased", "This person's record was erased, so their separation cannot be changed.");
+    const [sep] = await tx.query(
+      `SELECT m.id, m.reason, to_char(m.effective_from,'YYYY-MM-DD') AS ef FROM employment m
+        WHERE m.employee_id = $1 AND m.event_type = 'separation' AND m.deleted_at IS NULL LIMIT 1`, [id]);
+    if (!sep) throw fail(409, "no_separation", "There is no separation on file for this employee.");
+    const [replaced] = await tx.query(`SELECT id FROM employment WHERE employee_id = $1 AND superseded_by = $2 AND deleted_at IS NOT NULL LIMIT 1`, [id, sep["id"]]);
+    const [closed] = replaced
+      ? []
+      : await tx.query(`SELECT id FROM employment WHERE employee_id = $1 AND deleted_at IS NULL AND id <> $2 AND effective_to = ($3::date - 1) LIMIT 1`, [id, sep["id"], sep["ef"]]);
+    const before = replaced ?? closed;
+    if (!before) throw fail(409, "no_prior_employment", "The employment this separation ended could not be found.");
+
+    // the separation goes first, so the two entries never overlap
+    await tx.query(`UPDATE employment SET deleted_at = $2, updated_by = $3 WHERE id = $1`, [sep["id"], this.now(), principal.userId]);
+    if (replaced) await tx.query(`UPDATE employment SET deleted_at = NULL, superseded_by = NULL, updated_by = $2 WHERE id = $1`, [before["id"], principal.userId]);
+    else await tx.query(`UPDATE employment SET effective_to = NULL, updated_by = $2 WHERE id = $1`, [before["id"], principal.userId]);
+
+    const wasSeparated = row["status"] === "separated";
+    let accountRestored = false;
+    if (wasSeparated) {
+      if (!o.keepOff) await this.d.seats.assertCanActivateIn(tx, tenantId);
+      const status = (row["hired_s"] as string) > this.today() ? "pre_hire" : "active";
+      await tx.query(`UPDATE employee SET status = $2, separated_on = NULL, updated_by = $3 WHERE id = $1`, [id, status, principal.userId]);
+      if (!o.keepOff && row["user_id"]) {
+        const [u] = await tx.query(`SELECT status, password_hash IS NOT NULL AS has_password FROM app_user WHERE id = $1`, [row["user_id"]]);
+        const [last] = await tx.query(
+          `SELECT action, reason FROM audit_log WHERE entity = 'app_user' AND entity_id = $1 AND action IN ('user.disabled', 'user.enabled')
+            ORDER BY occurred_at DESC, created_at DESC LIMIT 1`, [row["user_id"]]);
+        if (u && u["status"] === "disabled" && last?.["action"] === "user.disabled" && last["reason"] === "employee_separated") {
+          const next = u["has_password"] ? "active" : "invited";
+          await tx.query(`UPDATE app_user SET status = $2, failed_login_count = 0, locked_until = NULL, updated_by = $3 WHERE id = $1`, [row["user_id"], next, principal.userId]);
+          await recordAudit(tx, { tenantId, action: "user.enabled", entity: "app_user", entityId: row["user_id"], actorUserId: principal.userId, reason: "separation_cancelled", after: { status: next }, occurredAt: this.now() });
+          accountRestored = true;
+        }
+      }
+    }
+    if ((sep["ef"] as string) < this.today()) {
+      await tx.query(
+        `INSERT INTO attendance_recompute_request (id, tenant_id, employee_id, from_date, reason, created_by) VALUES ($1,$2,$3,$4::date,$5,$6)`,
+        [newId(), tenantId, id, sep["ef"], "employment.separation_cancelled", principal.userId],
+      );
+    }
+    if (o.audit) {
+      await recordAudit(tx, {
+        tenantId, action: "employment.separation_cancelled", entity: "employee", entityId: id, actorUserId: principal.userId, reason,
+        before: { separatedOn: sep["ef"], separationReason: sep["reason"], status: row["status"] },
+        after: { status: wasSeparated ? ((row["hired_s"] as string) > this.today() ? "pre_hire" : "active") : row["status"], accountRestored },
+        occurredAt: this.now(),
+      });
+    }
+    return { separatedOn: sep["ef"] as string, separationReason: (sep["reason"] as string | null) ?? null, wasSeparated };
+  }
+
+  /** Cancels a separation entered by mistake: { reason }. The person is active again and their account is back on. */
+  async cancelSeparation(tenantId: string, principal: Principal, id: string, input: unknown): Promise<{ id: string; status: string }> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      // who may change this person is decided before anything about the request is checked (AC-01: another tenant's id is a 404)
+      const { row, level } = await this.load(tx, principal, id, "employee.manage", true);
+      this.mustManage(level);
+      const v = (input ?? {}) as Record<string, unknown>;
+      const extra = Object.keys(v).filter((k) => k !== "reason");
+      if (extra.length > 0) throw fail(400, "validation_error", `Invalid request: unknown field ${extra.join(", ")}.`);
+      const reason = this.reasonOf(v["reason"]);
+      await this.cancelSeparationIn(tx, tenantId, principal, row, reason, { keepOff: false, audit: true });
+      const [e] = await tx.query(`SELECT status FROM employee WHERE id = $1`, [id]);
+      return { id, status: e!["status"] as string };
+    });
+  }
+
+  /**
+   * Changes the date and reason of a separation: { effectiveFrom, reason }. The old entry is set aside and the new one recorded in the same
+   * transaction, so a refusal (a date before the hire, later changes on file, a locked pay run) leaves everything as it was.
+   */
+  async correctSeparation(tenantId: string, principal: Principal, id: string, input: unknown): Promise<{ id: string; effectiveFrom: string; status: string }> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      // who may change this person is decided before anything about the request is checked (AC-01: another tenant's id is a 404)
+      const { row, level } = await this.load(tx, principal, id, "employee.manage", true);
+      this.mustManage(level);
+      const ev = validateEvent({ ...((input ?? {}) as Record<string, unknown>), eventType: "separation" });
+      const today = this.today();
+      const keepOff = row["status"] === "separated" && ev.effectiveFrom <= today;
+      const old = await this.cancelSeparationIn(tx, tenantId, principal, row, ev.reason, { keepOff, audit: false });
+      if (ev.effectiveFrom < old.separatedOn) {
+        // a locked pay run that already covers days from the new last day on would have paid someone who was no longer employed
+        const locked = await tx.query(
+          `SELECT 1 FROM payroll_run_employee pe JOIN payroll_run r ON r.tenant_id = pe.tenant_id AND r.id = pe.run_id
+            WHERE pe.employee_id = $1 AND pe.deleted_at IS NULL AND pe.status = 'computed' AND r.deleted_at IS NULL
+              AND r.status IN ('locked', 'paid', 'posted') AND r.period_end >= $2::date LIMIT 1`, [id, ev.effectiveFrom]);
+        if (locked.length > 0) throw fail(409, "payroll_locked", "A locked pay run already covers days on or after that date, so the separation cannot be moved earlier.");
+      }
+      const made = await this.recordEventIn(tx, tenantId, principal, id, { eventType: "separation", effectiveFrom: ev.effectiveFrom, reason: ev.reason });
+      await recordAudit(tx, {
+        tenantId, action: "employment.separation_corrected", entity: "employee", entityId: id, actorUserId: principal.userId, reason: ev.reason,
+        before: { separatedOn: old.separatedOn, separationReason: old.separationReason },
+        after: { separatedOn: made.effectiveFrom },
+        occurredAt: this.now(),
+      });
+      const [e] = await tx.query(`SELECT status FROM employee WHERE id = $1`, [id]);
+      return { id, effectiveFrom: made.effectiveFrom, status: e!["status"] as string };
+    });
+  }
+
   /**
    * A person and their manager change places (D247), in one transaction: the person reports to the manager's manager and takes on the
    * manager's other people; the manager reports to the person and takes on the person's people; with `swapPositions`, their positions

@@ -195,6 +195,103 @@ describe("separation", () => {
   });
 });
 
+describe("fixing a separation entered wrong", () => {
+  const E = () => ctx.services.employees;
+  const history = async (id: string) => (await E().employmentHistory(T.tenantId, hr, id)) as Array<Record<string, unknown>>;
+  const separate = (id: string, effectiveFrom: string, reason: string) => E().recordEvent(T.tenantId, hr, id, { eventType: "separation", effectiveFrom, reason });
+
+  it("changes the date and reason, keeps the person separated and the account off, and audits it", async () => {
+    const user = await ctx.addUser(T, "employee");
+    const e = await create({ userId: user.userId });
+    await separate(e.id, "2025-01-01", "self reason");
+    const r = await E().correctSeparation(T.tenantId, hr, e.id, { effectiveFrom: "2025-01-15", reason: "Resigned, last day 14 Jan" });
+    expect(r).toMatchObject({ effectiveFrom: "2025-01-15", status: "separated" });
+    const h = await history(e.id);
+    expect(h.map((x) => x["eventType"])).toEqual(["hire", "separation"]);
+    expect(h[0]).toMatchObject({ effectiveTo: "2025-01-14" });
+    expect(h[1]).toMatchObject({ effectiveFrom: "2025-01-15", reason: "Resigned, last day 14 Jan" });
+    expect((await E().get(T.tenantId, hr, e.id)).separatedOn).toBe("2025-01-15");
+    expect((await ctx.rawLogin(T.slug, { email: user.email, password: PASSWORD })).status).toBe(401);
+    const audit = (await ctx.admin.query(`SELECT action FROM audit_log WHERE tenant_id = $1 AND entity_id = $2 AND action = 'employment.separation_corrected'`, [T.tenantId, e.id])).rows;
+    expect(audit.length).toBe(1);
+  });
+
+  it("refuses a date before the hire, or a missing reason, and leaves the separation as it was", async () => {
+    const e = await create();
+    await separate(e.id, "2025-03-01", "Resigned");
+    await expect(E().correctSeparation(T.tenantId, hr, e.id, { effectiveFrom: "2020-01-01", reason: "x" })).rejects.toMatchObject({ code: "before_hire" });
+    await expect(E().correctSeparation(T.tenantId, hr, e.id, { effectiveFrom: "2025-03-05", reason: "" })).rejects.toMatchObject({ status: 400 });
+    expect((await E().get(T.tenantId, hr, e.id)).separatedOn).toBe("2025-03-01");
+    expect((await history(e.id)).at(-1)).toMatchObject({ eventType: "separation", effectiveFrom: "2025-03-01", reason: "Resigned" });
+  });
+
+  it("cancelling reinstates the person: active, the account back on, the seat taken, the old entry open again", async () => {
+    const user = await ctx.addUser(T, "employee");
+    const e = await create({ userId: user.userId });
+    await separate(e.id, "2025-02-01", "Wrong person");
+    const used = (await ctx.services.seats.status(T.tenantId)).used;
+    const r = await E().cancelSeparation(T.tenantId, hr, e.id, { reason: "Entered on the wrong employee" });
+    expect(r).toMatchObject({ status: "active" });
+    expect((await ctx.services.seats.status(T.tenantId)).used).toBe(used + 1);
+    expect((await ctx.rawLogin(T.slug, { email: user.email, password: PASSWORD })).status).toBe(200);
+    const h = await history(e.id);
+    expect(h.map((x) => x["eventType"])).toEqual(["hire"]);
+    expect(h[0]).toMatchObject({ effectiveTo: null });
+    expect((await E().get(T.tenantId, hr, e.id)).separatedOn ?? null).toBeNull();
+    // and the person can be separated again properly
+    await separate(e.id, "2025-04-01", "Resigned");
+    expect((await E().get(T.tenantId, hr, e.id)).status).toBe("separated");
+  });
+
+  it("does not switch an account back on that someone else disabled for another reason", async () => {
+    const user = await ctx.addUser(T, "employee");
+    const e = await create({ userId: user.userId });
+    await separate(e.id, "2025-02-01", "Resigned");
+    // an owner brings the account back and then switches it off again by hand (a security hold), after the separation
+    const owner = { userId: S.owner.principal.userId, roles: ["owner"] };
+    await ctx.services.users.enable(T.tenantId, user.userId, owner);
+    await ctx.services.users.disable(T.tenantId, user.userId, owner);
+    await E().cancelSeparation(T.tenantId, hr, e.id, { reason: "Mistake" });
+    expect((await E().get(T.tenantId, hr, e.id)).status).toBe("active");
+    const [u] = (await ctx.admin.query(`SELECT status FROM app_user WHERE id = $1`, [user.userId])).rows;
+    expect(u.status).toBe("disabled"); // the hold was not this separation's doing, so it stays
+  });
+
+  it("cancelling needs a free seat and a reason, and a future separation can be cancelled or moved too", async () => {
+    const small = await ctx.newTenant("hrsepfix", { seatLimit: 2 });
+    const s2 = await staff(ctx, small);
+    const mk = () => ctx.services.employees.create(small.tenantId, s2.hr.principal, employeeInput());
+    const a = await mk();
+    await mk();
+    await ctx.services.employees.recordEvent(small.tenantId, s2.hr.principal, a.id, { eventType: "separation", effectiveFrom: "2025-01-01", reason: "Resigned" });
+    await mk(); // takes the freed seat
+    await expect(ctx.services.employees.cancelSeparation(small.tenantId, s2.hr.principal, a.id, { reason: "Mistake" })).rejects.toMatchObject({ code: "seat_limit_exceeded" });
+    await expect(ctx.services.employees.cancelSeparation(small.tenantId, s2.hr.principal, a.id, {})).rejects.toMatchObject({ status: 400 });
+    expect((await ctx.services.employees.get(small.tenantId, s2.hr.principal, a.id)).status).toBe("separated");
+
+    const f = await create();
+    await separate(f.id, "2099-06-30", "Contract end");
+    await E().correctSeparation(T.tenantId, hr, f.id, { effectiveFrom: "2099-07-31", reason: "Contract extended a month" });
+    expect((await history(f.id)).at(-1)).toMatchObject({ effectiveFrom: "2099-07-31" });
+    await E().cancelSeparation(T.tenantId, hr, f.id, { reason: "Contract renewed" });
+    expect((await history(f.id)).map((x) => x["eventType"])).toEqual(["hire"]);
+    expect((await E().get(T.tenantId, hr, f.id)).status).toBe("active");
+  });
+
+  it("is refused for a person without the right to manage employees, and for another tenant's employee", async () => {
+    const e = await create();
+    await separate(e.id, "2025-05-01", "Resigned");
+    for (const who of [S.employeeRole.principal, S.auditor.principal, S.payroll.principal]) {
+      await expect(E().cancelSeparation(T.tenantId, who, e.id, { reason: "x" })).rejects.toMatchObject({ status: expect.any(Number) });
+      await expect(E().correctSeparation(T.tenantId, who, e.id, { effectiveFrom: "2025-05-02", reason: "x" })).rejects.toMatchObject({ status: expect.any(Number) });
+    }
+    const other = await ctx.newTenant("hrsepother", { seatLimit: 5 });
+    const s3 = await staff(ctx, other);
+    await expect(E().cancelSeparation(other.tenantId, s3.hr.principal, e.id, { reason: "x" })).rejects.toMatchObject({ status: 404 });
+    expect((await E().get(T.tenantId, hr, e.id)).status).toBe("separated");
+  });
+});
+
 describe("AC-05 on real employees: the seat limit", () => {
   it("blocks the employee that would exceed the limit with a clear message, and leaves existing staff alone", async () => {
     const small = await ctx.newTenant("hr1seat", { seatLimit: 3 });

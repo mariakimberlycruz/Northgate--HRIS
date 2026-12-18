@@ -31,12 +31,21 @@ export const clocksInOut = (m: Me): boolean => m.employee !== null && m.employee
  * Roles whose work happens in the staff screens. An employee or a manager also holds "read" permissions (for their own record or their
  * team), which would otherwise put a People menu in front of everyone; the API still scopes what any of them can read.
  */
-const STAFF_ROLES = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "auditor", "payroll_specialist", "platform_super_admin", "data_protection_officer"];
+/** Everyone except employees, managers and system connections: the built-in staff roles, IT / Device Admin, and any role the company made (D327). */
+const isStaffRole = (r: string): boolean => !["employee", "manager", "integration_client"].includes(r);
 /** The owner and the auditor read the audit and access logs. */
 export const auditRoles = (m: { roles: string[] }): boolean => m.roles.some((r) => ["owner", "auditor"].includes(r));
 /** Holds a role whose work happens in the staff screens. */
-export const isStaff = (m: Me): boolean => m.roles.some((r) => STAFF_ROLES.includes(r));
-export const staffCan = (...perms: string[]) => (m: Me) => m.roles.some((r) => STAFF_ROLES.includes(r)) && perms.some((p) => m.permissions.includes(p));
+export const isStaff = (m: Me): boolean => m.roles.some(isStaffRole);
+/**
+ * A built-in staff role is judged by its permission names, as always. IT / Device Admin and roles the company made are judged by what they hold over
+ * the whole company, because everyone holds "read" permissions for their own record and that must not open an admin tab (D327).
+ */
+const BUILT_IN_STAFF = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "auditor", "payroll_specialist", "platform_super_admin", "data_protection_officer"];
+export const staffCan = (...perms: string[]) => (m: Me) =>
+  m.roles.some((r) => BUILT_IN_STAFF.includes(r))
+    ? perms.some((p) => m.permissions.includes(p))
+    : m.roles.some(isStaffRole) && perms.some((p) => (m.broadPermissions ?? []).includes(p));
 
 export function matchRoute(pattern: string, path: string): Record<string, string> | null {
   const a = pattern.split("/").filter(Boolean);

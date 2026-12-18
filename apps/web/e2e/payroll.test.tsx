@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestContext, PASSWORD, type TestContext } from "../../../tests/integration/harness";
 import { payrollWorld, type PayrollWorld } from "../../../tests/integration/payroll-helpers";
 import { expectAccessible, openApp, type Page } from "./driver";
+import { startZkSim } from "../../../tests/integration/zk-sim";
 
 // 13b-3 end to end: the payroll screens against the real API and Postgres. Set-up (groups, components, loans, adjustments, opening year to
 // date), a whole run from start to paid and posted with separation of duties visible on the screen, a locked run that cannot be changed,
@@ -21,11 +22,18 @@ const open = async (who: { email: string; password: string }, route: string) => 
 };
 const BANNER = /Country Pack rules .* unverified/;
 
+let sim: Awaited<ReturnType<typeof startZkSim>> | undefined;
 beforeAll(async () => {
+  // the "Get time clock data" card reads a network clock; this server may reach this computer only
+  process.env["DEVICE_PULL_ENABLED"] = "true";
+  process.env["DEVICE_PULL_ALLOWED_CIDRS"] = "127.0.0.0/8";
   ctx = await createTestContext();
   W = await payrollWorld(ctx, "e2e-pay");
 });
 afterAll(async () => {
+  await sim?.close();
+  delete process.env["DEVICE_PULL_ENABLED"];
+  delete process.env["DEVICE_PULL_ALLOWED_CIDRS"];
   for (const p of pages) await p.unmount().catch(() => undefined);
   await ctx.close();
 });
@@ -163,6 +171,27 @@ describe("a pay run from start to posted", () => {
     expect(p.text()).toContain("Status: Computed");
     expect(p.text()).toContain("Nothing needs attention");
     expect(p.text()).toContain("3,150.00");
+    await expectAccessible(p, /^Pay run/);
+  });
+
+  it("the officer reads the time clocks from the run screen (D329) without any device settings", async () => {
+    const day = new Date(ctx.clock.now().getTime() - 2 * 86400_000 + 8 * 3600_000).toISOString().slice(0, 10);
+    sim = await startZkSim({ records: [{ pin: "101", time: `${day} 06:01:00`, punch: 0 }, { pin: "999", time: `${day} 06:05:00`, punch: 0 }] });
+    await ctx.services.biometric.assignPin(W.T.tenantId, W.hr, { pin: "101", employeeId: W.emp.empId });
+    const s = Date.now().toString(36).toUpperCase();
+    await ctx.services.biometric.create(W.T.tenantId, W.hr, { serialNo: `PAYI${s}`, name: "Ward 1 clock", protocol: "pull", host: "127.0.0.1", port: sim.port, directionMode: "status" });
+    await ctx.services.biometric.create(W.T.tenantId, W.hr, { serialNo: `PAYU${s}`, name: "Ward 3 (USB)", protocol: "file", directionMode: "alternate" });
+    p = await open(officer(), `#/payroll/runs/${runId}`);
+    await p.waitFor(() => p.text().includes("Time clock data"), "the time clock card");
+    await p.waitFor(() => p.text().includes("Ward 1 clock") && p.text().includes("Ward 3 (USB)"), "the clocks");
+    expect(p.text()).toContain("Waiting for a file");
+    expect(p.text()).not.toContain("127.0.0.1");
+    expect(p.button("Import file")).toBeTruthy();
+    await expectAccessible(p, /^Pay run/);
+    await p.click(p.button("Get time clock data"));
+    await p.waitFor(() => /new scans? added/.test(p.text()), "the result", 10000);
+    expect(p.text()).toMatch(/1 new scan added/);
+    expect(p.text()).toMatch(/1 scan is waiting for an ID/);
     await expectAccessible(p, /^Pay run/);
   });
 

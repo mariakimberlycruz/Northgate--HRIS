@@ -1,7 +1,7 @@
 import { DomainError, notFound } from "@northgate/validation";
 import { newId, recordSecurityEvent, type Clock, type Db, type Tx } from "@northgate/platform-db";
 import { revokeSessionsInTx } from "./sessions.js";
-import { MFA_REQUIRED_ROLES, OWNER_ONLY_ROLES } from "./rbac.js";
+import { roleIsOwnerOnly, roleNeedsMfa } from "./rbac.js";
 import { randomToken, sha256Hex } from "./tokens.js";
 import { STARTING_PASSWORD_DAYS } from "./accounts.js";
 
@@ -90,7 +90,7 @@ export class UserService {
 
   private assertCanGrant(actor: Actor | undefined, roleKeys: string[]): void {
     if (!actor) return; // system action (provisioning)
-    if (roleKeys.some((k) => OWNER_ONLY_ROLES.has(k)) && !actor.roles.includes("owner")) {
+    if (roleKeys.some((k) => roleIsOwnerOnly(k)) && !actor.roles.includes("owner")) {
       throw new DomainError(403, "role_escalation", "Only a tenant owner can grant privileged roles.");
     }
   }
@@ -210,7 +210,7 @@ export class UserService {
     if (!row) throw notFound("User");
     if (userId === actor.userId) throw new DomainError(409, "cannot_act_on_self", "Use your own sign-out and password settings for your own account.");
     const roles = (await roleKeysForUsers(tx, [userId])).get(userId) ?? [];
-    if (roles.some((k) => OWNER_ONLY_ROLES.has(k)) && !actor.roles.includes("owner")) {
+    if (roles.some((k) => roleIsOwnerOnly(k)) && !actor.roles.includes("owner")) {
       throw new DomainError(403, "role_escalation", "Only a tenant owner can manage a person who holds a privileged role.");
     }
     if (!allowed.includes(row["status"])) throw new DomainError(409, "wrong_user_state", `This is not possible for a person who is ${row["status"]}.`);
@@ -327,7 +327,7 @@ export class UserService {
     return this.db.withTenant(tenantId, async (tx) => {
       await this.lockTarget(tx, userId, actor, ["active", "invited"]);
       const roles = (await roleKeysForUsers(tx, [userId])).get(userId) ?? [];
-      if (roles.some((r) => MFA_REQUIRED_ROLES.has(r))) throw new DomainError(409, "staff_account", "Staff accounts use the e-mailed password reset, not the starting password.");
+      if (roles.some((r) => roleNeedsMfa(r))) throw new DomainError(409, "staff_account", "Staff accounts use the e-mailed password reset, not the starting password.");
       const [cfg] = await tx.query(`SELECT starting_password_hash FROM account_setting WHERE deleted_at IS NULL`);
       if (!cfg?.["starting_password_hash"]) throw new DomainError(409, "starting_password_needed", "Set a starting password first.");
       const now = this.clock.now();

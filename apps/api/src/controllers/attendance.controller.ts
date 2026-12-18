@@ -138,6 +138,13 @@ export class AttendanceController {
     return this.s.attendance.listPunches(principal.tenantId, principal, id, { from, to });
   }
 
+  /** Every in and out of one person over a period (at most 62 days), with the time in and time out the hours come from and what became of each punch (D333). */
+  @Get("employees/:id/time-entries")
+  async timeEntries(@Param("id") id: string, @Query("from") from: string | undefined, @Query("to") to: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.attendance.timeEntries(principal.tenantId, principal, id, { from, to });
+  }
+
   @Get("employees/:id/days")
   async days(@Param("id") id: string, @Query("from") from: string | undefined, @Query("to") to: string | undefined, @Req() req: HttpRequest) {
     const { principal } = authOf(req);

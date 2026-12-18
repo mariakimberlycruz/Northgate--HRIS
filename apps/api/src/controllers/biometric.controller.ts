@@ -3,7 +3,7 @@ import { DomainError } from "@northgate/validation";
 import type { Services } from "../compose.js";
 import { authOf, Public, SERVICES, type HttpRequest } from "../http.js";
 
-/** HR: the company's biometric devices and who has which ID on them (D317). Needs attendance.manage. */
+/** HR: the company's biometric devices and who has which ID on them (D317). Needs device.manage (HR admin, owner, IT / Device Admin). */
 @Controller("v1/attendance/devices")
 export class BiometricDevicesController {
   constructor(@Inject(SERVICES) private readonly s: Services) {}
@@ -33,6 +33,14 @@ export class BiometricDevicesController {
     return this.s.biometric.assignPin(principal.tenantId, principal, body);
   }
 
+  /** Biometric IDs for people already on file, in bulk: { csv: "employee_no,biometric_id\n...", dryRun?: true } (D332). */
+  @Post("pins/import")
+  @HttpCode(200)
+  async importPins(@Body() body: { csv?: unknown; dryRun?: unknown } | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.biometric.importPins(principal.tenantId, principal, body);
+  }
+
   /** A new secret token for a generic device (the old one stops working at once). Shown once. */
   @Post(":id/token")
   @HttpCode(200)
@@ -41,10 +49,45 @@ export class BiometricDevicesController {
     return this.s.biometric.rotateToken(principal.tenantId, principal, id);
   }
 
+  /** HR reads a network device now by its IP address (D326). Body: { dryRun? }. */
+  @Post(":id/pull")
+  @HttpCode(200)
+  async pull(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.biometric.pullNow(principal.tenantId, principal, id, body);
+  }
+
+  /** HR uploads the attendance file exported to a USB stick (D325). Body: { text, dryRun?, options? }. Answers what was found, what still needs choosing, and the counts. */
+  @Post(":id/import")
+  @HttpCode(200)
+  async importFile(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.biometric.importFile(principal.tenantId, principal, id, body);
+  }
+
   @Patch(":id")
   async update(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
     return this.s.biometric.update(principal.tenantId, principal, id, body);
+  }
+}
+
+/** Payroll: read the time clocks and see what is waiting before a run (D329). Needs timeclock.collect or device.manage; never shows an address. */
+@Controller("v1/attendance/timeclock")
+export class TimeClockController {
+  constructor(@Inject(SERVICES) private readonly s: Services) {}
+
+  @Get()
+  async status(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.biometric.clockStatus(principal.tenantId, principal);
+  }
+
+  @Post("collect")
+  @HttpCode(200)
+  async collect(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.biometric.collect(principal.tenantId, principal);
   }
 }
 

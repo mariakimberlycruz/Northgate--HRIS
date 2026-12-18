@@ -1,7 +1,7 @@
 import { DomainError } from "@northgate/validation";
 import { newId, recordSecurityEvent, type Clock, type Db, type Tx } from "@northgate/platform-db";
 import { hashPassword } from "./password.js";
-import { MFA_REQUIRED_ROLES } from "./rbac.js";
+import { roleNeedsMfa } from "./rbac.js";
 import { roleKeysForUsers } from "./users.js";
 
 // Sign-in accounts for employees, without e-mail (D239). HR sets a starting password and turns automatic accounts on. Then every new
@@ -185,7 +185,7 @@ export async function ensureManagerRoleIn(tx: Tx, tenantId: string, employeeId: 
   const [u] = await tx.query(`SELECT status FROM app_user WHERE id = $1 AND deleted_at IS NULL`, [userId]);
   if (!u || u["status"] === "disabled") return false;
   const roles = (await roleKeysForUsers(tx, [userId])).get(userId) ?? [];
-  if (roles.includes("manager") || roles.some((r) => MFA_REQUIRED_ROLES.has(r))) return false;
+  if (roles.includes("manager") || roles.some((r) => roleNeedsMfa(r))) return false;
   const [report] = await tx.query(
     `SELECT 1 FROM employment m JOIN employee r ON r.id = m.employee_id AND r.tenant_id = m.tenant_id
       WHERE m.manager_employee_id = $1 AND m.deleted_at IS NULL AND m.effective_from <= $2::date AND (m.effective_to IS NULL OR m.effective_to >= $2::date)

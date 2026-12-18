@@ -13,7 +13,7 @@ import { EmployeeAccountsController } from "./controllers/employee-accounts.cont
 import { WorkflowController } from "./controllers/workflow.controller.js";
 import { DocumentsController } from "./controllers/documents.controller.js";
 import { AttendanceController } from "./controllers/attendance.controller.js";
-import { BiometricDevicesController, DeviceIngestController, IclockController } from "./controllers/biometric.controller.js";
+import { BiometricDevicesController, DeviceIngestController, IclockController, TimeClockController } from "./controllers/biometric.controller.js";
 import { LeaveController } from "./controllers/leave.controller.js";
 import { PayrollController } from "./controllers/payroll.controller.js";
 import { authRateLimiter, bodyLimits, rejectNulBytes, securityHeaders, type HttpOptions } from "./security.js";
@@ -62,6 +62,7 @@ export class AppModule {
         RulesController,
         LeaveController,
         BiometricDevicesController,
+        TimeClockController,
         AttendanceController,
         IclockController,
         DeviceIngestController,

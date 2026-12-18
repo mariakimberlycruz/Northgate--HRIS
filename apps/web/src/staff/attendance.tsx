@@ -5,6 +5,7 @@ import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, 
 import { Card, DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { EmployeePicker, usePeople } from "./shared";
 import { TeamScheduleCard } from "./team-schedule";
+import { TimeEntriesCard } from "./time-entries";
 import { ImportButton, ImportModal } from "./importmodal";
 import { Icon } from "../icons";
 import { clock12, hhmm } from "../ops";
@@ -538,6 +539,7 @@ export function AttendancePage({ me }: { me: Me }) {
   return (
     <>
       <PageHeading>Attendance</PageHeading>
+      <TimeEntriesCard canManage={canManage} />
       <Card title="One day, everyone you may see">
         <TextField label="Date" type="date" value={date} onChange={setDate} />
         {everyone.loading ? <Loading what="attendance" /> : <ErrorNote error={everyone.error} />}

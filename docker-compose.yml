@@ -25,6 +25,16 @@ x-app-env: &app-env
   MAIL_ALLOW_LOCAL_HOSTS: "true"
   # where the web app is (the links in invitation and password-reset e-mails open it): pnpm --filter @northgate/web dev serves it on 5173
   APP_BASE_URL: http://localhost:5173
+  # Reading network time clocks by IP address (D326): off unless "true"; the server connects only inside these ranges (default: private LAN ranges)
+  DEVICE_PULL_ENABLED: ${DEVICE_PULL_ENABLED:-false}
+  DEVICE_PULL_ALLOWED_CIDRS: ${DEVICE_PULL_ALLOWED_CIDRS:-}
+  # Sign in with Microsoft / Google (D324): taken from your shell or .env; empty means the buttons stay hidden
+  SSO_REDIRECT_URI: ${SSO_REDIRECT_URI:-}
+  SSO_APP_REDIRECT_URI: ${SSO_APP_REDIRECT_URI:-}
+  SSO_MICROSOFT_CLIENT_ID: ${SSO_MICROSOFT_CLIENT_ID:-}
+  SSO_MICROSOFT_CLIENT_SECRET: ${SSO_MICROSOFT_CLIENT_SECRET:-}
+  SSO_GOOGLE_CLIENT_ID: ${SSO_GOOGLE_CLIENT_ID:-}
+  SSO_GOOGLE_CLIENT_SECRET: ${SSO_GOOGLE_CLIENT_SECRET:-}
 
 x-app: &app
   build:
