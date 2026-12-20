@@ -87,13 +87,20 @@ describe("provenance: no figure without a document behind it", () => {
     }
   });
 
-  it("SOURCES.md lists what could not be sourced, and Pag-IBIG is among it with no rule loaded", () => {
+  it("SOURCES.md lists what could not be sourced", () => {
     expect(sources).toMatch(/## Missing/);
-    expect(sources).toMatch(/Pag-IBIG/);
-    expect(manifest.rules.some((r) => /pagibig|hdmf/i.test(r.key))).toBe(false);
   });
 
-  it.todo("Pag-IBIG contribution rule and golden cases: waiting for the official circular in inputs/pagibig/ (the agency site blocks scripted downloads behind a bot check)");
+  // D336: the Pag-IBIG rules were written from Circular 460's table as restated in DBM Circular Letter 2024-2, because the agency site
+  // blocks scripted downloads. They cite inputs/pagibig/Circular-460.pdf, which the owner saves; until then the provenance test above fails.
+  it("Pag-IBIG: both shares are loaded, cite Circular 460, and say they are the builder's reading for the specialist to confirm", () => {
+    for (const key of ["ph.pagibig_employee", "ph.pagibig_employer"]) {
+      const r = manifest.rules.find((x) => x.key === key);
+      expect(r, key).toBeDefined();
+      expect(r!.versions[0]!.sourceRef).toMatch(/^inputs\/pagibig\/Circular-460\.pdf \| /);
+      expect((r!.versions[0]!.body as { description: string }).description).toMatch(/specialist to confirm/);
+    }
+  });
 });
 
 describe("the SSS table equals the circular's printed Total column", () => {

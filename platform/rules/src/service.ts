@@ -80,10 +80,19 @@ const setInput = z.object({ key: z.string(), ruleType: z.enum(RULE_TYPES), name:
  * by the platform and are read-only to tenants. Every version is a draft, then published by a second person after its own
  * examples pass, then immutable. Computations name the exact version they used, so nothing is silently recomputed.
  */
+export interface RuleOptions {
+  /**
+   * D336: the operator lets a company's own payroll head (role payroll_rule_signoff, permission rules.signoff) sign off statutory rules.
+   * For a deployment in the client's own cloud. Off by default: on the shared service only the vendor's payroll specialist verifies.
+   */
+  clientSignoff?: boolean;
+}
+
 export class RuleCore {
   constructor(
     protected readonly db: Db,
     protected readonly clock: Clock,
+    protected readonly options: RuleOptions = {},
   ) {}
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -255,19 +264,55 @@ export class RuleCore {
     });
   }
 
-  /** Verification of a statutory rule by the vendor's payroll specialist (A8). Anyone else, including the author, is refused. */
+  /**
+   * Verification of a statutory rule by the vendor's payroll specialist (A8), or, where the operator switched client sign-off on (D336), by
+   * the company's own payroll head. Anyone else, including the author, is refused.
+   */
   async verify(tenantId: string, principal: Principal, versionId: string, input: { note?: unknown }): Promise<VersionView> {
     return this.db.withTenant(tenantId, async (tx) => {
       const r = await this.loadVersion(tx, versionId, true);
-      if (!authorize(principal, "rules.verify", { tenantId }).allowed) throw forbidden("Only a payroll specialist can verify statutory rules.");
+      const specialist = authorize(principal, "rules.verify", { tenantId }).allowed;
+      const client = !specialist && this.options.clientSignoff === true && authorize(principal, "rules.signoff", { tenantId }).allowed;
+      if (!specialist && !client) throw forbidden("Only a payroll specialist can verify statutory rules.");
       const note = typeof input.note === "string" ? input.note.trim() : "";
       if (note.length === 0 || note.length > 500) throw fail(400, "validation_error", "Invalid request: a verification note (up to 500 characters) is required.");
       if (r["origin"] !== "platform_pack") throw fail(400, "not_statutory", "Only statutory rules are verified; a tenant's own policy rules are the tenant's responsibility.");
       if (r["created_by"] === principal.userId) throw fail(403, "second_person_required", "A rule cannot be verified by the person who wrote it.");
       await tx.query(`UPDATE rule_version SET verification = 'verified', verified_by = $2, verified_at = $3, verification_note = $4, updated_by = $2 WHERE id = $1`, [versionId, principal.userId, this.clock.now(), note]);
-      await recordAudit(tx, { tenantId, action: "rule_version.verify", entity: "rule_version", entityId: versionId, actorUserId: principal.userId, after: { key: r["key"], version: r["version"] }, reason: note, occurredAt: this.clock.now() });
+      await recordAudit(tx, { tenantId, action: "rule_version.verify", entity: "rule_version", entityId: versionId, actorUserId: principal.userId, after: { key: r["key"], version: r["version"], by: client ? "client_signoff" : "payroll_specialist" }, reason: note, occurredAt: this.clock.now() });
       return versionView(await this.loadVersion(tx, versionId));
     });
+  }
+
+  /**
+   * The statutory rules in force for this company, for the sign-off screen (D336): every published Country Pack version with its source,
+   * and whether it is verified, by whom and when. Readable with rules.read or rules.signoff.
+   */
+  async signoffList(tenantId: string, principal: Principal): Promise<{ enabled: boolean; canSignOff: boolean; versions: Array<Record<string, unknown>> }> {
+    const may = (perm: string) => authorize(principal, perm, { tenantId }).allowed;
+    if (!may("rules.signoff") && !may("rules.read")) throw forbidden();
+    const rows = await this.db.withTenant(tenantId, (tx) =>
+      tx.query(
+        `SELECT v.id, s.key, s.name, v.version, to_char(v.effective_from,'YYYY-MM-DD') AS eff, v.verification, v.source_ref, v.verified_at, v.verification_note, v.pack_version
+           FROM rule_version v JOIN rule_set s ON s.id = v.rule_set_id
+          WHERE s.origin = 'platform_pack' AND s.deleted_at IS NULL AND v.deleted_at IS NULL AND v.status = 'published'
+          ORDER BY s.key, v.effective_from`,
+      ),
+    );
+    const enabled = this.options.clientSignoff === true;
+    return {
+      enabled,
+      canSignOff: enabled && may("rules.signoff"),
+      versions: rows.map((r) => ({
+        id: r["id"], key: r["key"], name: r["name"], version: r["version"], effectiveFrom: r["eff"], verification: r["verification"], sourceRef: r["source_ref"],
+        verifiedAt: r["verified_at"] ? (r["verified_at"] as Date).toISOString() : null, verificationNote: r["verification_note"] ?? null, packVersion: r["pack_version"] ?? null,
+      })),
+    };
+  }
+
+  /** Whether this deployment lets a company sign off its own statutory rules (D336), for the screens. */
+  clientSignoffEnabled(): boolean {
+    return this.options.clientSignoff === true;
   }
 
   // ---------------------------------------------------------------------------------------------------------------

@@ -178,3 +178,43 @@ describe("pulling only certain dates and people (D331)", () => {
     await expect(B().pullNow(T(), W.hr, dev, { employeeIds: [W.hr.userId] })).rejects.toMatchObject({ status: 422, code: "no_biometric_id" });
   });
 });
+
+describe("Test connection on the device form", () => {
+  const rec = () => [{ pin: "101", time: `${day()} 06:01:00`, punch: 0 }, { pin: "101", time: `${day()} 14:02:00`, punch: 1 }];
+  const stored = async () => Number((await ctx.admin.query(`SELECT count(*) AS n FROM time_log WHERE tenant_id = $1`, [T()])).rows[0].n);
+
+  it("says the device answered and how many records it holds, before anything is saved, and reads no scan", async () => {
+    let reads = 0;
+    const s = await startZkSim({ records: rec(), onRead: () => reads++ });
+    const before = await stored();
+    const r = await B().testConnection(T(), W.hr, { host: "127.0.0.1", port: s.port });
+    expect(r).toMatchObject({ ok: true, records: 2 });
+    expect(r.message).toMatch(/2 attendance records/);
+    expect(reads).toBe(0);
+    expect(await stored()).toBe(before);
+    await s.close();
+  });
+
+  it("uses the saved address of a device when none is typed", async () => {
+    const s = await startZkSim({ records: rec() });
+    const d = await B().create(T(), W.hr, { serialNo: `TST${Date.now().toString(36).toUpperCase()}`, name: "Tested clock", protocol: "pull", host: "127.0.0.1", port: s.port });
+    expect(await B().testConnection(T(), W.hr, { deviceId: d.id })).toMatchObject({ ok: true, records: 2 });
+    await s.close();
+  });
+
+  it("a device that does not answer, or wants a key, is an answer in words, not an error", async () => {
+    const s = await startZkSim({ records: [], unauth: true });
+    expect(await B().testConnection(T(), W.hr, { host: "127.0.0.1", port: s.port })).toMatchObject({ ok: false, message: expect.stringMatching(/communication key/) });
+    await s.close();
+    expect(await B().testConnection(T(), W.hr, { host: "127.0.0.1", port: s.port })).toMatchObject({ ok: false, message: expect.stringMatching(/Could not connect/) });
+  });
+
+  it("is only for device managers, refuses addresses the server may not use, and another company's device", async () => {
+    await expect(B().testConnection(T(), W.emp.principal, { host: "127.0.0.1", port: 4370 })).rejects.toMatchObject({ status: 403 });
+    await expect(B().testConnection(T(), W.hr, { host: "8.8.8.8", port: 4370 })).rejects.toMatchObject({ status: 422, code: "host_not_allowed" });
+    await expect(B().testConnection(T(), W.hr, { host: "clock.example.com" })).rejects.toMatchObject({ status: 422 });
+    await expect(B().testConnection(T(), W.hr, {})).rejects.toMatchObject({ status: 422, code: "host_required" });
+    await expect(B().testConnection(T(), W.hr, { host: "127.0.0.1", port: 99999 })).rejects.toMatchObject({ status: 400 });
+    await expect(B().testConnection(other.T.tenantId, other.hr, { deviceId })).rejects.toMatchObject({ status: 404 });
+  });
+});

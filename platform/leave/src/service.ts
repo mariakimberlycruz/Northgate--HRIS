@@ -87,6 +87,8 @@ const typeInput = z
     attachmentAfter: positiveDays.refine((v) => Number(v) > 0, "more than 0").nullable().optional(),
     /** The company's offset type: approved overtime taken as offset is credited to it. One per company. */
     earnedFromOvertime: z.boolean().optional(),
+    /** D336: the unused balance is paid out in final pay when the person separates. */
+    convertOnSeparation: z.boolean().optional(),
   })
   .strict();
 const typeUpdateInput = z
@@ -98,6 +100,7 @@ const typeUpdateInput = z
     attachmentAfter: positiveDays.refine((v) => Number(v) > 0, "more than 0").nullable().optional(),
     active: z.boolean().optional(),
     earnedFromOvertime: z.boolean().optional(),
+    convertOnSeparation: z.boolean().optional(),
   })
   .strict();
 const unitChangeInput = z
@@ -317,10 +320,10 @@ export class LeaveService {
       const attachment = modeAsked(v, "off") ?? "off";
       if (v.attachmentAfter != null && attachment !== "required") throw fail(400, "validation_error", "Invalid request: attachmentAfter only goes with a required attachment.");
       await tx.query(
-        `INSERT INTO leave_type (id, tenant_id, code, name, day_count, allow_half_day, requires_document, attachment, attachment_after, unit, earned_from_overtime, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-        [id, tenantId, v.code, v.name, v.dayCount, v.allowHalfDay ?? false, attachment === "required", attachment, v.attachmentAfter ?? null, unit, v.earnedFromOvertime ?? false, principal.userId],
+        `INSERT INTO leave_type (id, tenant_id, code, name, day_count, allow_half_day, requires_document, attachment, attachment_after, unit, earned_from_overtime, convert_on_separation, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        [id, tenantId, v.code, v.name, v.dayCount, v.allowHalfDay ?? false, attachment === "required", attachment, v.attachmentAfter ?? null, unit, v.earnedFromOvertime ?? false, v.convertOnSeparation ?? false, principal.userId],
       );
-      await recordAudit(tx, { tenantId, action: "leave_type.create", entity: "leave_type", entityId: id, actorUserId: principal.userId, after: { code: v.code, unit, attachment, attachmentAfter: v.attachmentAfter ?? null, earnedFromOvertime: v.earnedFromOvertime ?? false }, occurredAt: this.d.clock.now() });
+      await recordAudit(tx, { tenantId, action: "leave_type.create", entity: "leave_type", entityId: id, actorUserId: principal.userId, after: { code: v.code, unit, attachment, attachmentAfter: v.attachmentAfter ?? null, earnedFromOvertime: v.earnedFromOvertime ?? false, convertOnSeparation: v.convertOnSeparation ?? false }, occurredAt: this.d.clock.now() });
       return { id, code: v.code, name: v.name };
     });
   }
@@ -336,7 +339,7 @@ export class LeaveService {
     return {
       items: rows.map((r) => ({
         id: r["id"], code: r["code"], name: r["name"], dayCount: r["day_count"], unit: r["unit"], allowHalfDay: r["allow_half_day"], requiresDocument: r["requires_document"], attachment: r["attachment"], attachmentAfter: r["attachment_after"] === null ? null : dec2(r["attachment_after"]),
-        earnedFromOvertime: r["earned_from_overtime"], active: r["active"],
+        earnedFromOvertime: r["earned_from_overtime"], convertOnSeparation: r["convert_on_separation"], active: r["active"],
       })),
     };
   }
@@ -363,7 +366,7 @@ export class LeaveService {
         if (v.attachmentAfter != null) throw fail(400, "validation_error", "Invalid request: attachmentAfter only goes with a required attachment.");
         if (type["attachment_after"] !== null) changes["attachmentAfter"] = null;
       }
-      const cols: Record<string, string> = { name: "name", allowHalfDay: "allow_half_day", requiresDocument: "requires_document", attachment: "attachment", attachmentAfter: "attachment_after", active: "active", earnedFromOvertime: "earned_from_overtime" };
+      const cols: Record<string, string> = { name: "name", allowHalfDay: "allow_half_day", requiresDocument: "requires_document", attachment: "attachment", attachmentAfter: "attachment_after", active: "active", earnedFromOvertime: "earned_from_overtime", convertOnSeparation: "convert_on_separation" };
       const vals: unknown[] = [id, principal.userId];
       const sets = Object.entries(changes).map(([k, val]) => (vals.push(val), `${cols[k]} = $${vals.length}`));
       await tx.query(`UPDATE leave_type SET ${sets.join(", ")}, updated_by = $2 WHERE id = $1`, vals);
@@ -372,7 +375,7 @@ export class LeaveService {
       const [r] = await tx.query(`SELECT * FROM leave_type WHERE id = $1`, [id]); // in this transaction, so the reply shows the change
       return {
         id: r!["id"], code: r!["code"], name: r!["name"], dayCount: r!["day_count"], unit: r!["unit"], allowHalfDay: r!["allow_half_day"], requiresDocument: r!["requires_document"], attachment: r!["attachment"], attachmentAfter: r!["attachment_after"] === null ? null : dec2(r!["attachment_after"]),
-        earnedFromOvertime: r!["earned_from_overtime"], active: r!["active"],
+        earnedFromOvertime: r!["earned_from_overtime"], convertOnSeparation: r!["convert_on_separation"], active: r!["active"],
       };
     });
   }

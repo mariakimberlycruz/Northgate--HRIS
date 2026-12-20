@@ -54,6 +54,9 @@ beforeAll(async () => {
   await c({ code: "SSS_EC", name: "SSS EC", kind: "employer_contribution", ruleKey: "ph.sss_ec", monthlyBasis: "split", remitAgency: "sss", remitPart: "ec", sortOrder: 11 });
   await c({ code: "PHIC_EE", name: "PhilHealth employee", kind: "deduction", ruleKey: "ph.philhealth_employee", preTax: true, monthlyBasis: "last_period", remitAgency: "philhealth", remitPart: "employee", sortOrder: 11 });
   await c({ code: "PHIC_ER", name: "PhilHealth employer", kind: "employer_contribution", ruleKey: "ph.philhealth_employer", monthlyBasis: "last_period", remitAgency: "philhealth", remitPart: "employer", sortOrder: 12 });
+  // D336: Pag-IBIG, on the monthly basic salary, all in the last period of the month
+  await c({ code: "HDMF_EE", name: "Pag-IBIG employee", kind: "deduction", ruleKey: "ph.pagibig_employee", preTax: true, monthlyBasis: "last_period", remitAgency: "pagibig", remitPart: "employee", sortOrder: 12 });
+  await c({ code: "HDMF_ER", name: "Pag-IBIG employer", kind: "employer_contribution", ruleKey: "ph.pagibig_employer", monthlyBasis: "last_period", remitAgency: "pagibig", remitPart: "employer", sortOrder: 13 });
   await c({ code: "WHT", name: "Withholding tax", kind: "tax", ruleKey: "ph.bir_withholding_semi_monthly", applyWhen: "not_year_end", remitAgency: "bir", remitPart: "tax", sortOrder: 10 });
   await c({ code: "WHT_YE", name: "Year-end tax adjustment", kind: "tax", ruleKey: "ph.bir_year_end_adjustment", applyWhen: "year_end", remitAgency: "bir", remitPart: "tax", sortOrder: 11 });
 });
@@ -81,6 +84,7 @@ describe("D92: the pack's statutory rules run in a payroll run", () => {
       expect(amountOf(rows, "SSS_ER"), "SSS employer, half of 2,600").toBe(1300);
       expect(amountOf(rows, "SSS_EC"), "SSS EC, half of 30").toBe(15);
       expect(amountOf(rows, "PHIC_EE"), "PhilHealth is all in the last period of the month").toBe(0);
+      expect(amountOf(rows, "HDMF_EE"), "Pag-IBIG is all in the last period of the month").toBe(0);
       expect(rows.find((r) => r.code === "SSS_EE")!.formula_ref).toBe("ph.sss_employee@v1");
       const taxable = rows.filter((r) => r.taxable).reduce((n, r) => n + r.amount, 0) - rows.filter((r) => r.pre_tax).reduce((n, r) => n + r.amount, 0);
       expect(amountOf(rows, "WHT"), "withholding is the semi-monthly table on taxable income").toBe(tax(SEMI, taxable));
@@ -99,6 +103,10 @@ describe("D92: the pack's statutory rules run in a payroll run", () => {
     expect(amountOf(rows, "PHIC_EE"), "26,100 x 5% = 1,305.00, half is 652.50").toBe(652.5);
     expect(amountOf(rows, "PHIC_ER")).toBe(652.5);
     expect(amountOf(rows, "SSS_EE")).toBe(650);
+    // D336: 26,100 is over the Maximum Fund Salary of 10,000 (Circular 460): 2% of 10,000 = 200.00 each, and the employee part is pre-tax
+    expect(amountOf(rows, "HDMF_EE")).toBe(200);
+    expect(amountOf(rows, "HDMF_ER")).toBe(200);
+    expect(rows.find((r) => r.code === "HDMF_EE")).toMatchObject({ pre_tax: true, formula_ref: "ph.pagibig_employee@v1" });
     await S().voidRun(T(), W.officer, second, { reason: "test only" });
   });
 

@@ -1167,6 +1167,84 @@
       },
       "working": "Maternity leave needs supporting documents (notice and medical proof): flag 1 (builder's reading, to confirm).",
       "source": "inputs/leave/RA-11210-maternity.html, Sec. 5"
+    },
+    {
+      "id": "HDMF-01",
+      "asOf": "2026-06-15",
+      "inputs": {
+        "monthly_basic_salary": "1000"
+      },
+      "expected": {
+        "ph.pagibig_employee": "10",
+        "ph.pagibig_employer": "20"
+      },
+      "working": "Fund salary 1,000 is P1,500 and below: employee 1% = 10.00, employer 2% = 20.00. Below the MFS of 10,000, so no cap.",
+      "source": "inputs/pagibig/Circular-460.pdf, Sec. C table (read as restated in DBM Circular Letter 2024-2, para. 2.0)"
+    },
+    {
+      "id": "HDMF-02",
+      "asOf": "2026-06-15",
+      "inputs": {
+        "monthly_basic_salary": "1500"
+      },
+      "expected": {
+        "ph.pagibig_employee": "15",
+        "ph.pagibig_employer": "30"
+      },
+      "working": "1,500 is still 'P1,500 and below': employee 1% = 15.00, employer 2% = 30.00.",
+      "source": "inputs/pagibig/Circular-460.pdf, Sec. C table (read as restated in DBM Circular Letter 2024-2, para. 2.0)"
+    },
+    {
+      "id": "HDMF-03",
+      "asOf": "2026-06-15",
+      "inputs": {
+        "monthly_basic_salary": "1500.01"
+      },
+      "expected": {
+        "ph.pagibig_employee": "30",
+        "ph.pagibig_employer": "30"
+      },
+      "working": "1,500.01 is over P1,500: employee 2% x 1,500.01 = 30.0002, rounded 30.00; employer 2% = 30.00.",
+      "source": "inputs/pagibig/Circular-460.pdf, Sec. C table (read as restated in DBM Circular Letter 2024-2, para. 2.0)"
+    },
+    {
+      "id": "HDMF-04",
+      "asOf": "2026-06-15",
+      "inputs": {
+        "monthly_basic_salary": "8000"
+      },
+      "expected": {
+        "ph.pagibig_employee": "160",
+        "ph.pagibig_employer": "160"
+      },
+      "working": "8,000 is over P1,500 and under the MFS: 2% each = 160.00 employee and 160.00 employer.",
+      "source": "inputs/pagibig/Circular-460.pdf, Sec. C table (read as restated in DBM Circular Letter 2024-2, para. 2.0)"
+    },
+    {
+      "id": "HDMF-05",
+      "asOf": "2026-06-15",
+      "inputs": {
+        "monthly_basic_salary": "10000"
+      },
+      "expected": {
+        "ph.pagibig_employee": "200",
+        "ph.pagibig_employer": "200"
+      },
+      "working": "10,000 equals the MFS: 2% each = 200.00 employee and 200.00 employer, the maximum.",
+      "source": "inputs/pagibig/Circular-460.pdf, Sec. C table (read as restated in DBM Circular Letter 2024-2, para. 2.0)"
+    },
+    {
+      "id": "HDMF-06",
+      "asOf": "2026-06-15",
+      "inputs": {
+        "monthly_basic_salary": "35000"
+      },
+      "expected": {
+        "ph.pagibig_employee": "200",
+        "ph.pagibig_employer": "200"
+      },
+      "working": "35,000 is above the MFS, so the fund salary is capped at 10,000: 2% each = 200.00 employee and 200.00 employer.",
+      "source": "inputs/pagibig/Circular-460.pdf, Sec. C table (read as restated in DBM Circular Letter 2024-2, para. 2.0)"
     }
   ]
 }

@@ -35,6 +35,8 @@ interface Component {
   applyWhen: string;
   monthlyBasis: string;
   remitAgency: string | null;
+  /** D336: a part of 13th month pay the engine times and splits itself. */
+  special?: string | null;
 }
 interface Loan {
   id: string;
@@ -228,7 +230,7 @@ export function ComponentsPage({ me }: { me: Me }) {
                   <td>{c.ruleKey ?? "A fixed allowance"}</td>
                   <td>{c.taxable ? "Yes" : "No"}</td>
                   <td>{c.preTax ? "Yes" : "No"}</td>
-                  <td>{statusLabel(c.applyWhen)}</td>
+                  <td>{c.special ? SPECIAL_LABEL[c.special] ?? c.special : statusLabel(c.applyWhen)}</td>
                   <td>{c.remitAgency ? c.remitAgency.toUpperCase() : ""}</td>
                 </tr>
               ))
@@ -241,13 +243,25 @@ export function ComponentsPage({ me }: { me: Me }) {
   );
 }
 
+// D336: 13th month pay is timed by the engine (a December pay date on or before the 24th, the run that closes the year, and separation)
+const SPECIAL_LABEL: Record<string, string> = { thirteenth_month: "13th month: December, year end, separation", thirteenth_month_taxable: "13th month: part over the tax-free ceiling" };
+const SPECIAL_OPTIONS = [
+  { value: "thirteenth_month", label: "13th month pay (rule on basic salary earned in the year)" },
+  { value: "thirteenth_month_taxable", label: "13th month pay, taxable part over the ceiling (rule on the year's benefits)" },
+];
+
 function ComponentDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const rules = useLoad(() => request<{ sets: Array<{ key: string; name: string }> }>("GET", "/v1/rules/sets"), []);
-  const [f, setF] = useState({ code: "", name: "", kind: "earning", source: "allowance", ruleKey: "", taxable: true, preTax: false });
+  const [f, setF] = useState({ code: "", name: "", kind: "earning", source: "allowance", ruleKey: "", taxable: true, preTax: false, special: "" });
+  const canSpecial = f.source === "rule" && f.kind === "earning";
   const act = useAction();
   async function save() {
     const body: Record<string, unknown> = { code: f.code.trim().toUpperCase(), name: f.name.trim(), kind: f.kind, source: f.source, taxable: f.taxable, preTax: f.preTax };
     if (f.source === "rule") body["ruleKey"] = f.ruleKey;
+    if (canSpecial && f.special) {
+      body["special"] = f.special;
+      delete body["taxable"];
+    }
     const r = await act.run(() => request("POST", "/v1/payroll/components", body));
     if (r !== undefined) onSaved();
   }
@@ -259,10 +273,22 @@ function ComponentDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (
         <SelectField label="Kind" value={f.kind} onChange={(v) => setF({ ...f, kind: v })} options={[{ value: "earning", label: "Earning" }, { value: "deduction", label: "Deduction" }, { value: "employer_contribution", label: "Employer contribution" }, { value: "tax", label: "Tax" }]} />
         <SelectField label="Source" value={f.source} onChange={(v) => setF({ ...f, source: v })} options={[{ value: "allowance", label: "A fixed allowance set on the employee" }, { value: "rule", label: "A published rule" }]} />
         {f.source === "rule" ? <SelectField label="Rule" value={f.ruleKey} onChange={(v) => setF({ ...f, ruleKey: v })} options={(rules.data?.sets ?? []).map((s) => ({ value: s.key, label: s.key }))} empty="Choose a rule" /> : null}
-        <label className="check">
-          <input type="checkbox" checked={f.taxable} onChange={(e) => setF({ ...f, taxable: e.target.checked })} />
-          Counts as taxable pay
-        </label>
+        {canSpecial ? (
+          <SelectField
+            label="13th month pay"
+            value={f.special}
+            onChange={(v) => setF({ ...f, special: v })}
+            options={SPECIAL_OPTIONS}
+            empty="Not 13th month pay"
+            hint="Paid in a run with a December pay date on or before the 24th, in the run that closes the year and at separation; each time only what is still due. The taxable part moves the amount over the ceiling to a taxable line."
+          />
+        ) : null}
+        {canSpecial && f.special ? null : (
+          <label className="check">
+            <input type="checkbox" checked={f.taxable} onChange={(e) => setF({ ...f, taxable: e.target.checked })} />
+            Counts as taxable pay
+          </label>
+        )}
         <label className="check">
           <input type="checkbox" checked={f.preTax} onChange={(e) => setF({ ...f, preTax: e.target.checked })} />
           Taken off before tax
@@ -482,20 +508,9 @@ interface OpeningRow {
   throughDate: string;
   taxableIncome: string;
   taxWithheld: string;
+  basicEarned?: string | null;
+  thirteenthPaid?: string | null;
   source: string;
-}
-
-/** Turns the pasted lines into the rows the API takes. The first line is the header; extra or missing columns are the person's to fix. */
-function parseRows(text: string): { rows: Array<Record<string, unknown>>; problem: string | null } {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const head = lines[0]?.split(",").map((h) => h.trim().toLowerCase());
-  const want = ["employee_no", "tax_year", "through_date", "taxable_income", "tax_withheld"];
-  if (!head || head.join(",") !== want.join(",")) return { rows: [], problem: `The first line must be: ${want.join(",")}` };
-  const rows = lines.slice(1).map((l) => {
-    const c = l.split(",").map((x) => x.trim());
-    return { employeeNo: c[0] ?? "", taxYear: Number(c[1]), throughDate: c[2] ?? "", taxableIncome: c[3] ?? "", taxWithheld: c[4] ?? "" };
-  });
-  return { rows, problem: rows.length === 0 ? "There are no rows under the header." : null };
 }
 
 export function OpeningYtdPage({ me }: { me: Me }) {
@@ -509,18 +524,28 @@ export function OpeningYtdPage({ me }: { me: Me }) {
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  async function downloadTemplate() {
+    try {
+      const t = await request<{ fileName: string; csv: string }>("GET", "/v1/payroll/opening-ytd/template");
+      const url = URL.createObjectURL(new Blob([t.csv], { type: "text/csv" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = t.fileName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setFailure(messageOf(e));
+    }
+  }
+
   async function run(dryRun: boolean) {
     setResult(null);
     setErrors([]);
     setFailure(null);
-    const parsed = parseRows(csv);
-    if (parsed.problem) {
-      setResult(parsed.problem);
-      return;
-    }
     setBusy(true);
     try {
-      const r = await request<{ rows: number; created: number; replaced: number }>("POST", "/v1/payroll/opening-ytd/import", { source: source.trim(), dryRun, rows: parsed.rows });
+      // the server reads the file (D336): commas or semicolons, quoted amounts, the optional 13th month columns
+      const r = await request<{ rows: number; created: number; replaced: number }>("POST", "/v1/payroll/opening-ytd/import-csv", { source: source.trim(), dryRun, csv });
       setResult(dryRun ? `The check found no problems: ${r.rows} rows would be loaded (${r.created} new, ${r.replaced} replacing earlier figures).` : `Loaded ${r.rows} rows (${r.created} new, ${r.replaced} replaced).`);
       setChecked(dryRun ? csv + "|" + source : null);
       if (!dryRun) list.reload();
@@ -555,13 +580,15 @@ export function OpeningYtdPage({ me }: { me: Me }) {
                 <th scope="col">Through</th>
                 <th scope="col">Taxable income</th>
                 <th scope="col">Tax withheld</th>
+                <th scope="col">Basic salary earned</th>
+                <th scope="col">13th month paid</th>
                 <th scope="col">Source</th>
               </tr>
             </thead>
             <tbody>
               {list.data.items.length === 0 ? (
                 <tr>
-                  <td colSpan={6}>Nothing has been loaded.</td>
+                  <td colSpan={8}>Nothing has been loaded.</td>
                 </tr>
               ) : (
                 list.data.items.map((o) => (
@@ -571,6 +598,8 @@ export function OpeningYtdPage({ me }: { me: Me }) {
                     <td>{fmtDate(o.throughDate)}</td>
                     <td>{peso(o.taxableIncome)}</td>
                     <td>{peso(o.taxWithheld)}</td>
+                    <td>{o.basicEarned ? peso(o.basicEarned) : "Not given"}</td>
+                    <td>{o.thirteenthPaid ? peso(o.thirteenthPaid) : "Not given"}</td>
                     <td>{o.source}</td>
                   </tr>
                 ))
@@ -583,9 +612,28 @@ export function OpeningYtdPage({ me }: { me: Me }) {
         <Card title="Load figures" info={<p>Taxable income means taxable earnings less the deductions taken before tax (such as employee contributions). Ask the payroll specialist what the previous provider's register includes before loading real figures.</p>}>
           <Form label="Load opening figures" onSubmit={() => run(false)}>
             <TextField label="Source of the figures" value={source} onChange={(v) => { setSource(v); setChecked(null); }} required hint="Where they came from, for example the previous provider's register for January to December 2024" />
-            <Field label="Rows (CSV)" hint="First line: employee_no,tax_year,through_date,taxable_income,tax_withheld">
+            <Field label="CSV file" hint="A file saved from a spreadsheet, in the template's columns. Or paste the rows below.">
+              {(p) => (
+                <input
+                  {...p}
+                  type="file"
+                  accept=".csv,text/csv,text/plain"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    void file.text().then((t) => { setCsv(t); setChecked(null); setResult(null); });
+                  }}
+                />
+              )}
+            </Field>
+            <Field label="Rows (CSV)" hint="First line: employee_no,tax_year,through_date,taxable_income,tax_withheld, then optionally basic_earned,thirteenth_paid (for 13th month pay when the company starts mid-year)">
               {(p) => <textarea {...p} rows={6} value={csv} onChange={(e) => { setCsv(e.target.value); setChecked(null); setResult(null); }} />}
             </Field>
+            <p>
+              <button type="button" className="link" onClick={() => void downloadTemplate()}>
+                Download the template
+              </button>
+            </p>
             <ErrorNote error={failure} />
             {result ? <p role="status">{result}</p> : null}
             {errors.length > 0 ? (

@@ -14,6 +14,7 @@ import { BreakdownPage, OutputsPage, RunPage, RunsPage, VariancePage } from "./p
 import { OutputsHubPage, ParallelPage } from "./payroll-outputs";
 import { AdjustmentsPage, ComponentsPage, GroupsPage, LoansPage, OpeningYtdPage } from "./payroll-setup";
 import { PayItemsPage } from "./pay-items";
+import { RuleSignoffPage } from "./rule-signoff";
 import { SalariesPage } from "./salaries";
 import { CoeQueuePage, DocumentSettingsPage } from "./documents";
 import { KpiReviewPage, KpiSetupPage } from "./kpi-admin";
@@ -65,6 +66,8 @@ const payroll: RouteDef[] = [
   { pattern: "/payroll/loans", label: "Loans", section: "payroll", menu: true, gate: pay, render: ({ me }) => <LoansPage me={me} /> },
   { pattern: "/payroll/adjustments", label: "Adjustments", section: "payroll", menu: true, gate: pay, render: ({ me }) => <AdjustmentsPage me={me} /> },
   { pattern: "/payroll/opening-ytd", label: "Opening year to date", section: "payroll", menu: true, gate: pay, render: ({ me }) => <OpeningYtdPage me={me} /> },
+  // D336: the company's payroll head signs off statutory rules (deployments in the client's own cloud)
+  { pattern: "/payroll/rule-signoff", label: "Statutory rules sign-off", section: "payroll", menu: true, gate: staffCan("rules.signoff"), render: () => <RuleSignoffPage /> },
   { pattern: "/payroll/outputs", label: "Statutory and bank outputs", section: "payroll", menu: true, gate: pay, render: ({ me }) => <OutputsHubPage me={me} /> },
   { pattern: "/payroll/parallel", label: "Parallel run", section: "payroll", menu: true, gate: pay, render: ({ me }) => <ParallelPage me={me} /> },
 ];

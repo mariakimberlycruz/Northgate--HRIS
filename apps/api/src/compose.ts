@@ -54,6 +54,8 @@ export interface ServicesOptions {
   /** Webhook delivery: a fake in tests; real HTTP otherwise. Local and plain-http targets are for development only. */
   webhookTransport?: WebhookTransport;
   allowLocalWebhookTargets?: boolean;
+  /** D336: a company's payroll head may sign off statutory rules (deployment in the client's own cloud). Default: CLIENT_RULE_SIGNOFF=true. */
+  clientRuleSignoff?: boolean;
   /** Development only (D188): let a company point its mail server at localhost or a private host (Mailpit). */
   allowLocalMailHosts?: boolean;
   /** Tests: how a company's own mail server is reached. */
@@ -132,7 +134,8 @@ export function buildServices(o: ServicesOptions): Services {
   const mailSettings = new MailSettingsService({ db, clock, cipher, allowLocalHosts: o.allowLocalMailHosts ?? false, ...(o.makeMailAdapter ? { makeAdapter: o.makeMailAdapter } : {}) });
   const seats = new SeatService(db, o.seatCounter ?? pgActiveSeatCounter, clock);
   const users = new UserService(db, clock, seats);
-  const rules = new RuleService(db, clock);
+  // D336: client sign-off of statutory rules, for a deployment in the client's own cloud only
+  const rules = new RuleService(db, clock, { clientSignoff: o.clientRuleSignoff ?? process.env["CLIENT_RULE_SIGNOFF"] === "true" });
   const workflow = new WorkflowService(db, clock, outbox, o.orgResolver ?? new PgOrgResolver(clock));
   const attendance = new AttendanceService({ db, clock, workflow });
   const accounts = new EmployeeAccountService(db, clock);

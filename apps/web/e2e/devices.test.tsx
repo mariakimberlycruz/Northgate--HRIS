@@ -154,7 +154,14 @@ describe("HR: biometric devices", () => {
       // an address outside the allowed ranges is refused, with the reason
       await p.waitFor(() => p.text().includes("outside the address ranges"), "the refusal");
       await p.type(p.field("IP address"), "127.0.0.1");
+      // Test connection tries the address typed on the form, before it is saved (D335)
+      await p.type(p.field("Port"), "1");
+      await p.click(p.button("Test connection"));
+      await p.waitFor(() => p.text().includes("Not connected") && p.text().includes("Could not connect"), "the failed test");
       await p.type(p.field("Port"), String(sim.port));
+      expect(p.text()).not.toContain("Not connected"); // changing the address clears the old answer
+      await p.click(p.button("Test connection"));
+      await p.waitFor(() => p.text().includes("Connected. The device holds 2 attendance records"), "the good test");
       expect(await p.axe()).toEqual([]);
       await p.click(p.button("Add device"));
       await p.waitFor(() => p.text().includes(`127.0.0.1:${sim.port}`) && p.text().includes("IP address (pulled)"), "the device in the list");

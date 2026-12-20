@@ -885,3 +885,6 @@ Found, not fixed: a person whose pay is below a negative adjustment gets "No bra
 Not done: pay and post steps; bank file (needs a bank template); Dec 15 (overlaps the earlier computed 1-15 Dec run).
 
 Follow-up (D334): fixed the negative-taxable crash found above. Taxable income given to the tax rules is floored at 0 (payroll service). New test in payroll-engine.test.ts (fails without the fix); test tax rule is now a bracket table. 124 payroll-related tests pass; API and worker rebuilt. Live check: the same person no longer fails on tax; the line now stops on the correct "net pay would be negative" message.
+
+## Session: Test connection button (D335)
+Device form (network clock): **Test connection** next to the IP address and port; shows "Connected. The device holds N attendance records." or "Not connected." with the reason; the answer clears when the address changes. API `POST /v1/attendance/devices/test-connection`; `probeZk` in zk.ts (connection code shared with the log read). 4 service tests (biometric-pull.test.ts), web e2e extended; setup guide step added. Not tried on a real clock.

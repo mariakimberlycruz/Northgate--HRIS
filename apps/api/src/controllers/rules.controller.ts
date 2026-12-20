@@ -14,6 +14,13 @@ type Body_ = Record<string, unknown> | undefined;
 export class RulesController {
   constructor(@Inject(SERVICES) private readonly s: Services) {}
 
+  // D336: the statutory rules in force, for the company's own sign-off (deployments in the client's cloud)
+  @Get("signoff")
+  async signoff(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.rules.signoffList(principal.tenantId, principal);
+  }
+
   @Get("sets")
   async list(@Req() req: HttpRequest) {
     const { principal } = authOf(req);

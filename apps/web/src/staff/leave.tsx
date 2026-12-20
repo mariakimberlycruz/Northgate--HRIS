@@ -22,6 +22,8 @@ interface LeaveType {
   attachmentAfter?: string | null;
   /** The company's offset type: approved overtime taken as offset is added to it (D270). */
   earnedFromOvertime?: boolean;
+  /** D336: the unused balance is paid out in final pay. */
+  convertOnSeparation?: boolean;
   active: boolean;
 }
 interface Policy {
@@ -142,6 +144,7 @@ export function LeaveSetupPage({ me }: { me: Me }) {
                     <th scope="row">
                       {t.name}
                       {t.earnedFromOvertime ? <> <span className="badge badge-info">Offset · earned from overtime</span></> : null}
+                      {t.convertOnSeparation ? <> <span className="badge badge-info">Paid out at separation</span></> : null}
                       {t.active === false ? <> <span className="badge">Not in use</span></> : null}
                     </th>
                     <td>{t.unit === "hours" ? "Hours" : "Days"}</td>
@@ -309,12 +312,12 @@ const UNITS = [
 ];
 
 function TypeDialog({ hasOffset, onClose, onSaved }: { hasOffset: boolean; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ code: "", name: "", dayCount: "working", unit: "days", half: false, doc: "off", after: "", offset: false });
+  const [f, setF] = useState({ code: "", name: "", dayCount: "working", unit: "days", half: false, doc: "off", after: "", offset: false, cash: false });
   const act = useAction();
   async function save() {
     const r = await act.run(() =>
       request("POST", "/v1/leave/types", {
-        code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, unit: f.unit, allowHalfDay: f.half, attachment: f.doc, ...(f.doc === "required" && f.after.trim() ? { attachmentAfter: f.after.trim() } : {}), ...(f.offset ? { earnedFromOvertime: true } : {}),
+        code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, unit: f.unit, allowHalfDay: f.half, attachment: f.doc, ...(f.doc === "required" && f.after.trim() ? { attachmentAfter: f.after.trim() } : {}), ...(f.offset ? { earnedFromOvertime: true } : {}), ...(f.cash ? { convertOnSeparation: true } : {}),
       }),
     );
     if (r !== undefined) onSaved();
@@ -336,6 +339,11 @@ function TypeDialog({ hasOffset, onClose, onSaved }: { hasOffset: boolean; onClo
           <input type="checkbox" checked={f.offset} disabled={hasOffset} onChange={(e) => setF({ ...f, offset: e.target.checked, ...(e.target.checked ? { unit: "hours" } : {}) })} />
           Offset: earned from approved overtime{hasOffset ? " (another type already is)" : ""}
         </label>
+        <label className="check">
+          <input type="checkbox" checked={f.cash} onChange={(e) => setF({ ...f, cash: e.target.checked })} />
+          Pay out the unused balance when the person leaves
+        </label>
+        <p className="hint">In final pay, what is left of this leave is paid at the person's daily rate (hourly for leave counted in hours). Service incentive leave must be; others follow your policy.</p>
         <ErrorNote error={act.error} />
         <div className="row">
           <button type="submit" className="primary" disabled={act.busy || !f.code.trim() || !f.name.trim()}>
@@ -352,7 +360,7 @@ function TypeDialog({ hasOffset, onClose, onSaved }: { hasOffset: boolean; onClo
 
 /** Change a type's name and switches, and switch it between days and hours with every balance converted (D270). */
 function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveType; otherOffset: LeaveType | null; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ name: type.name, half: type.allowHalfDay, doc: modeOf(type) as string, after: type.attachmentAfter ? String(Number(type.attachmentAfter)) : "", active: type.active !== false, offset: type.earnedFromOvertime === true });
+  const [f, setF] = useState({ name: type.name, half: type.allowHalfDay, doc: modeOf(type) as string, after: type.attachmentAfter ? String(Number(type.attachmentAfter)) : "", active: type.active !== false, offset: type.earnedFromOvertime === true, cash: type.convertOnSeparation === true });
   const [conv, setConv] = useState({ hoursPerDay: "8", reason: "" });
   const act = useAction();
   const unitAct = useAction();
@@ -367,6 +375,7 @@ function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveTy
     if (f.doc === "required" && afterNow !== afterWas) body["attachmentAfter"] = afterNow;
     if (f.active !== (type.active !== false)) body["active"] = f.active;
     if (f.offset !== (type.earnedFromOvertime === true)) body["earnedFromOvertime"] = f.offset;
+    if (f.cash !== (type.convertOnSeparation === true)) body["convertOnSeparation"] = f.cash;
     if (Object.keys(body).length === 0) return onClose();
     const r = await act.run(() => request("PATCH", `/v1/leave/types/${type.id}`, body));
     if (r !== undefined) onSaved();
@@ -393,6 +402,11 @@ function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveTy
           <input type="checkbox" checked={f.offset} disabled={!f.offset && otherOffset !== null} onChange={(e) => setF({ ...f, offset: e.target.checked })} />
           Offset: earned from approved overtime{!f.offset && otherOffset ? ` (${otherOffset.name} already is)` : ""}
         </label>
+        <label className="check">
+          <input type="checkbox" checked={f.cash} onChange={(e) => setF({ ...f, cash: e.target.checked })} />
+          Pay out the unused balance when the person leaves
+        </label>
+        <p className="hint">In final pay, what is left of this leave is paid at the person's daily rate (hourly for leave counted in hours). Service incentive leave must be; others follow your policy.</p>
         <ErrorNote error={act.error} />
         <div className="row">
           <button type="submit" className="primary" disabled={act.busy || !f.name.trim()}>

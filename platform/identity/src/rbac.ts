@@ -52,6 +52,8 @@ export const PERMISSIONS = [
   "rules.manage",
   "rules.publish",
   "rules.verify",
+  // D336: a company's own payroll head signs off statutory rules on a deployment the company runs itself (CLIENT_RULE_SIGNOFF)
+  "rules.signoff",
   "leave.read",
   "leave.request",
   "leave.manage",
@@ -231,6 +233,17 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "device.manage", scope: "tenant" },
     ],
   },
+  // D336: for a deployment in the client's own cloud, the client's payroll head confirms each statutory rule against the official
+  // issuance. Works only where the operator switched CLIENT_RULE_SIGNOFF on; on the shared service the vendor's specialist verifies.
+  payroll_rule_signoff: {
+    name: "Payroll Rules Sign-off",
+    privileged: true,
+    grants: [
+      ...OWN_WORK,
+      { permission: "rules.read", scope: "tenant" },
+      { permission: "rules.signoff", scope: "tenant" },
+    ],
+  },
   payroll_officer: {
     name: "Payroll Officer",
     privileged: true,
@@ -391,7 +404,7 @@ export const MFA_REQUIRED_ROLES = new Set(
   Object.entries(DEFAULT_ROLE_DEFINITIONS).filter(([, d]) => d.privileged).map(([k]) => k),
 );
 /** Roles only an owner may grant, so HR Admin cannot escalate. */
-export const OWNER_ONLY_ROLES = new Set(["owner", "hr_admin", "payroll_officer", "payroll_approver", "payroll_specialist", "data_protection_officer", "it_device_admin"]);
+export const OWNER_ONLY_ROLES = new Set(["owner", "hr_admin", "payroll_officer", "payroll_approver", "payroll_specialist", "data_protection_officer", "it_device_admin", "payroll_rule_signoff"]);
 
 /**
  * A role the company made itself (D327) has a key starting `custom_` (ordinary access) or `custompriv_` (it holds an area that needs two-step

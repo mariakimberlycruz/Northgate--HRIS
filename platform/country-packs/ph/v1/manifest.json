@@ -2578,6 +2578,198 @@
       ]
     },
     {
+      "key": "ph.pagibig_employee",
+      "ruleType": "contribution_table",
+      "name": "Pag-IBIG (HDMF) employee share, monthly",
+      "versions": [
+        {
+          "effectiveFrom": "2024-02-01",
+          "sourceRef": "inputs/pagibig/Circular-460.pdf | Circular 460, Sec. C Monthly Membership Savings: contribution rate table and Maximum Fund Salary P10,000 | effective 2024-02-01",
+          "body": {
+            "description": "Employee Pag-IBIG savings for one month: 1% of fund salary at P1,500 and below, 2% above. Fund salary = monthly basic salary, capped at the MFS. 'P1,500 and below' is read as up to 1,500.0000 (4-decimal amounts). Rounded half up to the centavo (builder's assumption). Read from Circular 460 as restated in DBM Circular Letter 2024-2, for the payroll specialist to confirm.",
+            "variables": [
+              {
+                "name": "monthly_basic_salary",
+                "type": "number"
+              }
+            ],
+            "parameters": {
+              "max_fund_salary": "10000"
+            },
+            "tables": {
+              "rate": {
+                "type": "brackets",
+                "columns": [
+                  "ee",
+                  "er"
+                ],
+                "rows": [
+                  {
+                    "from": "0",
+                    "to": "1500.0001",
+                    "values": {
+                      "ee": "0.01",
+                      "er": "0.02"
+                    }
+                  },
+                  {
+                    "from": "1500.0001",
+                    "to": null,
+                    "values": {
+                      "ee": "0.02",
+                      "er": "0.02"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "round(min(monthly_basic_salary, param.max_fund_salary) * lookup('rate', monthly_basic_salary, 'ee'), 2)",
+            "examples": [
+              {
+                "name": "HDMF-EE-01",
+                "inputs": {
+                  "monthly_basic_salary": "1000"
+                },
+                "expected": "10"
+              },
+              {
+                "name": "HDMF-EE-02",
+                "inputs": {
+                  "monthly_basic_salary": "1500"
+                },
+                "expected": "15"
+              },
+              {
+                "name": "HDMF-EE-03",
+                "inputs": {
+                  "monthly_basic_salary": "1500.01"
+                },
+                "expected": "30"
+              },
+              {
+                "name": "HDMF-EE-04",
+                "inputs": {
+                  "monthly_basic_salary": "8000"
+                },
+                "expected": "160"
+              },
+              {
+                "name": "HDMF-EE-05",
+                "inputs": {
+                  "monthly_basic_salary": "10000"
+                },
+                "expected": "200"
+              },
+              {
+                "name": "HDMF-EE-06",
+                "inputs": {
+                  "monthly_basic_salary": "25000"
+                },
+                "expected": "200"
+              },
+              {
+                "name": "HDMF-EE-07",
+                "inputs": {
+                  "monthly_basic_salary": "0"
+                },
+                "expected": "0"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "ph.pagibig_employer",
+      "ruleType": "contribution_table",
+      "name": "Pag-IBIG (HDMF) employer share, monthly",
+      "versions": [
+        {
+          "effectiveFrom": "2024-02-01",
+          "sourceRef": "inputs/pagibig/Circular-460.pdf | Circular 460, Sec. C Monthly Membership Savings: contribution rate table and Maximum Fund Salary P10,000 | effective 2024-02-01",
+          "body": {
+            "description": "Employer Pag-IBIG savings for one month: 2% of fund salary in both bands. Fund salary = monthly basic salary, capped at the MFS. 'P1,500 and below' is read as up to 1,500.0000 (4-decimal amounts). Rounded half up to the centavo (builder's assumption). Read from Circular 460 as restated in DBM Circular Letter 2024-2, for the payroll specialist to confirm.",
+            "variables": [
+              {
+                "name": "monthly_basic_salary",
+                "type": "number"
+              }
+            ],
+            "parameters": {
+              "max_fund_salary": "10000"
+            },
+            "tables": {
+              "rate": {
+                "type": "brackets",
+                "columns": [
+                  "ee",
+                  "er"
+                ],
+                "rows": [
+                  {
+                    "from": "0",
+                    "to": "1500.0001",
+                    "values": {
+                      "ee": "0.01",
+                      "er": "0.02"
+                    }
+                  },
+                  {
+                    "from": "1500.0001",
+                    "to": null,
+                    "values": {
+                      "ee": "0.02",
+                      "er": "0.02"
+                    }
+                  }
+                ]
+              }
+            },
+            "rounding": "half_up",
+            "expression": "round(min(monthly_basic_salary, param.max_fund_salary) * lookup('rate', monthly_basic_salary, 'er'), 2)",
+            "examples": [
+              {
+                "name": "HDMF-ER-01",
+                "inputs": {
+                  "monthly_basic_salary": "1000"
+                },
+                "expected": "20"
+              },
+              {
+                "name": "HDMF-ER-02",
+                "inputs": {
+                  "monthly_basic_salary": "1500"
+                },
+                "expected": "30"
+              },
+              {
+                "name": "HDMF-ER-03",
+                "inputs": {
+                  "monthly_basic_salary": "8000"
+                },
+                "expected": "160"
+              },
+              {
+                "name": "HDMF-ER-04",
+                "inputs": {
+                  "monthly_basic_salary": "10000"
+                },
+                "expected": "200"
+              },
+              {
+                "name": "HDMF-ER-05",
+                "inputs": {
+                  "monthly_basic_salary": "25000"
+                },
+                "expected": "200"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "key": "ph.bir_withholding_monthly",
       "ruleType": "tax_table",
       "name": "BIR withholding tax on compensation, monthly table (Annex E)",

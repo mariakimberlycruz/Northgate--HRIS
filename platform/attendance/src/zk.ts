@@ -162,8 +162,16 @@ export function parseZkAttendance(data: Buffer, records: number | null): ZkScan[
   return out;
 }
 
-/** Connects, reads the whole attendance log, disconnects. Throws a plain-language error for anything that goes wrong. */
-export async function readZkAttendance(o: ZkOptions): Promise<ZkScan[]> {
+interface ZkLink {
+  send(cmd: number, data?: Buffer): void;
+  recv(t?: number): Promise<Packet>;
+  ask(cmd: number, data?: Buffer): Promise<Packet>;
+  setSession(n: number): void;
+  close(): void;
+}
+
+/** Opens the TCP connection and returns the ways to talk on it. The caller must call close(). */
+async function openZk(o: ZkOptions): Promise<ZkLink> {
   const timeoutMs = o.timeoutMs ?? 8000;
   const socket = await new Promise<Socket>((ok, no) => {
     const s = connect({ host: o.host, port: o.port });
@@ -200,14 +208,61 @@ export async function readZkAttendance(o: ZkOptions): Promise<ZkScan[]> {
     send(cmd, data);
     return recv();
   };
+  return {
+    send,
+    recv,
+    ask,
+    setSession: (n) => {
+      session = n;
+    },
+    close: () => {
+      try {
+        send(CMD_EXIT);
+      } catch {
+        /* already closed */
+      }
+      wire.destroy();
+    },
+  };
+}
+
+/** The first exchange: connect, and refuse in plain words when the device wants a key. */
+async function greet(z: ZkLink): Promise<void> {
+  const hello = await z.ask(CMD_CONNECT);
+  if (hello.cmd === CMD_ACK_UNAUTH) throw new Error("The device wants a communication key, which is not supported yet. Clear the key on the device or use the USB file import.");
+  if (hello.cmd !== CMD_ACK_OK) throw new Error("The device refused the connection.");
+  z.setSession(hello.session);
+}
+
+/** How many attendance records the device says it holds, or null when it does not say. */
+async function recordCount(z: ZkLink): Promise<number | null> {
+  const sizes = await z.ask(CMD_GET_FREE_SIZES);
+  return sizes.cmd === CMD_ACK_OK && sizes.data.length >= 40 ? sizes.data.readInt32LE(32) : null;
+}
+
+export interface ZkProbe {
+  /** records in the device's attendance log, null when the model does not say */
+  records: number | null;
+}
+
+/** Connects, says hello, asks how many records the device holds, disconnects. Reads no scans and changes nothing. */
+export async function probeZk(o: ZkOptions): Promise<ZkProbe> {
+  const z = await openZk(o);
   try {
-    const hello = await ask(CMD_CONNECT);
-    if (hello.cmd === CMD_ACK_UNAUTH) throw new Error("The device wants a communication key, which is not supported yet. Clear the key on the device or use the USB file import.");
-    if (hello.cmd !== CMD_ACK_OK) throw new Error("The device refused the connection.");
-    session = hello.session;
-    let records: number | null = null;
-    const sizes = await ask(CMD_GET_FREE_SIZES);
-    if (sizes.cmd === CMD_ACK_OK && sizes.data.length >= 40) records = sizes.data.readInt32LE(32);
+    await greet(z);
+    return { records: await recordCount(z) };
+  } finally {
+    z.close();
+  }
+}
+
+/** Connects, reads the whole attendance log, disconnects. Throws a plain-language error for anything that goes wrong. */
+export async function readZkAttendance(o: ZkOptions): Promise<ZkScan[]> {
+  const z = await openZk(o);
+  const { ask, send, recv } = z;
+  try {
+    await greet(z);
+    const records = await recordCount(z);
     // ask for the attendance buffer: the reply says how big it is, then it is read in chunks
     const prep = await ask(CMD_PREPARE_BUFFER, (() => {
       const b = Buffer.alloc(11);
@@ -246,11 +301,6 @@ export async function readZkAttendance(o: ZkOptions): Promise<ZkScan[]> {
     } else throw new Error("The device would not give its attendance log.");
     return parseZkAttendance(data, records);
   } finally {
-    try {
-      send(CMD_EXIT);
-    } catch {
-      /* already closed */
-    }
-    wire.destroy();
+    z.close();
   }
 }

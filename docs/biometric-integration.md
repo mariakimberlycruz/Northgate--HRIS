@@ -52,3 +52,6 @@ When a person clocks on the web and on a clock, the day keeps the **earliest in*
 ## Checking the in and out before payroll (D333)
 
 Attendance, **Time entries**: choose a person and a period. Each day shows the time in and time out used, the hours, the status and flags. Open a day to see every punch with its source. A punch from the web and one from a fingerprint clock for the same arrival are both listed; the other is marked "Not counted". A missing time out or time in is flagged; fix it with a punch correction under Time requests, then recompute the days.
+
+## Test connection (D335)
+On the device form for a network clock, **Test connection** tries the IP address and port typed there before the device is saved. It connects, asks how many records the device holds, and disconnects. No scan is read and nothing is stored (only an audit line). Repeat it until it says Connected. Common answers: "Could not connect ... (ECONNREFUSED / no answer)": wrong address or port, the clock is off, or a firewall blocks port 4370; "wants a communication key": clear the connection password on the clock or use the USB import; "outside the address ranges": ask the administrator to add the range (DEVICE_PULL_ALLOWED_CIDRS).

@@ -27,6 +27,14 @@ export class BiometricDevicesController {
     return this.s.biometric.pins(principal.tenantId, principal);
   }
 
+  /** HR: try an address and port before saving a device (or a saved device when no address is sent). Reads no scans, saves nothing. Body: { deviceId?, host?, port? }. */
+  @Post("test-connection")
+  @HttpCode(200)
+  async testConnection(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.biometric.testConnection(principal.tenantId, principal, body);
+  }
+
   @Put("pins")
   async assignPin(@Body() body: unknown, @Req() req: HttpRequest) {
     const { principal } = authOf(req);

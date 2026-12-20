@@ -36,6 +36,7 @@ const writes = (): Array<[string, string, unknown]> => [
   ["POST", "/v1/payroll/adjustments", { employeeId: W.emp.empId, description: "x", amount: "100", reason: "x" }],
   ["POST", "/v1/payroll/loans", { employeeId: W.emp.empId, description: "x", principal: "1000", installments: 2, firstDue: "2025-04-15" }],
   ["POST", "/v1/payroll/opening-ytd/import", { source: "test register", rows: [{ employeeNo: "EMP-000002", taxYear: 2024, throughDate: "2024-12-31", taxableIncome: "1.00", taxWithheld: "0.00" }] }],
+  ["POST", "/v1/payroll/opening-ytd/import-csv", { source: "test register", csv: "employee_no,tax_year,through_date,taxable_income,tax_withheld\nEMP-000002,2024,2024-12-31,1.00,0.00\n" }],
   ["POST", "/v1/payroll/bank-templates", { code: "BANK", name: "Bank", layout: {} }],
   ["POST", "/v1/payroll/journal-mappings", { code: "NET_PAY", account: "2100" }],
 ];

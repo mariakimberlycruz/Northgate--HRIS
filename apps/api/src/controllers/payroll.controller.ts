@@ -1,4 +1,7 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import { authorize } from "@northgate/platform-identity";
+import { OPENING_YTD_COLUMNS, OPENING_YTD_TEMPLATE } from "@northgate/platform-payroll";
+import { forbidden } from "@northgate/validation";
 import type { Services } from "../compose.js";
 import { authOf, SERVICES, type HttpRequest } from "../http.js";
 
@@ -171,6 +174,21 @@ export class PayrollController {
   async importOpeningYtd(@Body() body: unknown, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
     return this.s.payroll.importOpeningYtd(principal.tenantId, principal, body);
+  }
+
+  // The same figures from a CSV file, and its template (D336). The file travels as text in the JSON body.
+  @Post("opening-ytd/import-csv")
+  @HttpCode(200)
+  async importOpeningYtdCsv(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.importOpeningYtdCsv(principal.tenantId, principal, body);
+  }
+
+  @Get("opening-ytd/template")
+  async openingYtdTemplate(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    if (!["payroll.manage", "payroll.read"].some((x) => authorize(principal, x, { tenantId: principal.tenantId }).allowed)) throw forbidden();
+    return { fileName: "opening-year-to-date.csv", columns: OPENING_YTD_COLUMNS, csv: OPENING_YTD_TEMPLATE };
   }
 
   @Get("rules-status")

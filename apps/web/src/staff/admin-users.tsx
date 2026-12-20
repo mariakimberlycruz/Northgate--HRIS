@@ -26,7 +26,7 @@ interface RoleRow {
   areas?: string[];
   people?: number;
 }
-const PRIVILEGED = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "payroll_specialist", "it_device_admin"];
+const PRIVILEGED = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "payroll_specialist", "it_device_admin", "payroll_rule_signoff"];
 /** Roles only an owner may give or manage: the built-in privileged ones and a made role with a sensitive area (D327). */
 const isPriv = (k: string) => PRIVILEGED.includes(k) || k.startsWith("custompriv_");
 const NOT_GRANTABLE = ["integration_client", "platform_super_admin", "payroll_specialist"];

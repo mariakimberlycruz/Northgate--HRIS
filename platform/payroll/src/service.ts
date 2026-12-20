@@ -8,6 +8,7 @@ import { businessDate } from "@northgate/platform-hr";
 import { authorize, type Principal } from "@northgate/platform-identity";
 import { ExpressionError, runRule, type RuleBody, type RuleService } from "@northgate/platform-rules";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
+import { parseOpeningYtdCsv } from "./opening-csv.js";
 import { addDays, addMonths, buildLoanSchedule, deferToKeepNetPositive, employedFraction, periodDays, periodsPerMonth, round2, workPay, type Deduction } from "./calc.js";
 
 type Row = Record<string, any>;
@@ -46,12 +47,33 @@ const NUMBER_VARIABLES = [
   // Block 12 (D92): what the statutory rules need. The monthly figures are the person's full monthly pay (not pro-rated, not
   // reduced by absences); the year-to-date figures come from this person's locked, paid or posted runs earlier in the same year.
   "monthly_compensation", "monthly_basic_salary", "periods_per_month", "ytd_taxable_income", "tax_withheld_ytd", "annual_taxable_income",
+  // D336: 13th month pay. Basic salary earned in the calendar year (locked runs, the opening figures and this period's basic lines) and,
+  // for the exemption ceiling, the 13th month pay of the year including what this period pays.
+  "basic_salary_earned_in_year", "benefits_total",
 ] as const;
 const BOOLEAN_VARIABLES = ["is_minimum_wage_earner"] as const;
 const KNOWN = new Set<string>([...NUMBER_VARIABLES, ...BOOLEAN_VARIABLES]);
 /** Not yet known when earnings are worked out. */
 const TOTALS = new Set(["gross", "taxable_income", "pre_tax_deductions", "annual_taxable_income"]);
-const RESERVED_CODES = new Set(["BASIC", "ABSENCE", "LATE", "UNDERTIME", "LOAN", "ADJ"]);
+const RESERVED_CODES = new Set(["BASIC", "ABSENCE", "LATE", "UNDERTIME", "LOAN", "ADJ", "LEAVECONV"]);
+/** The lines that make up basic salary earned (PD 851): basic pay less absences, late and undertime. Leave with pay is inside BASIC. */
+const BASIC_CODES = ["BASIC", "ABSENCE", "LATE", "UNDERTIME"];
+type Special = "thirteenth_month" | "thirteenth_month_taxable";
+/** What the engine reads from earlier runs and the opening figures for one person and year (D92, D119, D336). */
+interface YearToDate {
+  taxable: string;
+  tax: string;
+  basic: string;
+  thirteenth: string;
+  thirteenthTaxed: string;
+}
+/** Unused leave of a type converted to cash at separation (D336): the balance in the type's own unit on the last day employed. */
+interface LeaveConversion {
+  leaveTypeId: string;
+  name: string;
+  unit: "days" | "hours";
+  balance: string;
+}
 
 const MONEY_RE = /^-?\d{1,14}(\.\d{1,4})?$/;
 const groupInput = z
@@ -71,6 +93,8 @@ const componentInput = z
     // which agency a deduction, employer contribution or tax is remitted to, and what part of it this is (for the remittance files)
     remitAgency: z.enum(["sss", "philhealth", "pagibig", "bir"]).optional(),
     remitPart: z.enum(["employee", "employer", "ec", "tax"]).optional(),
+    // D336: a part the engine times and splits itself (13th month pay, and its taxable part over the exemption ceiling)
+    special: z.enum(["thirteenth_month", "thirteenth_month_taxable"]).optional(),
   })
   .strict();
 const runInput = z.object({ payGroupId: z.string(), periodStart: z.string(), periodEnd: z.string(), payDate: z.string() }).strict();
@@ -244,6 +268,9 @@ interface AllowanceComp {
   sortOrder: number;
 }
 
+/** Whether a person's last day employed falls in the period (separated_on is the first day no longer employed). */
+const separatesIn = (emp: Row, periodStart: string, periodEnd: string): boolean => emp["sep_s"] != null && emp["sep_s"] > periodStart && emp["sep_s"] <= addDays(periodEnd, 1);
+
 /** A problem with one employee's pay: it is recorded against them, and the run goes on. */
 class EmployeeProblem extends Error {}
 
@@ -253,7 +280,11 @@ const openingYtdInput = z
     source: z.string().trim().min(3).max(200),
     dryRun: z.boolean().optional(),
     rows: z
-      .array(z.object({ employeeNo: z.string().trim().min(1).max(50), taxYear: z.number(), throughDate: z.string().max(10), taxableIncome: z.string().max(40), taxWithheld: z.string().max(40) }).strict())
+      .array(z.object({
+        employeeNo: z.string().trim().min(1).max(50), taxYear: z.number(), throughDate: z.string().max(10), taxableIncome: z.string().max(40), taxWithheld: z.string().max(40),
+        // D336, optional: for 13th month pay of a company that starts mid-year
+        basicEarned: z.string().max(40).optional(), thirteenthPaid: z.string().max(40).optional(),
+      }).strict())
       .min(1)
       .max(5000),
   })
@@ -295,6 +326,7 @@ interface ComponentRule {
   sortOrder: number;
   applyWhen: "always" | "year_end" | "not_year_end";
   monthlyBasis: "whole" | "split" | "last_period";
+  special: Special | null;
 }
 
 /**
@@ -380,11 +412,17 @@ export class PayrollService {
     if ((v.source === "rule") !== (v.ruleKey !== undefined)) throw fail(400, "validation_error", "Invalid request: a rule component needs ruleKey, an allowance or pay item does not take one.");
     if (v.preTax && v.kind !== "deduction") throw fail(400, "validation_error", "Invalid request: only a deduction can be pre-tax.");
     if ((v.remitAgency === undefined) !== (v.remitPart === undefined)) throw fail(400, "validation_error", "Invalid request: remitAgency and remitPart go together.");
+    if (v.special !== undefined && (v.source !== "rule" || v.kind !== "earning" || (v.monthlyBasis ?? "whole") !== "whole" || (v.applyWhen ?? "always") !== "always" || v.remitAgency !== undefined)) {
+      throw fail(400, "validation_error", "Invalid request: a 13th month component is an earning worked out by a rule, paid whole, with no timing or remittance agency of its own (the engine times it).");
+    }
     if (v.remitPart !== undefined && !((v.remitPart === "employee" && v.kind === "deduction") || ((v.remitPart === "employer" || v.remitPart === "ec") && v.kind === "employer_contribution") || (v.remitPart === "tax" && v.kind === "tax"))) {
       throw fail(400, "validation_error", "Invalid request: an employee part is a deduction, an employer or EC part an employer contribution, a tax part a tax.");
     }
     return this.d.db.withTenant(tenantId, async (tx) => {
       if ((await tx.query(`SELECT 1 FROM pay_component WHERE code = $1 AND deleted_at IS NULL`, [v.code])).length > 0) throw fail(409, "duplicate_code", "A pay component with that code already exists.");
+      if (v.special !== undefined && (await tx.query(`SELECT 1 FROM pay_component WHERE special = $1 AND active AND deleted_at IS NULL`, [v.special])).length > 0) {
+        throw fail(409, "duplicate_special", "There is already an active component for that part of 13th month pay; switch it off first.");
+      }
       if (v.ruleKey !== undefined) {
         const [set] = await tx.query(`SELECT id FROM rule_set WHERE key = $1 AND deleted_at IS NULL`, [v.ruleKey]);
         if (!set) throw fail(400, "invalid_rule_key", `There is no rule "${v.ruleKey}".`);
@@ -393,10 +431,11 @@ export class PayrollService {
       }
       const id = newId();
       await tx.query(
-        `INSERT INTO pay_component (id, tenant_id, code, name, kind, source, rule_key, taxable, pre_tax, sort_order, apply_when, monthly_basis, remit_agency, remit_part, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-        [id, tenantId, v.code, v.name, v.kind, v.source, v.ruleKey ?? null, v.kind === "earning" ? v.taxable ?? true : false, v.preTax ?? false, v.sortOrder ?? 100, v.applyWhen ?? "always", v.monthlyBasis ?? "whole", v.remitAgency ?? null, v.remitPart ?? null, principal.userId],
+        `INSERT INTO pay_component (id, tenant_id, code, name, kind, source, rule_key, taxable, pre_tax, sort_order, apply_when, monthly_basis, remit_agency, remit_part, special, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        // a 13th month line's taxability is decided by the engine (the exempt part and the part over the ceiling), so the flag is stored as false
+        [id, tenantId, v.code, v.name, v.kind, v.source, v.ruleKey ?? null, v.special !== undefined ? false : v.kind === "earning" ? v.taxable ?? true : false, v.preTax ?? false, v.sortOrder ?? 100, v.applyWhen ?? "always", v.monthlyBasis ?? "whole", v.remitAgency ?? null, v.remitPart ?? null, v.special ?? null, principal.userId],
       );
-      await recordAudit(tx, { tenantId, action: "pay_component.create", entity: "pay_component", entityId: id, actorUserId: principal.userId, after: { code: v.code, kind: v.kind, ruleKey: v.ruleKey ?? null }, occurredAt: this.d.clock.now() });
+      await recordAudit(tx, { tenantId, action: "pay_component.create", entity: "pay_component", entityId: id, actorUserId: principal.userId, after: { code: v.code, kind: v.kind, ruleKey: v.ruleKey ?? null, special: v.special ?? null }, occurredAt: this.d.clock.now() });
       return { id };
     });
   }
@@ -413,17 +452,20 @@ export class PayrollService {
     this.need(principal, tenantId, "payroll.read", "payroll.manage");
     const rows = await this.d.db.withTenant(tenantId, (tx) => tx.query(`SELECT * FROM pay_component WHERE deleted_at IS NULL ORDER BY kind, sort_order, code`));
     return {
-      items: rows.map((r) => ({ id: r["id"], code: r["code"], name: r["name"], kind: r["kind"], source: r["source"], ruleKey: r["rule_key"], taxable: r["taxable"], preTax: r["pre_tax"], sortOrder: r["sort_order"], active: r["active"], applyWhen: r["apply_when"], monthlyBasis: r["monthly_basis"], remitAgency: r["remit_agency"], remitPart: r["remit_part"] })),
+      items: rows.map((r) => ({ id: r["id"], code: r["code"], name: r["name"], kind: r["kind"], source: r["source"], ruleKey: r["rule_key"], taxable: r["taxable"], preTax: r["pre_tax"], sortOrder: r["sort_order"], active: r["active"], applyWhen: r["apply_when"], monthlyBasis: r["monthly_basis"], remitAgency: r["remit_agency"], remitPart: r["remit_part"], special: r["special"] ?? null })),
     };
   }
 
   async setComponentActive(tenantId: string, principal: Principal, id: string, active: unknown): Promise<{ id: string; active: boolean }> {
     if (!isUuid(id)) throw notFound("Pay component");
     return this.d.db.withTenant(tenantId, async (tx) => {
-      const [c] = await tx.query(`SELECT id FROM pay_component WHERE id = $1 AND deleted_at IS NULL`, [id]);
+      const [c] = await tx.query(`SELECT id, special FROM pay_component WHERE id = $1 AND deleted_at IS NULL`, [id]);
       if (!c) throw notFound("Pay component");
       this.need(principal, tenantId, "payroll.manage");
       if (typeof active !== "boolean") throw fail(400, "validation_error", "Invalid request: active is true or false.");
+      if (active && c["special"] && (await tx.query(`SELECT 1 FROM pay_component WHERE special = $1 AND active AND deleted_at IS NULL AND id <> $2`, [c["special"], id])).length > 0) {
+        throw fail(409, "duplicate_special", "There is already an active component for that part of 13th month pay; switch it off first.");
+      }
       await tx.query(`UPDATE pay_component SET active = $2, updated_by = $3 WHERE id = $1`, [id, active, principal.userId]);
       await recordAudit(tx, { tenantId, action: "pay_component.active", entity: "pay_component", entityId: id, actorUserId: principal.userId, after: { active }, occurredAt: this.d.clock.now() });
       return { id, active };
@@ -452,7 +494,7 @@ export class PayrollService {
         throw e;
       }
       this.checkVariables(c["rule_key"], v.body, c["kind"]);
-      out.push({ code: c["code"], name: c["name"], kind: c["kind"], ruleKey: c["rule_key"], versionId: v.id, version: v.version, packVersion: v.packVersion, body: v.body, taxable: c["taxable"], preTax: c["pre_tax"], sortOrder: c["sort_order"], applyWhen: c["apply_when"], monthlyBasis: c["monthly_basis"] });
+      out.push({ code: c["code"], name: c["name"], kind: c["kind"], ruleKey: c["rule_key"], versionId: v.id, version: v.version, packVersion: v.packVersion, body: v.body, taxable: c["taxable"], preTax: c["pre_tax"], sortOrder: c["sort_order"], applyWhen: c["apply_when"], monthlyBasis: c["monthly_basis"], special: c["special"] ?? null });
     }
     return out;
   }
@@ -614,10 +656,24 @@ export class PayrollService {
           [inst.map((a) => a["ref_id"]), principal.userId],
         );
       }
+      // final pay (D336): the converted leave leaves the ledger when the run locks, pointing at the run
+      const conv = await tx.query(
+        `SELECT l.employee_id, l.ref_id AS leave_type_id, l.quantity, to_char(emp.separated_on - 1,'YYYY-MM-DD') AS last_day FROM payroll_line l
+           JOIN payroll_run_employee e ON e.id = l.run_employee_id JOIN employee emp ON emp.id = l.employee_id
+          WHERE l.run_id = $1 AND l.component_code = 'LEAVECONV' AND l.ref_type = 'leave_type' AND e.status = 'computed'`,
+        [run["id"]],
+      );
+      for (const c of conv) {
+        await tx.query(
+          `INSERT INTO leave_ledger (id, tenant_id, employee_id, leave_type_id, entry_type, days, ref_type, ref_id, effective_date, reason, created_by)
+           VALUES ($1,$2,$3,$4,'conversion',$5,'payroll_run',$6,$7::date,$8,$9) ON CONFLICT DO NOTHING`,
+          [newId(), tenantId, c["employee_id"], c["leave_type_id"], new Decimal(c["quantity"]).neg().toFixed(2), run["id"], c["last_day"], "Converted to cash in final pay", principal.userId],
+        );
+      }
       const days = await this.d.attendance.lockDays(tx, used.map((u) => u["employee_id"]), run["ps"], run["pe"]);
       await tx.query(`UPDATE payroll_run SET status = 'locked', locked_by = $2, locked_at = $3, updated_by = $2 WHERE id = $1`, [run["id"], principal.userId, now]);
       await recordAudit(tx, {
-        tenantId, action: "payroll_run.lock", entity: "payroll_run", entityId: run["id"], actorUserId: principal.userId, before: { status: "approved" }, after: { status: "locked", employees: used.length, adjustments: adj.length, installments: inst.length, attendanceDays: days },
+        tenantId, action: "payroll_run.lock", entity: "payroll_run", entityId: run["id"], actorUserId: principal.userId, before: { status: "approved" }, after: { status: "locked", employees: used.length, adjustments: adj.length, installments: inst.length, attendanceDays: days, leaveConversions: conv.length },
         occurredAt: now,
       });
     }, { from: ["approved"] });
@@ -785,7 +841,7 @@ export class PayrollService {
         const [c] = await tx.query(`SELECT * FROM pay_component WHERE code = $1 AND deleted_at IS NULL`, [code]);
         const [v] = await tx.query(`SELECT body FROM rule_version WHERE id = $1`, [s.ruleVersionId]);
         if (!c || !v) throw fail(409, "snapshot_unreadable", `The rule or component for ${code} is no longer there, so the run cannot be checked.`);
-        rules.push({ code, name: c["name"], kind: c["kind"], ruleKey: s.ruleKey, versionId: s.ruleVersionId, version: s.version, packVersion: s.packVersion, body: v["body"] as RuleBody, taxable: c["taxable"], preTax: c["pre_tax"], sortOrder: c["sort_order"], applyWhen: c["apply_when"], monthlyBasis: c["monthly_basis"] });
+        rules.push({ code, name: c["name"], kind: c["kind"], ruleKey: s.ruleKey, versionId: s.ruleVersionId, version: s.version, packVersion: s.packVersion, body: v["body"] as RuleBody, taxable: c["taxable"], preTax: c["pre_tax"], sortOrder: c["sort_order"], applyWhen: c["apply_when"], monthlyBasis: c["monthly_basis"], special: c["special"] ?? null });
       }
       rules.sort((a, b) => a.sortOrder - b.sortOrder || (a.code < b.code ? -1 : 1));
       const allowanceComps = (await tx.query(`SELECT code, name, taxable, sort_order FROM pay_component WHERE source = 'allowance' AND deleted_at IS NULL AND created_at <= $1 ORDER BY sort_order, code`, [run["computed_at"] ?? this.d.clock.now()])).map(
@@ -827,7 +883,8 @@ export class PayrollService {
           `SELECT i.*, l.description AS loan_description, l.priority, l.installments AS n_total, to_char(i.due_date,'YYYY-MM-DD') AS due_s FROM loan_installment i JOIN loan l ON l.id = i.loan_id WHERE l.employee_id = $1 AND i.run_id = $2 ORDER BY i.due_date, i.seq`,
           [employeeId, runId],
         );
-        let ytd: { taxable: string; tax: string };
+        let ytd: YearToDate;
+        const conversions = separatesIn(emp, run["ps"], run["pe"]) ? await this.leaveConversions(tx, employeeId, to, runId) : [];
         try {
           ytd = await this.yearToDate(tx, employeeId, run["ps"], runId);
         } catch (e) {
@@ -840,7 +897,7 @@ export class PayrollService {
         ]);
         let r2;
         try {
-          r2 = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, payItems, secret["salary"]!, ytd);
+          r2 = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, payItems, secret["salary"]!, ytd, conversions);
         } catch (e) {
           if (!(e instanceof EmployeeProblem)) throw e;
           diff(employeeId, "recompute", "computed", e.message);
@@ -895,14 +952,17 @@ export class PayrollService {
         [employeeId, run["pe"]],
       );
       const payItems = await this.payItemsFor(tx, employeeId, run["ps"], run["pe"], null);
+      // final pay (D336): a person whose last day employed falls in this period has every remaining installment of an active loan deducted now
+      const final = separatesIn(emp, run["ps"], run["pe"]);
       const installments = await tx.query(
         `SELECT i.*, l.description AS loan_description, l.priority, l.installments AS n_total, to_char(i.due_date,'YYYY-MM-DD') AS due_s FROM loan_installment i JOIN loan l ON l.id = i.loan_id
-          WHERE l.employee_id = $1 AND l.status = 'active' AND i.status = 'scheduled' AND i.due_date <= $2::date ORDER BY i.due_date, i.seq`,
-        [employeeId, run["pe"]],
+          WHERE l.employee_id = $1 AND l.status = 'active' AND i.status = 'scheduled' AND (i.due_date <= $2::date OR $3::boolean) ORDER BY i.due_date, i.seq`,
+        [employeeId, run["pe"], final],
       );
 
-      // this person's year to date: opening figures from the previous payroll (if loaded) plus locked, paid or posted runs earlier in the same calendar year (D92, D119)
+      // this person's year to date: opening figures from the previous payroll (if loaded) plus locked, paid or posted runs earlier in the same calendar year (D92, D119, D336)
       const ytd = await this.yearToDate(tx, employeeId, run["ps"], null);
+      const conversions = final ? await this.leaveConversions(tx, employeeId, to, run["id"]) : [];
 
       const hash = sha(JSON.stringify({
         ytd,
@@ -912,6 +972,7 @@ export class PayrollService {
         adj: adjustments.map((a) => [a["id"], String(a["amount"]), a["taxable"], a["component_code"] ?? null, a["component_pre_tax"] ?? null]), loans: installments.map((i) => [i["id"], String(i["amount"])]),
         rules: rules.map((r) => [r.code, r.versionId]), allowances: allowanceComps.map((a) => [a.code, a.taxable, a.sortOrder]),
         items: payItems.map((i) => [i["id"], String(i["amount"]), i["code"], i["kind"], i["taxable"], i["pre_tax"], i["sort_order"]]),
+        special: rules.filter((r) => r.special).map((r) => [r.code, r.special]), conv: conversions.map((c) => [c.leaveTypeId, c.unit, c.balance]),
       }));
       if (rowRes["status"] === "computed" && rowRes["input_hash"] === hash) return "skipped";
 
@@ -920,7 +981,7 @@ export class PayrollService {
         { key: "salary", blob: comp["basic_rate_enc"], aad: `employee_compensation.basic_rate_enc.${comp["id"]}` },
       ]);
 
-      const out = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, payItems, secret["salary"]!, ytd);
+      const out = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, payItems, secret["salary"]!, ytd, conversions);
       await tx.query(`DELETE FROM payroll_line WHERE run_employee_id = $1`, [rowRes["id"]]);
       let seq = 0;
       for (const l of out.lines) {
@@ -948,7 +1009,7 @@ export class PayrollService {
   }
 
   /** The pipeline for one person, in memory: attendance, basic pay, earnings, gross, contributions, tax, other deductions, net. */
-  private work(run: Row, group: Row, allRules: ComponentRule[], allowanceComps: AllowanceComp[], emp: Row, comp: Row, days: Array<Record<string, any>>, adjustments: Row[], installments: Row[], payItems: Row[], salary: string, ytd: { taxable: string; tax: string }) {
+  private work(run: Row, group: Row, allRules: ComponentRule[], allowanceComps: AllowanceComp[], emp: Row, comp: Row, days: Array<Record<string, any>>, adjustments: Row[], installments: Row[], payItems: Row[], salary: string, ytd: YearToDate, conversions: LeaveConversion[] = []) {
     type Line = {
       code: string; description: string; kind: string; amount: Decimal; quantity?: Decimal | undefined; rate?: Decimal | undefined; taxable: boolean; preTax: boolean;
       formulaRef?: string | undefined; ruleVersionId?: string | undefined; refType?: string | undefined; refId?: string | undefined;
@@ -979,8 +1040,16 @@ export class PayrollService {
     const monthlyPay = payBasis === "monthly" ? new Decimal(salary) : payBasis === "daily" ? wp.dailyRate.times(comp["daily_rate_factor"]).div(12) : wp.hourlyRate.times(group["hours_per_day"]).times(comp["daily_rate_factor"]).div(12);
     // the last period of a month ends on its last day; the year ends on 31 December; a separation inside the period also closes the year for this person
     const lastDayOfMonth = addDays(addMonths(periodEnd.slice(0, 7) + "-01", 1), -1) === periodEnd;
-    const yearEnd = (periodEnd.slice(5) === "12-31") || (emp["sep_s"] !== null && emp["sep_s"] >= periodStart && emp["sep_s"] <= periodEnd);
-    const rules = allRules.filter((r) => r.applyWhen === "always" || (r.applyWhen === "year_end") === yearEnd);
+    // (D336) "separates here" means the last day employed is in this period: separated_on is the first day no longer employed
+    const separates = separatesIn(emp, periodStart, periodEnd);
+    const yearEnd = (periodEnd.slice(5) === "12-31") || separates;
+    // 13th month components are timed and split by the engine below, not by applyWhen
+    const rules = allRules.filter((r) => !r.special && (r.applyWhen === "always" || (r.applyWhen === "year_end") === yearEnd));
+    const thirteenth = allRules.find((r) => r.special === "thirteenth_month");
+    const thirteenthTaxable = allRules.find((r) => r.special === "thirteenth_month_taxable");
+    // paid in a run whose pay date is in December on or before the 24th (PD 851), in the run that closes the year, and at separation
+    const payDate: string = run["pd"];
+    const thirteenthDue = yearEnd || (payDate.slice(5, 7) === "12" && payDate.slice(8) <= "24");
 
     const vars: Record<string, string | boolean> = {
       monthly_compensation: monthlyPay.toFixed(4), monthly_basic_salary: monthlyPay.toFixed(4), periods_per_month: String(ppm), ytd_taxable_income: ytd.taxable, tax_withheld_ytd: ytd.tax, annual_taxable_income: "0",
@@ -992,6 +1061,7 @@ export class PayrollService {
       ot_minutes_ordinary: String(ot(["ordinary", "special_working"])), ot_minutes_rest_day: String(ot(["rest_day"])), ot_minutes_regular_holiday: String(ot(["regular_holiday"])),
       ot_minutes_special_nonworking: String(ot(["special_nonworking"])), worked_minutes_rest_day: String(worked("rest_day")), worked_minutes_regular_holiday: String(worked("regular_holiday")),
       worked_minutes_special_nonworking: String(worked("special_nonworking")), gross: "0", taxable_income: "0", pre_tax_deductions: "0", is_minimum_wage_earner: Boolean(comp["is_minimum_wage_earner"]),
+      basic_salary_earned_in_year: "0", benefits_total: "0",
     };
 
     const lines: Line[] = [];
@@ -1061,6 +1131,42 @@ export class PayrollService {
     for (const it of items) {
       const l = it.make();
       if (l) earn(l);
+    }
+
+    // 13th month pay (D336): cumulative, so an early December payment and the top-up in the run that closes the year never pay twice.
+    // Due now = the rule's amount on the basic salary earned in the year so far (this period included) less what the year already paid.
+    // The part of the year's 13th month over the exemption ceiling (the second rule) is moved to a taxable line; the money is the same.
+    const flags: Array<Record<string, unknown>> = [];
+    if (thirteenth && thirteenthDue) {
+      const periodBasic = lines.filter((l) => BASIC_CODES.includes(l.code)).reduce((n, l) => n.plus(l.amount), new Decimal(0));
+      vars["basic_salary_earned_in_year"] = Decimal.max(new Decimal(ytd.basic).plus(periodBasic), 0).toFixed(4);
+      const due = round2(Decimal.max(evalRule(thirteenth).minus(ytd.thirteenth), 0));
+      if (due.gt(0)) {
+        let taxablePart = new Decimal(0);
+        if (thirteenthTaxable) {
+          vars["benefits_total"] = new Decimal(ytd.thirteenth).plus(due).toFixed(4);
+          taxablePart = Decimal.min(Decimal.max(evalRule(thirteenthTaxable).minus(ytd.thirteenthTaxed), 0), due);
+        } else {
+          flags.push({ type: "thirteenth_month_ceiling_not_set", message: "No 13th month taxable-part component is active, so all 13th month pay was treated as exempt." });
+        }
+        const exempt = due.minus(taxablePart);
+        if (exempt.gt(0)) earn({ ...ruleLine(thirteenth, thirteenth.name, exempt), taxable: false });
+        if (taxablePart.gt(0)) earn({ ...ruleLine(thirteenthTaxable!, thirteenthTaxable!.name, taxablePart), taxable: true });
+      }
+    }
+
+    // final pay (D336): unused leave of a type marked for conversion, at the daily rate (or the hourly rate for leave counted in hours)
+    if (separates) {
+      for (const c of conversions) {
+        const qty = new Decimal(c.balance);
+        if (qty.lte(0)) continue;
+        const rate = c.unit === "hours" ? wp.hourlyRate : wp.dailyRate;
+        earn({
+          code: "LEAVECONV", description: `Unused ${c.name} converted to cash (${qty.toFixed(2)} ${c.unit})`, kind: "earning", amount: round2(rate.times(qty)), quantity: qty, rate,
+          taxable: true, preTax: false, refType: "leave_type", refId: c.leaveTypeId,
+        });
+      }
+      flags.push({ type: "final_pay", separatedOn: emp["sep_s"], message: "Final pay: every remaining loan installment, the 13th month balance, convertible leave and the year-end tax adjustment are in this run. Check before approving." });
     }
     // a one-off: free text (code ADJ) or a named pay item (its code); a named pre-tax deduction reduces taxable income like a recurring one
     const adjustmentLine = (a: Row): Line => ({
@@ -1151,7 +1257,6 @@ export class PayrollService {
     const outcome = deferToKeepNetPositive(gross, deductions);
     if (outcome.negative) throw new EmployeeProblem(`Net pay would be negative (${money(outcome.net)}) even after deferring loan deductions. Review the adjustments and deductions, then recompute.`);
     const deferredIds = new Set(outcome.deferred.map((x) => x.id));
-    const flags: Array<Record<string, unknown>> = [];
     for (const x of loanLines) {
       if (deferredIds.has(x.line.refId!)) flags.push({ type: "deferred_deduction", refType: "loan_installment", refId: x.line.refId, description: x.line.description, amount: money(x.line.amount) });
       else lines.push(x.line);
@@ -1170,19 +1275,25 @@ export class PayrollService {
    * plus the locked, paid or posted runs of this system earlier in the same calendar year. Opening figures that already cover the start
    * of this period would count the same pay twice, so that is a problem with this person's pay, not something to guess at.
    */
-  private async yearToDate(tx: Tx, employeeId: string, periodStart: string, excludeRunId: string | null): Promise<{ taxable: string; tax: string }> {
+  private async yearToDate(tx: Tx, employeeId: string, periodStart: string, excludeRunId: string | null): Promise<YearToDate> {
     const [row] = await tx.query(
       `SELECT COALESCE(SUM(CASE WHEN l.taxable THEN l.amount ELSE 0 END) - SUM(CASE WHEN l.pre_tax THEN l.amount ELSE 0 END), 0) AS taxable,
-              COALESCE(SUM(CASE WHEN l.kind = 'tax' THEN l.amount ELSE 0 END), 0) AS tax
+              COALESCE(SUM(CASE WHEN l.kind = 'tax' THEN l.amount ELSE 0 END), 0) AS tax,
+              COALESCE(SUM(CASE WHEN l.component_code = ANY($4::text[]) THEN l.amount ELSE 0 END), 0) AS basic,
+              COALESCE(SUM(CASE WHEN c.special IS NOT NULL THEN l.amount ELSE 0 END), 0) AS thirteenth,
+              COALESCE(SUM(CASE WHEN c.special = 'thirteenth_month_taxable' THEN l.amount ELSE 0 END), 0) AS thirteenth_taxed
          FROM payroll_line l JOIN payroll_run r ON r.id = l.run_id
+         LEFT JOIN pay_component c ON c.code = l.component_code AND c.deleted_at IS NULL
         WHERE l.employee_id = $1 AND r.status IN ('locked', 'paid', 'posted') AND r.period_end >= date_trunc('year', $2::date) AND r.period_end < $2::date
           AND ($3::uuid IS NULL OR r.id <> $3)`,
-      [employeeId, periodStart, excludeRunId],
+      [employeeId, periodStart, excludeRunId, BASIC_CODES],
     );
     let taxable = new Decimal(row?.["taxable"] ?? 0);
     let tax = new Decimal(row?.["tax"] ?? 0);
+    let basic = new Decimal(row?.["basic"] ?? 0);
+    let thirteenth = new Decimal(row?.["thirteenth"] ?? 0);
     const [open] = await tx.query(
-      `SELECT taxable_income, tax_withheld, to_char(through_date,'YYYY-MM-DD') AS thr FROM payroll_opening_ytd
+      `SELECT taxable_income, tax_withheld, basic_earned, thirteenth_paid, to_char(through_date,'YYYY-MM-DD') AS thr FROM payroll_opening_ytd
         WHERE employee_id = $1 AND tax_year = extract(year FROM $2::date)::int AND deleted_at IS NULL`,
       [employeeId, periodStart],
     );
@@ -1192,8 +1303,25 @@ export class PayrollService {
       }
       taxable = taxable.plus(open["taxable_income"]);
       tax = tax.plus(open["tax_withheld"]);
+      basic = basic.plus(open["basic_earned"] ?? 0);
+      thirteenth = thirteenth.plus(open["thirteenth_paid"] ?? 0);
     }
-    return { taxable: taxable.toFixed(4), tax: tax.toFixed(4) };
+    return { taxable: taxable.toFixed(4), tax: tax.toFixed(4), basic: basic.toFixed(4), thirteenth: thirteenth.toFixed(4), thirteenthTaxed: new Decimal(row?.["thirteenth_taxed"] ?? 0).toFixed(4) };
+  }
+
+  /**
+   * Final pay (D336): the unused balance, on the last day employed, of each leave type marked "convert to cash at separation". A
+   * conversion this run already wrote at its lock is left out, so a locked run's check recomputes the same figure.
+   */
+  private async leaveConversions(tx: Tx, employeeId: string, lastEmployed: string, runId: string): Promise<LeaveConversion[]> {
+    const rows = await tx.query(
+      `SELECT t.id, t.name, t.unit, SUM(l.days) AS bal FROM leave_type t
+         JOIN leave_ledger l ON l.leave_type_id = t.id AND l.employee_id = $1 AND l.effective_date <= $2::date AND NOT (l.ref_type = 'payroll_run' AND l.ref_id = $3::uuid)
+        WHERE t.convert_on_separation AND t.deleted_at IS NULL
+        GROUP BY t.id, t.name, t.unit HAVING SUM(l.days) > 0 ORDER BY t.name, t.id`,
+      [employeeId, lastEmployed, runId],
+    );
+    return rows.map((r) => ({ leaveTypeId: r["id"], name: r["name"], unit: r["unit"], balance: new Decimal(r["bal"]).toFixed(2) }));
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -1226,7 +1354,7 @@ export class PayrollService {
       );
       const errors: Array<{ row: number; employeeNo: string; message: string }> = [];
       const seen = new Set<string>();
-      const plan: Array<{ employeeId: string; taxYear: number; through: string; taxable: string; tax: string }> = [];
+      const plan: Array<{ employeeId: string; taxYear: number; through: string; taxable: string; tax: string; basic: string | null; thirteenth: string | null }> = [];
       v.rows.forEach((r, i) => {
         const bad = (message: string) => void errors.push({ row: i + 1, employeeNo: r.employeeNo, message });
         const employeeId = idOf.get(r.employeeNo.toLowerCase());
@@ -1235,11 +1363,15 @@ export class PayrollService {
         if (!isDate(r.throughDate)) return bad("throughDate must be a real date like 2025-11-30.");
         if (Number(r.throughDate.slice(0, 4)) !== r.taxYear) return bad("throughDate must fall in the tax year.");
         if (!AMOUNT.test(r.taxableIncome) || !AMOUNT.test(r.taxWithheld)) return bad("taxableIncome and taxWithheld must be amounts of 0 or more with at most 4 decimals, written as text like 600000.00.");
+        for (const [name, val] of [["basicEarned", r.basicEarned], ["thirteenthPaid", r.thirteenthPaid]] as const) {
+          if (val !== undefined && val !== "" && !AMOUNT.test(val)) return bad(`${name} must be an amount of 0 or more with at most 4 decimals, or left empty.`);
+        }
         const key = `${employeeId}|${r.taxYear}`;
         if (seen.has(key)) return bad("This person and tax year appear more than once in the file.");
         seen.add(key);
         if (locked.has(key)) return bad("This person already has a locked payroll run in that tax year, so opening figures can no longer be added or changed (their locked result depends on them).");
-        plan.push({ employeeId, taxYear: r.taxYear, through: r.throughDate, taxable: new Decimal(r.taxableIncome).toFixed(4), tax: new Decimal(r.taxWithheld).toFixed(4) });
+        const opt = (x: string | undefined) => (x === undefined || x === "" ? null : new Decimal(x).toFixed(4));
+        plan.push({ employeeId, taxYear: r.taxYear, through: r.throughDate, taxable: new Decimal(r.taxableIncome).toFixed(4), tax: new Decimal(r.taxWithheld).toFixed(4), basic: opt(r.basicEarned), thirteenth: opt(r.thirteenthPaid) });
       });
       if (errors.length > 0) throw fail(422, "opening_ytd_invalid", `${errors.length} row(s) cannot be loaded; nothing was loaded.`, { errors });
 
@@ -1252,8 +1384,8 @@ export class PayrollService {
         if (dryRun) continue;
         if (old.length > 0) await tx.query(`UPDATE payroll_opening_ytd SET deleted_at = $2, updated_by = $3 WHERE id = $1`, [old[0]!["id"], this.d.clock.now(), principal.userId]);
         await tx.query(
-          `INSERT INTO payroll_opening_ytd (id, tenant_id, employee_id, tax_year, through_date, taxable_income, tax_withheld, source, created_by) VALUES ($1,$2,$3,$4,$5::date,$6,$7,$8,$9)`,
-          [newId(), tenantId, p.employeeId, p.taxYear, p.through, p.taxable, p.tax, v.source, principal.userId],
+          `INSERT INTO payroll_opening_ytd (id, tenant_id, employee_id, tax_year, through_date, taxable_income, tax_withheld, basic_earned, thirteenth_paid, source, created_by) VALUES ($1,$2,$3,$4,$5::date,$6,$7,$8,$9,$10,$11)`,
+          [newId(), tenantId, p.employeeId, p.taxYear, p.through, p.taxable, p.tax, p.basic, p.thirteenth, v.source, principal.userId],
         );
         await recordAudit(tx, {
           tenantId, action: "payroll_opening_ytd.load", entity: "employee", entityId: p.employeeId, actorUserId: principal.userId, reason: v.source,
@@ -1264,6 +1396,18 @@ export class PayrollService {
     });
   }
 
+  /**
+   * The same import from a CSV file (D336): the header names the columns (employee_no, tax_year, through_date, taxable_income, tax_withheld,
+   * and optionally basic_earned, thirteenth_paid), in any order; commas or semicolons; quoted fields; amounts may carry thousands commas
+   * inside quotes. A row that cannot be read is named with its line number and nothing is loaded.
+   */
+  async importOpeningYtdCsv(tenantId: string, principal: Principal, input: unknown): Promise<{ dryRun: boolean; rows: number; created: number; replaced: number }> {
+    this.need(principal, tenantId, "payroll.manage");
+    const v = parseWith(z.object({ source: z.string().trim().min(3).max(200), dryRun: z.boolean().optional(), csv: z.string().min(1).max(2_000_000) }).strict(), input);
+    const rows = parseOpeningYtdCsv(v.csv);
+    return this.importOpeningYtd(tenantId, principal, { source: v.source, ...(v.dryRun !== undefined ? { dryRun: v.dryRun } : {}), rows });
+  }
+
   async listOpeningYtd(tenantId: string, principal: Principal, o: { taxYear?: unknown; employeeId?: unknown }): Promise<{ items: Array<Record<string, unknown>> }> {
     this.need(principal, tenantId, "payroll.read");
     const year = o.taxYear === undefined || o.taxYear === "" ? null : Number(o.taxYear);
@@ -1271,7 +1415,7 @@ export class PayrollService {
     if (o.employeeId !== undefined && o.employeeId !== "" && !isUuid(o.employeeId)) throw fail(400, "validation_error", "Invalid request: employeeId is not valid.");
     const rows = await this.d.db.withTenant(tenantId, (tx) =>
       tx.query(
-        `SELECT o.employee_id, e.employee_no, o.tax_year, to_char(o.through_date,'YYYY-MM-DD') AS thr, o.taxable_income, o.tax_withheld, o.source, o.created_at
+        `SELECT o.employee_id, e.employee_no, o.tax_year, to_char(o.through_date,'YYYY-MM-DD') AS thr, o.taxable_income, o.tax_withheld, o.basic_earned, o.thirteenth_paid, o.source, o.created_at
            FROM payroll_opening_ytd o JOIN employee e ON e.id = o.employee_id
           WHERE o.deleted_at IS NULL AND ($1::int IS NULL OR o.tax_year = $1) AND ($2::uuid IS NULL OR o.employee_id = $2)
           ORDER BY e.employee_no, o.tax_year`,
@@ -1281,7 +1425,9 @@ export class PayrollService {
     return {
       items: rows.map((r) => ({
         employeeId: r["employee_id"], employeeNo: r["employee_no"], taxYear: r["tax_year"], throughDate: r["thr"],
-        taxableIncome: new Decimal(r["taxable_income"]).toFixed(4), taxWithheld: new Decimal(r["tax_withheld"]).toFixed(4), source: r["source"], loadedAt: r["created_at"],
+        taxableIncome: new Decimal(r["taxable_income"]).toFixed(4), taxWithheld: new Decimal(r["tax_withheld"]).toFixed(4),
+        basicEarned: r["basic_earned"] === null ? null : new Decimal(r["basic_earned"]).toFixed(4), thirteenthPaid: r["thirteenth_paid"] === null ? null : new Decimal(r["thirteenth_paid"]).toFixed(4),
+        source: r["source"], loadedAt: r["created_at"],
       })),
     };
   }

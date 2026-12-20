@@ -28,6 +28,8 @@ x-app-env: &app-env
   # Reading network time clocks by IP address (D326): off unless "true"; the server connects only inside these ranges (default: private LAN ranges)
   DEVICE_PULL_ENABLED: ${DEVICE_PULL_ENABLED:-false}
   DEVICE_PULL_ALLOWED_CIDRS: ${DEVICE_PULL_ALLOWED_CIDRS:-}
+  # Client sign-off of statutory rules (D336): only for a deployment in the client's own cloud
+  CLIENT_RULE_SIGNOFF: ${CLIENT_RULE_SIGNOFF:-false}
   # Sign in with Microsoft / Google (D324): taken from your shell or .env; empty means the buttons stay hidden
   SSO_REDIRECT_URI: ${SSO_REDIRECT_URI:-}
   SSO_APP_REDIRECT_URI: ${SSO_APP_REDIRECT_URI:-}

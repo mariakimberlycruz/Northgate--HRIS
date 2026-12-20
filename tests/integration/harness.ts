@@ -98,7 +98,7 @@ export interface TestContext {
   close(): Promise<void>;
 }
 
-export async function createTestContext(opts: { seatCounter?: ActiveSeatCounter; webhookTransport?: WebhookTransport; http?: HttpOptions; storage?: StorageAdapter; noEmail?: boolean; sso?: SsoConfig } = {}): Promise<TestContext> {
+export async function createTestContext(opts: { seatCounter?: ActiveSeatCounter; webhookTransport?: WebhookTransport; http?: HttpOptions; storage?: StorageAdapter; noEmail?: boolean; sso?: SsoConfig; clientRuleSignoff?: boolean } = {}): Promise<TestContext> {
   const clock = new FakeClock();
   // a live store (Azurite, SeaweedFS) may stand in for the fake in a test that says so; ctx.storage is then that store
   const storage = (opts.storage as FakeStorage | undefined) ?? new FakeStorage();
@@ -121,6 +121,7 @@ export async function createTestContext(opts: { seatCounter?: ActiveSeatCounter;
     allowLocalWebhookTargets: true,
     webhookLagMs: 0,
     ...(opts.sso ? { sso: opts.sso } : {}),
+    clientRuleSignoff: opts.clientRuleSignoff ?? false,
   });
   const app = await createApp(services, opts.http ?? {});
   await app.listen(0, "127.0.0.1");

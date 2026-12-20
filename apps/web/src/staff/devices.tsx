@@ -132,6 +132,7 @@ const SETUP_GUIDE: Record<string, { title: string; get: string[]; steps: string[
       "On the device open Menu > Comm. > Ethernet and note its IP address. Give it a fixed address if you can. Also note the port, usually 4370.",
       "Make sure this server can reach that address: same office network or VPN. Ask IT if you are not sure.",
       "Fill in this form with the label, the IP address and the port. Choose whether to read it on a schedule or only when you press Pull now.",
+      "Press Test connection. It reaches the device, asks how many records it holds and disconnects. It reads no scans and saves nothing, so it is safe to repeat until it says Connected.",
       "Press Add device, then Pull now on the device row to test. The result shows how many scans were read.",
       "If it says pulling is switched off, IT must turn it on for the server and list the address ranges it may connect to (settings DEVICE_PULL_ENABLED and DEVICE_PULL_ALLOWED_CIDRS).",
     ],
@@ -559,6 +560,22 @@ function DeviceForm({ device, onClose, onDone }: { device: Device | null; onClos
       }
     : {};
   const [guide, setGuide] = useState(false);
+  // "Test connection": tries the address typed here (before it is saved); reads no scans and saves nothing
+  const [testing, setTesting] = useState(false);
+  const [tested, setTested] = useState<{ ok: boolean; message: string } | null>(null);
+  const addressOk = host.trim() !== "" && Number.isInteger(portN) && portN >= 1 && portN <= 65535;
+  const testConnection = async () => {
+    setTesting(true);
+    setTested(null);
+    try {
+      const r = await request<{ ok: boolean; message: string }>("POST", "/v1/attendance/devices/test-connection", { host: host.trim(), port: portN });
+      setTested({ ok: r.ok, message: r.message });
+    } catch (e) {
+      setTested({ ok: false, message: e instanceof Error ? e.message : "The test could not be run." });
+    } finally {
+      setTesting(false);
+    }
+  };
   const act = useAction();
   const minutes = hoursToMinutes(offset);
   const title = device ? "Edit device" : "Add device";
@@ -656,14 +673,28 @@ function DeviceForm({ device, onClose, onDone }: { device: Device | null; onClos
                 <TextField
                   label="IP address"
                   value={host}
-                  onChange={setHost}
+                  onChange={(v) => {
+                    setHost(v);
+                    setTested(null);
+                  }}
                   hint="The device's address on the network, like 192.168.1.50. Names are not accepted, and the server connects only to the address ranges its administrator allows"
                   autoComplete="off"
                   required
                   maxLength={15}
                   inputMode="decimal"
                 />
-                <TextField label="Port" value={port} onChange={setPort} hint="4370 on most time clocks" inputMode="numeric" required maxLength={5} />
+                <TextField label="Port" value={port} onChange={(v) => { setPort(v); setTested(null); }} hint="4370 on most time clocks" inputMode="numeric" required maxLength={5} />
+                <div className="row">
+                  <button type="button" onClick={() => void testConnection()} disabled={testing || !addressOk}>
+                    {testing ? "Testing..." : "Test connection"}
+                  </button>
+                </div>
+                {tested ? (
+                  <p role={tested.ok ? "status" : "alert"} className={tested.ok ? "note note-ok" : "note note-error"}>
+                    {tested.ok ? "Connected. " : "Not connected. "}
+                    {tested.message.replace(/^Connected\.\s*/, "")}
+                  </p>
+                ) : null}
                 <SelectField
                   label="Read it automatically"
                   value={pullOn ? "yes" : "no"}

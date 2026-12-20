@@ -8,7 +8,7 @@ import { addDaysTo, localDate, toAbs } from "./compute.js";
 import { MAX_FILE_BYTES, parsePunchFile, type PunchFileResult } from "./punchfile.js";
 import { pullHostProblem, type PullConfig } from "./pull-config.js";
 import { CsvError, parseCsv } from "@northgate/platform-hr";
-import { readZkAttendance, type ZkOptions, type ZkScan } from "./zk.js";
+import { probeZk, readZkAttendance, type ZkOptions, type ZkProbe, type ZkScan } from "./zk.js";
 import type { AttendanceService } from "./service.js";
 
 // Biometric devices that push punches over the ZKTeco ADMS protocol (D317). HR registers each device by serial number and gives each person
@@ -174,7 +174,15 @@ export interface BiometricDeps {
   clock: Clock;
   attendance: AttendanceService;
   /** Pulling from devices by IP (D326). Absent or disabled: devices can be set up, but nothing connects out. `read` is replaceable for tests. */
-  pull?: { config: PullConfig; read?: (o: ZkOptions) => Promise<ZkScan[]> };
+  pull?: { config: PullConfig; read?: (o: ZkOptions) => Promise<ZkScan[]>; probe?: (o: ZkOptions) => Promise<ZkProbe> };
+}
+
+/** The answer to "Test connection": whether the device answered, in words, and how many records it says it holds. */
+export interface ConnectionTest {
+  ok: boolean;
+  message: string;
+  records: number | null;
+  ms: number;
 }
 
 /** What a pull (or its dry run) read and did. */
@@ -739,6 +747,46 @@ export class BiometricDeviceService {
       await note("error", e instanceof Error ? e.message : String(e));
       throw e;
     }
+  }
+
+  /**
+   * HR: try the address and port on the device form before saving it (or an existing device when no address is typed). Connects, says hello, asks
+   * how many records the device holds and disconnects: no scan is read and nothing is saved. A device that cannot be reached is an answer
+   * ({ ok: false, message }), not an error; a switched-off server or an address this server may not use is refused with the reason.
+   */
+  async testConnection(tenantId: string, principal: Principal, input: unknown): Promise<ConnectionTest> {
+    this.manager(principal, tenantId);
+    const v = parse(z.object({ deviceId: z.string().optional(), host: z.string().max(45).optional(), port: z.number().int().min(1).max(65535).optional() }).strict(), input);
+    let host = v.host?.trim();
+    let port = v.port;
+    let deviceId: string | null = null;
+    if (v.deviceId !== undefined) {
+      if (!isUuid(v.deviceId)) throw notFound("Device");
+      const [dev] = await this.d.db.withTenant(tenantId, (tx) => tx.query(`SELECT id, host, port FROM biometric_device WHERE id = $1 AND deleted_at IS NULL`, [v.deviceId]));
+      if (!dev) throw notFound("Device");
+      deviceId = dev["id"] as string;
+      host = host || ((dev["host"] as string | null) ?? undefined);
+      port = port ?? (dev["port"] as number);
+    }
+    const cfg = this.d.pull?.config;
+    if (!cfg?.enabled) throw fail(409, "pull_off", "Pulling from devices is switched off on this server. The administrator turns it on (DEVICE_PULL_ENABLED).");
+    if (!host) throw fail(422, "host_required", "Enter the device's IP address first.");
+    const problem = pullHostProblem(host, cfg);
+    if (problem) throw fail(422, "host_not_allowed", problem);
+    const at = port ?? 4370;
+    const probe = this.d.pull?.probe ?? probeZk;
+    const started = Date.now();
+    let result: ConnectionTest;
+    try {
+      const r = await probe({ host, port: at, timeoutMs: 5000 });
+      result = { ok: true, message: r.records === null ? "Connected. The device did not say how many records it holds." : `Connected. The device holds ${r.records} attendance records.`, records: r.records, ms: Date.now() - started };
+    } catch (e) {
+      result = { ok: false, message: e instanceof Error ? e.message : "The device could not be reached.", records: null, ms: Date.now() - started };
+    }
+    await this.d.db.withTenant(tenantId, (tx) =>
+      recordAudit(tx, { tenantId, action: "biometric_device.test_connection", entity: "biometric_device", entityId: deviceId ?? tenantId, actorUserId: principal.userId, after: { host, port: at, ok: result.ok }, occurredAt: this.d.clock.now() }),
+    );
+    return result;
   }
 
   /** HR: read this device now (or, with dryRun, only see what a read would do). */
