@@ -9,7 +9,7 @@ import { authorize, type Principal } from "@northgate/platform-identity";
 import type { FieldCipher } from "@northgate/platform-tenant";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
 import { loadDocumentSettings, renderPdf } from "@northgate/platform-pdf";
-import { parseCsv, renderBankFile, toCsv, validateLayout, type BankRecord } from "./files.js";
+import { parseCsv, renderBankFile, renderRemittance, toCsv, validateLayout, validateRemitLayout, type BankRecord, type RemitRecord } from "./files.js";
 import { payslipSpec } from "./payslip.js";
 import { payslipPassword, protectPdf } from "@northgate/platform-pdf";
 
@@ -50,7 +50,8 @@ const view = (r: Row): OutputView => ({
 const templateInput = z.object({ code: z.string().regex(/^[A-Z][A-Z0-9_]{0,15}$/), name: z.string().trim().min(1).max(100), layout: z.unknown() }).strict();
 const mappingInput = z.object({ code: z.string().regex(/^[A-Z][A-Z0-9_]{0,15}$/), account: z.string().trim().min(1).max(50), counterAccount: z.string().trim().min(1).max(50).optional() }).strict();
 const bankInput = z.object({ templateCode: z.string() }).strict();
-const remitInput = z.object({ agency: z.enum(["sss", "philhealth", "pagibig"]), month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }).strict();
+const remitInput = z.object({ agency: z.enum(["sss", "philhealth", "pagibig"]), month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), layoutCode: z.string().max(16).optional() }).strict();
+const remitLayoutInput = z.object({ code: z.string().regex(/^[A-Z][A-Z0-9_]{0,15}$/), name: z.string().trim().min(1).max(100), agency: z.enum(["sss", "philhealth", "pagibig"]), layout: z.unknown() }).strict();
 const birInput = z.discriminatedUnion("form", [
   z.object({ form: z.literal("1601C"), month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }).strict(),
   z.object({ form: z.literal("1604C"), year: z.string().regex(/^\d{4}$/) }).strict(),
@@ -110,6 +111,27 @@ export class PayrollOutputsService {
       await recordAudit(tx, { tenantId, action: "bank_file_template.create", entity: "bank_file_template", entityId: id, actorUserId: principal.userId, after: { code: v.code, format: layout.format }, occurredAt: this.d.clock.now() });
       return { id };
     });
+  }
+
+  /** D338: an agency's remittance file, described by the company (columns, separator, header and total rows, formats). Saving a code again replaces it. */
+  async saveRemitLayout(tenantId: string, principal: Principal, input: unknown): Promise<{ id: string }> {
+    this.need(principal, tenantId, "payroll.manage");
+    const v = parse(remitLayoutInput, input);
+    const layout = validateRemitLayout(v.layout);
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const [old] = await tx.query(`SELECT id FROM remittance_layout WHERE code = $1 AND deleted_at IS NULL FOR UPDATE`, [v.code]);
+      if (old) await tx.query(`UPDATE remittance_layout SET deleted_at = $2, updated_by = $3 WHERE id = $1`, [old["id"], this.d.clock.now(), principal.userId]);
+      const id = newId();
+      await tx.query(`INSERT INTO remittance_layout (id, tenant_id, code, name, agency, layout, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [id, tenantId, v.code, v.name, v.agency, JSON.stringify(layout), principal.userId]);
+      await recordAudit(tx, { tenantId, action: "remittance_layout.save", entity: "remittance_layout", entityId: id, actorUserId: principal.userId, after: { code: v.code, agency: v.agency, columns: layout.columns.length, replaced: Boolean(old) }, occurredAt: this.d.clock.now() });
+      return { id };
+    });
+  }
+
+  async listRemitLayouts(tenantId: string, principal: Principal): Promise<{ items: Array<Record<string, unknown>> }> {
+    this.need(principal, tenantId, "payroll.read", "payroll.manage");
+    const rows = await this.d.db.withTenant(tenantId, (tx) => tx.query(`SELECT id, code, name, agency, layout, active FROM remittance_layout WHERE deleted_at IS NULL ORDER BY agency, code`));
+    return { items: rows.map((r) => ({ id: r["id"], code: r["code"], name: r["name"], agency: r["agency"], layout: r["layout"], active: r["active"] })) };
   }
 
   async listBankTemplates(tenantId: string, principal: Principal): Promise<{ items: Array<Record<string, unknown>> }> {
@@ -499,7 +521,16 @@ export class PayrollOutputsService {
         e[part] = e[part].plus(l["amount"]);
         byEmp.set(l["employee_id"], e);
       }
-      const emps = await tx.query(`SELECT id, employee_no, first_name, middle_name, last_name, ${idField[1]} AS enc FROM employee WHERE id = ANY($1::uuid[]) ORDER BY employee_no`, [[...byEmp.keys()]]);
+      const emps = await tx.query(`SELECT id, employee_no, first_name, middle_name, last_name, to_char(birth_date,'YYYY-MM-DD') AS birth_s, ${idField[1]} AS enc FROM employee WHERE id = ANY($1::uuid[]) ORDER BY employee_no`, [[...byEmp.keys()]]);
+      // D338: written in the company's layout for this agency when one is chosen
+      let layoutRow: Row | undefined;
+      if (v.layoutCode !== undefined) {
+        [layoutRow] = await tx.query(`SELECT * FROM remittance_layout WHERE code = $1 AND deleted_at IS NULL`, [v.layoutCode]);
+        if (!layoutRow) throw fail(404, "layout_not_found", `There is no remittance layout "${v.layoutCode}".`);
+        if (layoutRow["agency"] !== v.agency) throw fail(409, "layout_agency_mismatch", `Layout ${v.layoutCode} is for ${String(layoutRow["agency"]).toUpperCase()}, not ${v.agency.toUpperCase()}.`);
+        if (!layoutRow["active"]) throw fail(409, "layout_inactive", "That remittance layout is not active.");
+      }
+      const records: RemitRecord[] = [];
       const head = ["employee_no", "name", `${v.agency}_no`, "employee_share", "employer_share", ...(v.agency === "sss" ? ["ec"] : []), "total"];
       const body: string[][] = [];
       let tEe = D(0); let tEr = D(0); let tEc = D(0);
@@ -507,9 +538,14 @@ export class PayrollOutputsService {
         const a = byEmp.get(e["id"])!;
         const number = e["enc"] ? (await this.d.sensitive.read(tx, { principal, reason: `${v.agency} remittance data for ${v.month}` }, { entity: "employee", entityId: e["id"] }, [{ key: idField[0], blob: e["enc"], aad: `employee.${idField[1]}.${e["id"]}` }]))[idField[0]]! : "";
         body.push([e["employee_no"], personName(e), number, m2(a.employee), m2(a.employer), ...(v.agency === "sss" ? [m2(a.ec)] : []), m2(a.employee.plus(a.employer).plus(a.ec))]);
+        records.push({ employee_no: e["employee_no"], last_name: e["last_name"], first_name: e["first_name"], middle_name: e["middle_name"] ?? "", birth_date: e["birth_s"] ?? "", agency_no: number, employee_share: a.employee, employer_share: a.employer, ec: a.ec });
         tEe = tEe.plus(a.employee); tEr = tEr.plus(a.employer); tEc = tEc.plus(a.ec);
       }
       const total = ["TOTAL", "", "", m2(tEe), m2(tEr), ...(v.agency === "sss" ? [m2(tEc)] : []), m2(tEe.plus(tEr).plus(tEc))];
+      if (layoutRow) {
+        const text = renderRemittance(validateRemitLayout(layoutRow["layout"]), v.month, records);
+        return this.store(tx, tenantId, principal, { runId: null, kind: "remittance", label: `${v.agency.toUpperCase()} remittance ${v.month} (${layoutRow["code"]} layout)`, contentType: "text/csv", bytes: Buffer.from(text, "utf8"), params: { agency: v.agency, month: v.month, employees: records.length, runs: runs.length, layout: layoutRow["code"] } });
+      }
       return this.store(tx, tenantId, principal, { runId: null, kind: "remittance", label: `${v.agency.toUpperCase()} remittance data ${v.month} (not the agency layout)`, contentType: "text/csv", bytes: Buffer.from(toCsv([head, ...body, total]), "utf8"), params: { agency: v.agency, month: v.month, employees: body.length, runs: runs.length } });
     });
   }

@@ -118,7 +118,7 @@ export function ApprovalsInboxPage({ instance }: { instance?: string | null } = 
     if (t.entityType === "leave_request" && d?.leave[t.entityId]) {
       const r = d.leave[t.entityId]!;
       const who = name.get(r.employeeId) ?? "A team member";
-      const what = `${fmtRange(r.startDate, r.endDate)}, ${leaveAmount(r.days, r.unit)}${r.startTime && r.endTime ? `, ${r.startTime} to ${r.endTime}` : ""}`;
+      const what = `${fmtRange(r.startDate, r.endDate)}, ${leaveAmount(r.days, r.unit)}${r.startTime && r.endTime ? `, ${r.startTime} to ${r.endTime}` : ""}${r.filedLate ? ` · filed late (${r.lateDays ?? 0} day${r.lateDays === 1 ? "" : "s"} after it began)` : ""}`;
       return { who, kind: "leave", title: `${who}: ${r.leaveType} leave`, what: `${r.leaveType} leave · ${what}`, reason: r.reason ?? null, lines: [what], ...(r.attachments?.length ? { files: r.attachments } : {}) };
     }
     if (t.entityType === "overtime_request" && d?.overtime[t.entityId]) {

@@ -1,7 +1,7 @@
 import { createKms, type EmailAdapter, type KmsAdapter, type KmsOptions, type KmsProvider, type ScanAdapter, type StorageAdapter } from "@northgate/platform-adapters";
 import { AuditChainVerifier, AuditViewer, SensitiveReader } from "@northgate/platform-audit";
 import { Db, systemClock, type Clock } from "@northgate/platform-db";
-import { CoeService, DocumentService, DocumentSettingsService } from "@northgate/platform-documents";
+import { CoeService, DocumentService, DocumentSettingsService, RuleSourceService } from "@northgate/platform-documents";
 import { AttendanceService, BiometricDeviceService, pullConfigFromEnv } from "@northgate/platform-attendance";
 import { LeaveService } from "@northgate/platform-leave";
 import { IntegrationService, type WebhookTransport } from "@northgate/platform-integration";
@@ -10,7 +10,7 @@ import { PerformanceService } from "@northgate/platform-performance";
 import { PortalService } from "@northgate/platform-portal";
 import { ReportingService } from "@northgate/platform-reporting";
 import { CountryPackService, RuleService } from "@northgate/platform-rules";
-import { EmployeeImportService, EmployeeService, ErasureLedger, OrgImportService, OrgService, PgOrgResolver, PrivacyServices, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
+import { EmployeeImportService, EmployeeService, ErasureLedger, HrPolicyService, OrgImportService, OrgService, PgOrgResolver, PrivacyServices, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
 import { AccessService, AuthService, EmployeeAccountService, InvitationMailer, ProvisioningService, RoleService, SessionService, SsoService, TokenService, UserService, type SsoConfig } from "@northgate/platform-identity";
 import { OutboxService } from "@northgate/platform-jobs";
 import { MailSettingsService, NotificationService } from "@northgate/platform-notifications";
@@ -79,6 +79,8 @@ export interface Services {
   notifications: NotificationService;
   org: OrgService;
   employees: EmployeeService;
+  /** D338: HR policy settings, probation, rest warnings, OJT. */
+  hrPolicy: HrPolicyService;
   privacy: PrivacyServices;
   invitations: InvitationMailer;
   privacySweeper: PrivacySweeper;
@@ -87,6 +89,8 @@ export interface Services {
   /** The organization upload and download (D208). */
   orgImport: OrgImportService;
   documents: DocumentService;
+  /** D337: official documents behind statutory rules, uploaded for sign-off. */
+  ruleSources: RuleSourceService;
   documentSettings: DocumentSettingsService;
   coe: CoeService;
   rules: RuleService;
@@ -157,6 +161,7 @@ export function buildServices(o: ServicesOptions): Services {
     notifications: new NotificationService(db, clock, outbox, o.email ?? null, { mailFor: (t) => mailSettings.mailFor(t), appBaseUrl: o.webBaseUrl ?? "http://localhost:5173", payslipFile: (t, r, e, u) => payrollOutputs.payslipForEmail(t, r, e, u) }),
     org: new OrgService(db, clock),
     employees,
+    hrPolicy: new HrPolicyService({ db, clock, outbox }),
     privacy,
     invitations: new InvitationMailer(o.invitationMail ?? null, o.webBaseUrl ?? "http://localhost:5173", (t) => mailSettings.mailFor(t)),
     privacyLedger: privacy.ledger,
@@ -164,6 +169,7 @@ export function buildServices(o: ServicesOptions): Services {
     imports: new EmployeeImportService(db, clock, employees, attendance, new OrgService(db, clock), workflow),
     orgImport: new OrgImportService(db, clock, new OrgService(db, clock), employees),
     documents: new DocumentService({ db, clock, cipher, outbox, storage: o.storage ?? null, scanner: o.scanner ?? null, secret: o.jwtSecret }),
+    ruleSources: new RuleSourceService({ db, clock, cipher, storage: o.storage ?? null, scanner: o.scanner ?? null }),
     documentSettings: new DocumentSettingsService({ db, clock }),
     coe: new CoeService({ db, clock, cipher, sensitive, storage: o.storage ?? null, scanner: o.scanner ?? null }),
     rules,

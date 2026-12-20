@@ -550,7 +550,7 @@ export function LeavePage({ me, initialType }: { me: Me; initialType?: string })
       kind: "leave",
       sortDate: r.startDate,
       when: fmtRange(r.startDate, r.endDate),
-      what: `${r.leaveType} · ${r.startTime && r.endTime ? `${r.startTime} to ${r.endTime}` : (PART[r.dayPart] ?? "whole day")} · ${leaveAmount(r.days, r.unit)}`,
+      what: `${r.leaveType} · ${r.startTime && r.endTime ? `${r.startTime} to ${r.endTime}` : (PART[r.dayPart] ?? "whole day")} · ${leaveAmount(r.days, r.unit)}${r.filedLate ? " · filed late" : ""}`,
       reason: r.reason,
       ...(r.attachments?.length ? { files: r.attachments } : {}),
       status: r.status,

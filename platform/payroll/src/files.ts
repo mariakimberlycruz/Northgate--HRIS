@@ -212,3 +212,99 @@ export function renderBankFile(layout: BankLayout, ctx: BankContext, records: Ba
   }
   return { text: out.join(eol) + eol, total };
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Remittance layouts (D338): the company describes an agency's file and the remittance data is written in it. No agency layout is built in;
+// the payroll officer copies the agency's current specification into a layout. Pure: no I/O, no statutory figure.
+// ---------------------------------------------------------------------------------------------------------------------
+
+export const REMIT_FIELDS = [
+  "employee_no", "last_name", "first_name", "middle_name", "middle_initial", "full_name", "birth_date", "agency_no",
+  "employee_share", "employer_share", "ec", "total", "month",
+] as const;
+export type RemitField = (typeof REMIT_FIELDS)[number];
+
+export const remitLayoutSchema = z
+  .object({
+    delimiter: z.enum([",", ";", "\t", "|"]).default(","),
+    header: z.boolean().default(true),
+    totalRow: z.boolean().default(false),
+    upperCase: z.boolean().default(false),
+    /** How the month is written in a "month" column; how a birth date is written. */
+    monthFormat: z.enum(["YYYY-MM", "YYYYMM", "MMYYYY", "MM/YYYY"]).default("YYYY-MM"),
+    dateFormat: z.enum(["YYYY-MM-DD", "MM/DD/YYYY", "MMDDYYYY", "YYYYMMDD"]).default("YYYY-MM-DD"),
+    /** Digits only in the agency number (drops dashes and spaces). */
+    digitsOnlyNumbers: z.boolean().default(false),
+    columns: z
+      .array(z.union([
+        z.object({ header: z.string().max(60), field: z.enum(REMIT_FIELDS) }).strict(),
+        z.object({ header: z.string().max(60), text: z.string().max(60) }).strict(),
+      ]))
+      .min(1)
+      .max(40),
+  })
+  .strict();
+export type RemitLayout = z.infer<typeof remitLayoutSchema>;
+
+export function validateRemitLayout(input: unknown): RemitLayout {
+  const r = remitLayoutSchema.safeParse(input ?? {});
+  if (!r.success) throw fail(400, "invalid_layout", `Invalid layout: ${r.error.issues.map((i) => `${i.path.join(".") || "layout"}: ${i.message}`).join("; ")}`);
+  return r.data;
+}
+
+export interface RemitRecord {
+  employee_no: string;
+  last_name: string;
+  first_name: string;
+  middle_name: string;
+  birth_date: string;
+  agency_no: string;
+  employee_share: Decimal;
+  employer_share: Decimal;
+  ec: Decimal;
+}
+
+const fmtDate = (iso: string, f: RemitLayout["dateFormat"]): string => {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-");
+  return f === "YYYY-MM-DD" ? iso : f === "MM/DD/YYYY" ? `${m}/${d}/${y}` : f === "MMDDYYYY" ? `${m}${d}${y}` : `${y}${m}${d}`;
+};
+const fmtMonth = (month: string, f: RemitLayout["monthFormat"]): string => {
+  const [y, m] = month.split("-");
+  return f === "YYYY-MM" ? month : f === "YYYYMM" ? `${y}${m}` : f === "MMYYYY" ? `${m}${y}` : `${m}/${y}`;
+};
+
+/** Writes the remittance records in a layout. Amounts are plain with 2 decimals; a total row sums the amount columns. */
+export function renderRemittance(layout: RemitLayout, month: string, records: RemitRecord[]): string {
+  const up = (s: string) => (layout.upperCase ? s.toUpperCase() : s);
+  const valueOf = (r: RemitRecord, f: RemitField): string => {
+    switch (f) {
+      case "employee_no": return r.employee_no;
+      case "last_name": return up(r.last_name);
+      case "first_name": return up(r.first_name);
+      case "middle_name": return up(r.middle_name);
+      case "middle_initial": return up(r.middle_name ? `${r.middle_name.charAt(0)}.` : "");
+      case "full_name": return up(`${r.last_name}, ${r.first_name}${r.middle_name ? ` ${r.middle_name}` : ""}`);
+      case "birth_date": return fmtDate(r.birth_date, layout.dateFormat);
+      case "agency_no": return layout.digitsOnlyNumbers ? r.agency_no.replace(/\D/g, "") : r.agency_no;
+      case "employee_share": return r.employee_share.toFixed(2);
+      case "employer_share": return r.employer_share.toFixed(2);
+      case "ec": return r.ec.toFixed(2);
+      case "total": return r.employee_share.plus(r.employer_share).plus(r.ec).toFixed(2);
+      case "month": return fmtMonth(month, layout.monthFormat);
+    }
+  };
+  const d = layout.delimiter;
+  const line = (cells: string[]) => cells.map((c) => csvCell(c, d)).join(d);
+  const out: string[] = [];
+  if (layout.header) out.push(line(layout.columns.map((c) => c.header)));
+  for (const r of records) out.push(line(layout.columns.map((c) => ("field" in c ? valueOf(r, c.field) : c.text))));
+  if (layout.totalRow) {
+    const sum = (f: (r: RemitRecord) => Decimal) => records.reduce((n, r) => n.plus(f(r)), new Decimal(0)).toFixed(2);
+    const totals: Partial<Record<RemitField, string>> = {
+      employee_share: sum((r) => r.employee_share), employer_share: sum((r) => r.employer_share), ec: sum((r) => r.ec), total: sum((r) => r.employee_share.plus(r.employer_share).plus(r.ec)),
+    };
+    out.push(line(layout.columns.map((c, i) => ("field" in c && totals[c.field] !== undefined ? totals[c.field]! : i === 0 ? "TOTAL" : ""))));
+  }
+  return out.join("\r\n") + "\r\n";
+}

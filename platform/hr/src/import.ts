@@ -855,6 +855,8 @@ export class EmployeeImportService {
       "project-based": "project", "project based": "project", projectbased: "project",
       contract: "contractual", "contract-based": "contractual", "contract based": "contractual",
       probation: "probationary",
+      // D338: on-the-job trainees
+      "on-the-job": "ojt", "on the job": "ojt", trainee: "ojt", intern: "ojt", internship: "ojt",
     });
     pick("civil_status", "civilStatus", ["single", "married", "widowed", "separated"]);
     pick("sex", "sex", ["M", "F"], { male: "M", female: "F" });

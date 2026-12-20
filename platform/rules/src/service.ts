@@ -80,6 +80,16 @@ const setInput = z.object({ key: z.string(), ruleType: z.enum(RULE_TYPES), name:
  * by the platform and are read-only to tenants. Every version is a draft, then published by a second person after its own
  * examples pass, then immutable. Computations name the exact version they used, so nothing is silently recomputed.
  */
+/** The document paths a source reference cites (after inputs/), for the uploaded-source check (D337). Same reading as the documents module. */
+const citedPathsOf = (sourceRef: string): string[] => {
+  const out: string[] = [];
+  for (const part of String(sourceRef ?? "").split(" ;; ")) {
+    const m = /^inputs\/([A-Za-z0-9._/-]{3,200}) \|/.exec(part.trim());
+    if (m && !out.includes(m[1]!)) out.push(m[1]!);
+  }
+  return out;
+};
+
 export interface RuleOptions {
   /**
    * D336: the operator lets a company's own payroll head (role payroll_rule_signoff, permission rules.signoff) sign off statutory rules.
@@ -278,6 +288,13 @@ export class RuleCore {
       if (note.length === 0 || note.length > 500) throw fail(400, "validation_error", "Invalid request: a verification note (up to 500 characters) is required.");
       if (r["origin"] !== "platform_pack") throw fail(400, "not_statutory", "Only statutory rules are verified; a tenant's own policy rules are the tenant's responsibility.");
       if (r["created_by"] === principal.userId) throw fail(403, "second_person_required", "A rule cannot be verified by the person who wrote it.");
+      // D337: a company signs off only against the official document itself, uploaded in the system for every path the rule cites
+      if (client) {
+        const paths = citedPathsOf(r["source_ref"]);
+        const have = paths.length === 0 ? [] : (await tx.query(`SELECT cited_path FROM rule_source_document WHERE replaced_at IS NULL AND cited_path = ANY($1::text[])`, [paths])).map((x) => x["cited_path"] as string);
+        const missing = paths.filter((x) => !have.includes(x));
+        if (missing.length > 0) throw fail(409, "source_missing", `Upload the official document first: ${missing.map((x) => `inputs/${x}`).join(", ")}.`, { missing });
+      }
       await tx.query(`UPDATE rule_version SET verification = 'verified', verified_by = $2, verified_at = $3, verification_note = $4, updated_by = $2 WHERE id = $1`, [versionId, principal.userId, this.clock.now(), note]);
       await recordAudit(tx, { tenantId, action: "rule_version.verify", entity: "rule_version", entityId: versionId, actorUserId: principal.userId, after: { key: r["key"], version: r["version"], by: client ? "client_signoff" : "payroll_specialist" }, reason: note, occurredAt: this.clock.now() });
       return versionView(await this.loadVersion(tx, versionId));
@@ -288,7 +305,7 @@ export class RuleCore {
    * The statutory rules in force for this company, for the sign-off screen (D336): every published Country Pack version with its source,
    * and whether it is verified, by whom and when. Readable with rules.read or rules.signoff.
    */
-  async signoffList(tenantId: string, principal: Principal): Promise<{ enabled: boolean; canSignOff: boolean; versions: Array<Record<string, unknown>> }> {
+  async signoffList(tenantId: string, principal: Principal): Promise<{ enabled: boolean; canSignOff: boolean; canUpload: boolean; versions: Array<Record<string, unknown>> }> {
     const may = (perm: string) => authorize(principal, perm, { tenantId }).allowed;
     if (!may("rules.signoff") && !may("rules.read")) throw forbidden();
     const rows = await this.db.withTenant(tenantId, (tx) =>
@@ -300,12 +317,17 @@ export class RuleCore {
       ),
     );
     const enabled = this.options.clientSignoff === true;
+    // D337: the uploaded official document, if any, for each path a version cites
+    const docs = await this.db.withTenant(tenantId, (tx) => tx.query(`SELECT id, cited_path, original_name, size_bytes, sha256, created_at FROM rule_source_document WHERE replaced_at IS NULL`));
+    const docOf = new Map(docs.map((d) => [d["cited_path"] as string, { id: d["id"], fileName: d["original_name"], sizeBytes: Number(d["size_bytes"]), sha256: d["sha256"], uploadedAt: (d["created_at"] as Date).toISOString() }]));
     return {
       enabled,
       canSignOff: enabled && may("rules.signoff"),
+      canUpload: may("rules.signoff") || may("rules.manage"),
       versions: rows.map((r) => ({
         id: r["id"], key: r["key"], name: r["name"], version: r["version"], effectiveFrom: r["eff"], verification: r["verification"], sourceRef: r["source_ref"],
         verifiedAt: r["verified_at"] ? (r["verified_at"] as Date).toISOString() : null, verificationNote: r["verification_note"] ?? null, packVersion: r["pack_version"] ?? null,
+        sources: citedPathsOf(r["source_ref"]).map((path) => ({ path, document: docOf.get(path) ?? null })),
       })),
     };
   }

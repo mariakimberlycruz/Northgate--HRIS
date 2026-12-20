@@ -337,6 +337,9 @@ export interface LeaveRequest {
   endTime?: string | null;
   reason: string | null;
   attachments?: LeaveFile[];
+  /** D338: filed after the leave began, past the type's threshold. */
+  filedLate?: boolean;
+  lateDays?: number | null;
   status: "pending" | "approved" | "rejected" | "cancelled" | "expired";
   workflowInstanceId: string;
 }

@@ -65,7 +65,7 @@ interface DocRow {
   expiresOn: string | null;
 }
 
-const EMPLOYMENT_TYPES = ["regular", "probationary", "project", "casual", "contractual"];
+const EMPLOYMENT_TYPES = ["regular", "probationary", "project", "casual", "contractual", "ojt"];
 const STATUSES = ["pre_hire", "active", "on_leave", "separated"];
 export const fullName = (e: Pick<Employee, "firstName" | "middleName" | "lastName">) => [e.firstName, e.middleName, e.lastName].filter(Boolean).join(" ");
 const opts = (list: string[]) => list.map((v) => ({ value: v, label: statusLabel(v) }));

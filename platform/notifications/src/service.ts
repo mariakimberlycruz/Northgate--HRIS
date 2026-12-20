@@ -105,6 +105,23 @@ const EVENTS: Record<string, EventSpec> = {
   "workflow.rejected": { recipients: toRequester },
   "workflow.cancelled": { recipients: toRequester },
   "workflow.expired": { recipients: toRequester },
+  // D338: HR Admins and the person's manager are told before probation ends (the company sets how early), and on the last day
+  "employee.probation_ending": {
+    recipients: async (p, tx) => {
+      const hr = await holdersOf(tx, "hr_admin");
+      const [m] = isUuid(p["managerEmployeeId"]) ? await tx.query(`SELECT user_id FROM employee WHERE id = $1 AND deleted_at IS NULL`, [p["managerEmployeeId"]]) : [];
+      return [...hr, ...(m?.["user_id"] ? [m["user_id"] as string] : [])];
+    },
+    vars: async (p, tx) => {
+      const [e] = isUuid(p["employeeId"]) ? await tx.query(`SELECT first_name, last_name FROM employee WHERE id = $1`, [p["employeeId"]]) : [];
+      const days = Number(p["daysLeft"]);
+      return {
+        employeeName: stripLineBreaks(e ? `${e["first_name"]} ${e["last_name"]}` : "an employee"),
+        endsOn: String(p["endsOn"] ?? ""),
+        whenLine: days > 0 ? `ends on ${p["endsOn"]} (in ${days} day${days === 1 ? "" : "s"})` : days === 0 ? `ends today (${p["endsOn"]})` : `ended on ${p["endsOn"]}`,
+      };
+    },
+  },
   // HR Admins are told when an employee's document is about to expire (or has)
   "document.expiring": {
     recipients: (_p, tx) => holdersOf(tx, "hr_admin"),

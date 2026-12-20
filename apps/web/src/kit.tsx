@@ -200,7 +200,9 @@ export const peso = (v: string | null | undefined): string => {
   return `${neg ? "-" : ""}${grouped}.${(frac + "00").slice(0, 2)}`;
 };
 
-export const statusLabel = (s: string): string => s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+/** Words that do not read right when only capitalised (D338: the OJT employment type). */
+const LABEL_WORDS: Record<string, string> = { ojt: "OJT (on-the-job trainee)" };
+export const statusLabel = (s: string): string => LABEL_WORDS[s] ?? s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 const TONES: Record<string, "ok" | "warn" | "err" | "info" | "muted"> = {
   approved: "ok", active: "ok", paid: "ok", posted: "ok", locked: "ok", present: "ok", published: "ok", verified: "ok", completed: "ok", sent: "ok", delivered: "ok", done: "ok", succeeded: "ok", applied: "ok", deducted: "ok",

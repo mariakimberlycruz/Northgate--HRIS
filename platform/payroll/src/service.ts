@@ -95,6 +95,8 @@ const componentInput = z
     remitPart: z.enum(["employee", "employer", "ec", "tax"]).optional(),
     // D336: a part the engine times and splits itself (13th month pay, and its taxable part over the exemption ceiling)
     special: z.enum(["thirteenth_month", "thirteenth_month_taxable"]).optional(),
+    // D338: only for these employment types (empty: everyone), e.g. no government deductions for OJT trainees
+    employmentTypes: z.array(z.enum(["regular", "probationary", "project", "casual", "contractual", "ojt"])).min(1).max(6).nullable().optional(),
   })
   .strict();
 const runInput = z.object({ payGroupId: z.string(), periodStart: z.string(), periodEnd: z.string(), payDate: z.string() }).strict();
@@ -266,6 +268,7 @@ interface AllowanceComp {
   name: string;
   taxable: boolean;
   sortOrder: number;
+  employmentTypes?: string[] | null;
 }
 
 /** Whether a person's last day employed falls in the period (separated_on is the first day no longer employed). */
@@ -327,6 +330,8 @@ interface ComponentRule {
   applyWhen: "always" | "year_end" | "not_year_end";
   monthlyBasis: "whole" | "split" | "last_period";
   special: Special | null;
+  /** D338: the employment types the component applies to; null for everyone. */
+  employmentTypes: string[] | null;
 }
 
 /**
@@ -431,9 +436,9 @@ export class PayrollService {
       }
       const id = newId();
       await tx.query(
-        `INSERT INTO pay_component (id, tenant_id, code, name, kind, source, rule_key, taxable, pre_tax, sort_order, apply_when, monthly_basis, remit_agency, remit_part, special, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        `INSERT INTO pay_component (id, tenant_id, code, name, kind, source, rule_key, taxable, pre_tax, sort_order, apply_when, monthly_basis, remit_agency, remit_part, special, employment_types, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
         // a 13th month line's taxability is decided by the engine (the exempt part and the part over the ceiling), so the flag is stored as false
-        [id, tenantId, v.code, v.name, v.kind, v.source, v.ruleKey ?? null, v.special !== undefined ? false : v.kind === "earning" ? v.taxable ?? true : false, v.preTax ?? false, v.sortOrder ?? 100, v.applyWhen ?? "always", v.monthlyBasis ?? "whole", v.remitAgency ?? null, v.remitPart ?? null, v.special ?? null, principal.userId],
+        [id, tenantId, v.code, v.name, v.kind, v.source, v.ruleKey ?? null, v.special !== undefined ? false : v.kind === "earning" ? v.taxable ?? true : false, v.preTax ?? false, v.sortOrder ?? 100, v.applyWhen ?? "always", v.monthlyBasis ?? "whole", v.remitAgency ?? null, v.remitPart ?? null, v.special ?? null, v.employmentTypes ? [...new Set(v.employmentTypes)] : null, principal.userId],
       );
       await recordAudit(tx, { tenantId, action: "pay_component.create", entity: "pay_component", entityId: id, actorUserId: principal.userId, after: { code: v.code, kind: v.kind, ruleKey: v.ruleKey ?? null, special: v.special ?? null }, occurredAt: this.d.clock.now() });
       return { id };
@@ -452,7 +457,7 @@ export class PayrollService {
     this.need(principal, tenantId, "payroll.read", "payroll.manage");
     const rows = await this.d.db.withTenant(tenantId, (tx) => tx.query(`SELECT * FROM pay_component WHERE deleted_at IS NULL ORDER BY kind, sort_order, code`));
     return {
-      items: rows.map((r) => ({ id: r["id"], code: r["code"], name: r["name"], kind: r["kind"], source: r["source"], ruleKey: r["rule_key"], taxable: r["taxable"], preTax: r["pre_tax"], sortOrder: r["sort_order"], active: r["active"], applyWhen: r["apply_when"], monthlyBasis: r["monthly_basis"], remitAgency: r["remit_agency"], remitPart: r["remit_part"], special: r["special"] ?? null })),
+      items: rows.map((r) => ({ id: r["id"], code: r["code"], name: r["name"], kind: r["kind"], source: r["source"], ruleKey: r["rule_key"], taxable: r["taxable"], preTax: r["pre_tax"], sortOrder: r["sort_order"], active: r["active"], applyWhen: r["apply_when"], monthlyBasis: r["monthly_basis"], remitAgency: r["remit_agency"], remitPart: r["remit_part"], special: r["special"] ?? null, employmentTypes: r["employment_types"] ?? null })),
     };
   }
 
@@ -494,7 +499,7 @@ export class PayrollService {
         throw e;
       }
       this.checkVariables(c["rule_key"], v.body, c["kind"]);
-      out.push({ code: c["code"], name: c["name"], kind: c["kind"], ruleKey: c["rule_key"], versionId: v.id, version: v.version, packVersion: v.packVersion, body: v.body, taxable: c["taxable"], preTax: c["pre_tax"], sortOrder: c["sort_order"], applyWhen: c["apply_when"], monthlyBasis: c["monthly_basis"], special: c["special"] ?? null });
+      out.push({ code: c["code"], name: c["name"], kind: c["kind"], ruleKey: c["rule_key"], versionId: v.id, version: v.version, packVersion: v.packVersion, body: v.body, taxable: c["taxable"], preTax: c["pre_tax"], sortOrder: c["sort_order"], applyWhen: c["apply_when"], monthlyBasis: c["monthly_basis"], special: c["special"] ?? null, employmentTypes: c["employment_types"] ?? null });
     }
     return out;
   }
@@ -782,8 +787,8 @@ export class PayrollService {
         `UPDATE payroll_run SET rule_snapshot = $2, country_pack_version = $3, computed_by = $4, updated_by = $4 WHERE id = $1`,
         [runId, JSON.stringify(snapshot), packs.length > 0 ? packs.join(",") : null, principal.userId],
       );
-      const allowanceComps = (await tx.query(`SELECT code, name, taxable, sort_order FROM pay_component WHERE active AND source = 'allowance' AND deleted_at IS NULL ORDER BY sort_order, code`)).map(
-        (a): AllowanceComp => ({ code: a["code"], name: a["name"], taxable: a["taxable"], sortOrder: a["sort_order"] }),
+      const allowanceComps = (await tx.query(`SELECT code, name, taxable, sort_order, employment_types FROM pay_component WHERE active AND source = 'allowance' AND deleted_at IS NULL ORDER BY sort_order, code`)).map(
+        (a): AllowanceComp => ({ code: a["code"], name: a["name"], taxable: a["taxable"], sortOrder: a["sort_order"], employmentTypes: a["employment_types"] ?? null }),
       );
       return { run, rules, snapshot, allowanceComps };
     });
@@ -841,11 +846,11 @@ export class PayrollService {
         const [c] = await tx.query(`SELECT * FROM pay_component WHERE code = $1 AND deleted_at IS NULL`, [code]);
         const [v] = await tx.query(`SELECT body FROM rule_version WHERE id = $1`, [s.ruleVersionId]);
         if (!c || !v) throw fail(409, "snapshot_unreadable", `The rule or component for ${code} is no longer there, so the run cannot be checked.`);
-        rules.push({ code, name: c["name"], kind: c["kind"], ruleKey: s.ruleKey, versionId: s.ruleVersionId, version: s.version, packVersion: s.packVersion, body: v["body"] as RuleBody, taxable: c["taxable"], preTax: c["pre_tax"], sortOrder: c["sort_order"], applyWhen: c["apply_when"], monthlyBasis: c["monthly_basis"], special: c["special"] ?? null });
+        rules.push({ code, name: c["name"], kind: c["kind"], ruleKey: s.ruleKey, versionId: s.ruleVersionId, version: s.version, packVersion: s.packVersion, body: v["body"] as RuleBody, taxable: c["taxable"], preTax: c["pre_tax"], sortOrder: c["sort_order"], applyWhen: c["apply_when"], monthlyBasis: c["monthly_basis"], special: c["special"] ?? null, employmentTypes: c["employment_types"] ?? null });
       }
       rules.sort((a, b) => a.sortOrder - b.sortOrder || (a.code < b.code ? -1 : 1));
-      const allowanceComps = (await tx.query(`SELECT code, name, taxable, sort_order FROM pay_component WHERE source = 'allowance' AND deleted_at IS NULL AND created_at <= $1 ORDER BY sort_order, code`, [run["computed_at"] ?? this.d.clock.now()])).map(
-        (a): AllowanceComp => ({ code: a["code"], name: a["name"], taxable: a["taxable"], sortOrder: a["sort_order"] }),
+      const allowanceComps = (await tx.query(`SELECT code, name, taxable, sort_order, employment_types FROM pay_component WHERE source = 'allowance' AND deleted_at IS NULL AND created_at <= $1 ORDER BY sort_order, code`, [run["computed_at"] ?? this.d.clock.now()])).map(
+        (a): AllowanceComp => ({ code: a["code"], name: a["name"], taxable: a["taxable"], sortOrder: a["sort_order"], employmentTypes: a["employment_types"] ?? null }),
       );
 
       const people = await tx.query(`SELECT * FROM payroll_run_employee WHERE run_id = $1 AND status = 'computed' ORDER BY employee_id`, [runId]);
@@ -885,6 +890,7 @@ export class PayrollService {
         );
         let ytd: YearToDate;
         const conversions = separatesIn(emp, run["ps"], run["pe"]) ? await this.leaveConversions(tx, employeeId, to, runId) : [];
+        emp["__employment_type"] = await this.employmentTypeOn(tx, employeeId, to);
         try {
           ytd = await this.yearToDate(tx, employeeId, run["ps"], runId);
         } catch (e) {
@@ -963,6 +969,7 @@ export class PayrollService {
       // this person's year to date: opening figures from the previous payroll (if loaded) plus locked, paid or posted runs earlier in the same calendar year (D92, D119, D336)
       const ytd = await this.yearToDate(tx, employeeId, run["ps"], null);
       const conversions = final ? await this.leaveConversions(tx, employeeId, to, run["id"]) : [];
+      emp["__employment_type"] = await this.employmentTypeOn(tx, employeeId, to);
 
       const hash = sha(JSON.stringify({
         ytd,
@@ -973,6 +980,7 @@ export class PayrollService {
         rules: rules.map((r) => [r.code, r.versionId]), allowances: allowanceComps.map((a) => [a.code, a.taxable, a.sortOrder]),
         items: payItems.map((i) => [i["id"], String(i["amount"]), i["code"], i["kind"], i["taxable"], i["pre_tax"], i["sort_order"]]),
         special: rules.filter((r) => r.special).map((r) => [r.code, r.special]), conv: conversions.map((c) => [c.leaveTypeId, c.unit, c.balance]),
+        etype: emp["__employment_type"], etypes: [...rules.map((r) => r.employmentTypes), ...allowanceComps.map((a) => a.employmentTypes ?? null)],
       }));
       if (rowRes["status"] === "computed" && rowRes["input_hash"] === hash) return "skipped";
 
@@ -1044,9 +1052,14 @@ export class PayrollService {
     const separates = separatesIn(emp, periodStart, periodEnd);
     const yearEnd = (periodEnd.slice(5) === "12-31") || separates;
     // 13th month components are timed and split by the engine below, not by applyWhen
-    const rules = allRules.filter((r) => !r.special && (r.applyWhen === "always" || (r.applyWhen === "year_end") === yearEnd));
-    const thirteenth = allRules.find((r) => r.special === "thirteenth_month");
-    const thirteenthTaxable = allRules.find((r) => r.special === "thirteenth_month_taxable");
+    // D338: a component limited to some employment types applies only to people of those types on their last day in the period
+    const etype: string | null = emp["__employment_type"] ?? null;
+    const forMe = (types: string[] | null | undefined) => !types || (etype !== null && types.includes(etype));
+    const mineRules = allRules.filter((r) => forMe(r.employmentTypes));
+    allowanceComps = allowanceComps.filter((a) => forMe(a.employmentTypes));
+    const rules = mineRules.filter((r) => !r.special && (r.applyWhen === "always" || (r.applyWhen === "year_end") === yearEnd));
+    const thirteenth = mineRules.find((r) => r.special === "thirteenth_month");
+    const thirteenthTaxable = mineRules.find((r) => r.special === "thirteenth_month_taxable");
     // paid in a run whose pay date is in December on or before the 24th (PD 851), in the run that closes the year, and at separation
     const payDate: string = run["pd"];
     const thirteenthDue = yearEnd || (payDate.slice(5, 7) === "12" && payDate.slice(8) <= "24");
@@ -1313,6 +1326,15 @@ export class PayrollService {
    * Final pay (D336): the unused balance, on the last day employed, of each leave type marked "convert to cash at separation". A
    * conversion this run already wrote at its lock is left out, so a locked run's check recomputes the same figure.
    */
+  /** The person's employment type on a date (D338), from the employment history. */
+  private async employmentTypeOn(tx: Tx, employeeId: string, date: string): Promise<string | null> {
+    const [m] = await tx.query(
+      `SELECT employment_type FROM employment WHERE employee_id = $1 AND deleted_at IS NULL AND effective_from <= $2::date AND (effective_to IS NULL OR effective_to >= $2::date) ORDER BY effective_from DESC LIMIT 1`,
+      [employeeId, date],
+    );
+    return m?.["employment_type"] ?? null;
+  }
+
   private async leaveConversions(tx: Tx, employeeId: string, lastEmployed: string, runId: string): Promise<LeaveConversion[]> {
     const rows = await tx.query(
       `SELECT t.id, t.name, t.unit, SUM(l.days) AS bal FROM leave_type t

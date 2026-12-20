@@ -2711,3 +2711,11 @@ a.crumb-t:hover { color: var(--brand); text-decoration: underline; text-underlin
 .entry-punches { list-style: none; margin: 0; padding: 4px 0; display: grid; gap: 4px; }
 .entry-punches li.merged { color: var(--muted); }
 .entry-punches li.merged strong { font-weight: 500; }
+
+/* Statutory rules sign-off (D337): the uploaded copy of each cited document under its source line */
+.rule-source { margin-top: 6px; display: grid; gap: 4px; }
+.rule-source .field { margin: 0; }
+
+/* D338: grouped check boxes (employment types on a component, columns of a remittance layout) */
+fieldset.checks { border: 1px solid var(--line, #d0d5dd); border-radius: 8px; padding: 8px 12px; margin: 0; display: grid; gap: 6px; }
+fieldset.checks legend { font-size: 0.81rem; font-weight: 600; padding: 0 4px; }

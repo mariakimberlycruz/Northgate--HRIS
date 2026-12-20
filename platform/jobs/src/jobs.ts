@@ -9,6 +9,8 @@ export interface JobDeps {
   workflow: { sweepAll(): Promise<unknown> };
   notifications: { sweepDigestsAll(): Promise<unknown> };
   hr: { sweepAll(): Promise<unknown> };
+  /** D338: probation-ending reminders; optional for older wiring. */
+  probation?: { sweepAll(): Promise<unknown> };
   documents: { sweepAll(): Promise<unknown> };
   roles: { syncAllTenants(): Promise<unknown> };
   leave: { sweepAll(): Promise<unknown> };
@@ -48,6 +50,8 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   // separations and hires whose date has arrived (06:00 Manila), expiring documents (06:30), default grants added by newer blocks (03:00)
   { name: "hr.daily_sweep", cron: "0 6 * * *", tz: "Asia/Manila" },
   { name: "document.expiry", cron: "30 6 * * *", tz: "Asia/Manila" },
+  // probation ending: HR and the manager are told the company's number of days ahead, and on the last day (06:15 Manila, D338)
+  { name: "hr.probation_reminders", cron: "15 6 * * *", tz: "Asia/Manila" },
   // birthday greetings for people who opted in, posted and e-mailed at 07:00 Manila time; one per person per year (D209)
   { name: "portal.birthdays", cron: "0 7 * * *", tz: "Asia/Manila" },
   // payslip release notices: people whose payslip came out (run paid or posted, pay date come) are told once, in the app and by e-mail (D285)
@@ -84,6 +88,7 @@ const HANDLERS: Record<string, (d: JobDeps) => Promise<unknown>> = {
   "workflow.sla_sweep": (d) => d.workflow.sweepAll(),
   "notification.digest": (d) => d.notifications.sweepDigestsAll(),
   "hr.daily_sweep": (d) => d.hr.sweepAll(),
+  "hr.probation_reminders": (d) => (d.probation ? d.probation.sweepAll() : Promise.resolve({ skipped: true })),
   "document.expiry": (d) => d.documents.sweepAll(),
   "roles.sync_defaults": (d) => d.roles.syncAllTenants(),
   "leave.daily": (d) => d.leave.sweepAll(),

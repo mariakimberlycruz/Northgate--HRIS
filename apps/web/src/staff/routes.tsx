@@ -15,6 +15,7 @@ import { OutputsHubPage, ParallelPage } from "./payroll-outputs";
 import { AdjustmentsPage, ComponentsPage, GroupsPage, LoansPage, OpeningYtdPage } from "./payroll-setup";
 import { PayItemsPage } from "./pay-items";
 import { RuleSignoffPage } from "./rule-signoff";
+import { OjtPage, ProbationPage } from "./hr-policy";
 import { SalariesPage } from "./salaries";
 import { CoeQueuePage, DocumentSettingsPage } from "./documents";
 import { KpiReviewPage, KpiSetupPage } from "./kpi-admin";
@@ -28,6 +29,9 @@ const people: RouteDef[] = [
   { pattern: "/people", label: "Employees", section: "people", menu: true, gate: staffCan("employee.read"), render: ({ me }) => <EmployeeListPage me={me} /> },
   { pattern: "/people/new", label: "New employee", section: "people", gate: staffCan("employee.manage"), render: ({ me }) => <EmployeeNewPage me={me} /> },
   { pattern: "/people/import", label: "Import", section: "people", menu: true, gate: staffCan("employee.manage"), render: () => <ImportPage /> },
+  // D338: probation list and OJT trainees
+  { pattern: "/people/probation", label: "Probation", section: "people", menu: true, gate: staffCan("employee.read"), render: () => <ProbationPage /> },
+  { pattern: "/people/ojt", label: "OJT trainees", section: "people", menu: true, gate: staffCan("employee.read"), render: ({ me }) => <OjtPage me={me} /> },
   { pattern: "/people/:id", label: "Employee", section: "people", gate: staffCan("employee.read"), render: ({ me, params }) => <EmployeeProfilePage me={me} id={params["id"]!} tab="personal" /> },
   { pattern: "/people/:id/employment", label: "Employment history", section: "people", gate: staffCan("employee.read"), render: ({ me, params }) => <EmployeeProfilePage me={me} id={params["id"]!} tab="employment" /> },
   { pattern: "/people/:id/compensation", label: "Compensation", section: "people", gate: staffCan("compensation.manage"), render: ({ me, params }) => <EmployeeProfilePage me={me} id={params["id"]!} tab="compensation" /> },

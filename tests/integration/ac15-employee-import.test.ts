@@ -199,7 +199,7 @@ describe("words typed in a spreadsheet (D231)", () => {
     ];
     const r = await ctx.services.imports.run(T.tenantId, S.hr.principal, toCsv(rows, header), { dryRun: false });
     expect(r).toMatchObject({ total: 5, imported: 4, rejected: 1 });
-    expect(r.rows[0]!.errors).toEqual(['employment_type: "Permanent" is not one of regular, probationary, project, casual, contractual']);
+    expect(r.rows[0]!.errors).toEqual(['employment_type: "Permanent" is not one of regular, probationary, project, casual, contractual, ojt']); // D338 added ojt
     const saved = (await ctx.admin.query(`SELECT e.employee_no, (SELECT m.employment_type FROM employment m WHERE m.employee_id = e.id LIMIT 1) AS employment_type, e.sex, e.civil_status FROM employee e WHERE e.tenant_id=$1 AND e.employee_no LIKE $2 ORDER BY e.employee_no`, [T.tenantId, `${tag}-%`])).rows;
     expect(saved.map((e) => [e.employment_type, e.sex, e.civil_status])).toEqual([["regular", "M", "married"], ["probationary", "F", "single"], ["project", "F", null], ["contractual", "M", null]]);
   });

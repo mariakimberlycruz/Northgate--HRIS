@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post, Put, Req } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post, Put, Req, Res } from "@nestjs/common";
 import { isUuid } from "@northgate/platform-db";
 import { DomainError } from "@northgate/validation";
 import type { Services } from "../compose.js";
@@ -19,6 +19,34 @@ export class RulesController {
   async signoff(@Req() req: HttpRequest) {
     const { principal } = authOf(req);
     return this.s.rules.signoffList(principal.tenantId, principal);
+  }
+
+  // D337: the official documents behind statutory rules, uploaded against the path a rule cites
+  @Get("sources")
+  async sources(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.ruleSources.list(principal.tenantId, principal);
+  }
+
+  @Post("sources")
+  @HttpCode(201)
+  async uploadSource(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.ruleSources.upload(principal.tenantId, principal, body);
+  }
+
+  @Get("sources/:id/file")
+  async sourceFile(@Param("id") id: string, @Req() req: HttpRequest, @Res() res: { status(c: number): unknown; setHeader(n: string, v: string | number): unknown; end(b: Buffer): unknown }) {
+    const { principal } = authOf(req);
+    const f = await this.s.ruleSources.download(principal.tenantId, principal, id);
+    const body = Buffer.from(f.bytes);
+    res.status(200);
+    res.setHeader("Content-Type", f.contentType);
+    res.setHeader("Content-Length", body.length);
+    res.setHeader("Content-Disposition", `attachment; filename="${f.fileName.replace(/[^A-Za-z0-9._-]+/g, "_")}"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "no-store");
+    res.end(body);
   }
 
   @Get("sets")

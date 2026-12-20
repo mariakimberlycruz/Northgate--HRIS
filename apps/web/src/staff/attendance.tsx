@@ -1,5 +1,6 @@
 import { ApproveAll } from "./approve-all";
 import { useState } from "react";
+import { RestWarningsCard } from "./hr-policy";
 import { request, qs, saveText, type Me } from "../api";
 import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill, IconAction, AddButton } from "../kit";
 import { Card, DataTable, ErrorNote, fmtDate, Loading, PageHeading, Status, todayIso, useLoad } from "../ui";
@@ -108,6 +109,7 @@ export function ShiftsPage({ me }: { me: Me }) {
   return (
     <>
       <PageHeading>Shifts and schedules</PageHeading>
+      <RestWarningsCard />
       <Card title="Shifts" action={canManage ? <AddButton label="Add shift" onClick={() => setAdding(true)} /> : null}>
         {shifts.loading ? <Loading what="shifts" /> : <ErrorNote error={shifts.error} />}
         {shifts.data ? (

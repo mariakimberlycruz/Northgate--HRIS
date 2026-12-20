@@ -138,7 +138,7 @@ export const serviceLength = (from: string | null | undefined, to: string): stri
   months %= 12;
   return [y ? `${y} ${y === 1 ? "yr" : "yrs"}` : "", months ? `${months} ${months === 1 ? "mo" : "mos"}` : ""].filter(Boolean).join(", ");
 };
-const TYPE_LABEL: Record<string, string> = { regular: "Regular", probationary: "Probationary", project: "Project-based", casual: "Casual", contractual: "Contractual" };
+const TYPE_LABEL: Record<string, string> = { regular: "Regular", probationary: "Probationary", project: "Project-based", casual: "Casual", contractual: "Contractual", ojt: "On-the-job trainee" };
 
 const money = (v: Decimal.Value) => {
   const [i, f] = new Decimal(v).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2).split(".");

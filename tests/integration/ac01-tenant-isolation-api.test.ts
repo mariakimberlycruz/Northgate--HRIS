@@ -65,6 +65,10 @@ beforeAll(async () => {
   targets["/v1/rules/sets/{id}"] = bRuleSet.id;
   targets["/v1/rules/sets/{id}/versions"] = bRuleSet.id;
   for (const p of ["", "/publish", "/retire", "/verify"]) targets[`/v1/rules/versions/{id}${p}`] = bRuleVersion.id;
+  // an uploaded source document of tenant B (D337); the row alone is enough, access is refused before any file is read
+  targets["/v1/rules/sources/{id}/file"] = (await ctx.admin.query(
+    `INSERT INTO rule_source_document (id, tenant_id, cited_path, storage_key, size_bytes, sha256, content_type, original_name, scan_status, uploaded_by)
+     VALUES (gen_random_uuid(), $1, 'test/b.pdf', 'none', 1, repeat('0', 64), 'application/pdf', 'b.pdf', 'skipped', gen_random_uuid()) RETURNING id`, [B.tenantId])).rows[0].id;
   for (const p of ["/country-pack", "/country-pack/publish", "/production-mode", "/rules"]) targets[`/v1/platform/tenants/{id}${p}`] = B.tenantId;
   targets["/v1/platform/tenants/{id}/rule-versions/{versionId}/verify"] = B.tenantId;
   // leave objects that belong to tenant B: a request, a holiday and the employee they belong to

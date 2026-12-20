@@ -40,6 +40,20 @@ export class PayrollOutputsController {
     return this.s.payrollOutputs.createBankTemplate(principal.tenantId, principal, body);
   }
 
+  // D338: agency remittance files described by the company
+  @Get("payroll/remittance-layouts")
+  async remitLayouts(@Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payrollOutputs.listRemitLayouts(principal.tenantId, principal);
+  }
+
+  @Post("payroll/remittance-layouts")
+  @HttpCode(201)
+  async saveRemitLayout(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payrollOutputs.saveRemitLayout(principal.tenantId, principal, body);
+  }
+
   @Get("payroll/journal-mappings")
   async journalMappings(@Req() req: HttpRequest) {
     const { principal } = authOf(req);

@@ -55,7 +55,9 @@ export function OutputsHubPage({ me }: { me: Me }) {
   const maps = useLoad(() => request<{ items: Array<{ code: string; account: string; counterAccount?: string | null }> }>("GET", "/v1/payroll/journal-mappings"), []);
   const banks = useLoad(() => request<{ items: Array<{ code: string; name: string }> }>("GET", "/v1/payroll/bank-templates"), []);
   const [dialog, setDialog] = useState<null | "map" | "bank">(null);
-  const [remit, setRemit] = useState({ agency: "sss", month: todayIso().slice(0, 7) });
+  const [remit, setRemit] = useState({ agency: "sss", month: todayIso().slice(0, 7), layoutCode: "" });
+  const layouts = useLoad(() => request<{ items: RemitLayoutRow[] }>("GET", "/v1/payroll/remittance-layouts"), []);
+  const [layoutDialog, setLayoutDialog] = useState(false);
   const [bir, setBir] = useState({ form: "1601C", period: todayIso().slice(0, 7) });
   const [made, setMade] = useState<OutputRow | null>(null);
   const act = useAction();
@@ -70,12 +72,13 @@ export function OutputsHubPage({ me }: { me: Me }) {
             <Form
               label="Remittance data"
               onSubmit={async () => {
-                const r = await act.run(() => request<OutputRow>("POST", "/v1/payroll/remittance", remit));
+                const r = await act.run(() => request<OutputRow>("POST", "/v1/payroll/remittance", { agency: remit.agency, month: remit.month, ...(remit.layoutCode ? { layoutCode: remit.layoutCode } : {}) }));
                 if (r) setMade(r);
               }}
             >
               <h3>Contributions for an agency</h3>
-              <SelectField label="Agency" value={remit.agency} onChange={(v) => setRemit({ ...remit, agency: v })} options={[{ value: "sss", label: "SSS" }, { value: "philhealth", label: "PhilHealth" }, { value: "pagibig", label: "Pag-IBIG" }]} />
+              <SelectField label="Agency" value={remit.agency} onChange={(v) => setRemit({ ...remit, agency: v, layoutCode: "" })} options={AGENCIES} />
+              <SelectField label="Layout" value={remit.layoutCode} onChange={(v) => setRemit({ ...remit, layoutCode: v })} options={(layouts.data?.items ?? []).filter((l) => l.agency === remit.agency && l.active).map((l) => ({ value: l.code, label: `${l.name} (${l.code})` }))} empty="Plain data file (all columns)" />
               <TextField label="Month" type="month" value={remit.month} onChange={(v) => setRemit({ ...remit, month: v })} required />
               <button type="submit" className="primary" disabled={act.busy}>
                 Make remittance file
@@ -110,6 +113,43 @@ export function OutputsHubPage({ me }: { me: Me }) {
           </p>
         ) : null}
       </Card>
+
+      <Card
+        title="Remittance layouts"
+        info={<p>Describe an agency's file the way the agency asks for it today: the columns in order, the separator, header and total rows, and how dates are written. The remittance file is then made in that layout. Change it whenever the agency changes its format.</p>}
+        action={canManage ? <AddButton label="Add remittance layout" onClick={() => setLayoutDialog(true)} /> : null}
+      >
+        {layouts.loading ? <Loading what="layouts" /> : <ErrorNote error={layouts.error} />}
+        {layouts.data ? (
+          <DataTable caption="Saved remittance layouts">
+            <thead>
+              <tr>
+                <th scope="col">Code</th>
+                <th scope="col">Name</th>
+                <th scope="col">Agency</th>
+                <th scope="col">Columns</th>
+              </tr>
+            </thead>
+            <tbody>
+              {layouts.data.items.length === 0 ? (
+                <tr>
+                  <td colSpan={4}>No layouts yet: remittance files are plain data files.</td>
+                </tr>
+              ) : (
+                layouts.data.items.map((l) => (
+                  <tr key={l.id}>
+                    <th scope="row">{l.code}</th>
+                    <td>{l.name}</td>
+                    <td>{AGENCIES.find((a) => a.value === l.agency)?.label ?? l.agency}</td>
+                    <td>{l.layout.columns.map((c) => c.header || ("field" in c ? c.field : "text")).join(" | ")}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </DataTable>
+        ) : null}
+      </Card>
+      {layoutDialog ? <RemitLayoutDialog onClose={() => setLayoutDialog(false)} onSaved={() => { setLayoutDialog(false); layouts.reload(); }} /> : null}
 
       <Card title="Journal accounts" info={<p>Which account each pay component posts to in the journal file. The code NET_PAY is the account that holds net pay owed to employees.</p>} action={canManage ? <AddButton label="Add journal account" onClick={() => setDialog("map")} /> : null}>
         {maps.loading ? <Loading what="accounts" /> : <ErrorNote error={maps.error} />}
@@ -393,5 +433,79 @@ export function ParallelPage({ me }: { me: Me }) {
         </Dialog>
       ) : null}
     </PayrollFrame>
+  );
+}
+
+// D338: an agency's remittance file described by the company
+const AGENCIES = [{ value: "sss", label: "SSS" }, { value: "philhealth", label: "PhilHealth" }, { value: "pagibig", label: "Pag-IBIG" }];
+type LayoutColumn = { header: string; field: string } | { header: string; text: string };
+interface RemitLayoutRow {
+  id: string;
+  code: string;
+  name: string;
+  agency: string;
+  active: boolean;
+  layout: { columns: LayoutColumn[] };
+}
+const REMIT_FIELD_OPTIONS = [
+  ["employee_no", "Employee number"], ["agency_no", "Agency number (SSS, PhilHealth or Pag-IBIG)"], ["last_name", "Last name"], ["first_name", "First name"], ["middle_name", "Middle name"],
+  ["middle_initial", "Middle initial"], ["full_name", "Full name (Last, First Middle)"], ["birth_date", "Birth date"], ["employee_share", "Employee share"], ["employer_share", "Employer share"],
+  ["ec", "EC (SSS)"], ["total", "Total"], ["month", "Month"], ["__text", "Fixed text"],
+].map(([value, label]) => ({ value: value!, label: label! }));
+
+function RemitLayoutDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ code: "", name: "", agency: "sss", delimiter: ",", header: true, totalRow: false, upperCase: false, digitsOnlyNumbers: false, monthFormat: "YYYY-MM", dateFormat: "YYYY-MM-DD" });
+  const [cols, setCols] = useState<Array<{ header: string; field: string; text: string }>>([
+    { header: "Agency number", field: "agency_no", text: "" }, { header: "Name", field: "full_name", text: "" }, { header: "Employee share", field: "employee_share", text: "" }, { header: "Employer share", field: "employer_share", text: "" },
+  ]);
+  const act = useAction();
+  const set = (i: number, patch: Partial<{ header: string; field: string; text: string }>) => setCols(cols.map((c, k) => (k === i ? { ...c, ...patch } : c)));
+  async function save() {
+    const columns = cols.map((c) => (c.field === "__text" ? { header: c.header, text: c.text } : { header: c.header, field: c.field }));
+    const r = await act.run(() => request("POST", "/v1/payroll/remittance-layouts", { code: f.code.trim().toUpperCase(), name: f.name.trim(), agency: f.agency, layout: { delimiter: f.delimiter, header: f.header, totalRow: f.totalRow, upperCase: f.upperCase, digitsOnlyNumbers: f.digitsOnlyNumbers, monthFormat: f.monthFormat, dateFormat: f.dateFormat, columns } }));
+    if (r !== undefined) onSaved();
+  }
+  return (
+    <Dialog title="Add remittance layout" onClose={onClose}>
+      <Form label="Add remittance layout" onSubmit={save}>
+        <TextField label="Code" value={f.code} onChange={(v) => setF({ ...f, code: v })} required hint="Capital letters and digits, like SSSR3. Saving the same code again replaces the layout." autoComplete="off" />
+        <TextField label="Name" value={f.name} onChange={(v) => setF({ ...f, name: v })} required autoComplete="off" />
+        <SelectField label="Agency" value={f.agency} onChange={(v) => setF({ ...f, agency: v })} options={AGENCIES} />
+        <SelectField label="Separator" value={f.delimiter} onChange={(v) => setF({ ...f, delimiter: v })} options={[{ value: ",", label: "Comma" }, { value: ";", label: "Semicolon" }, { value: "\t", label: "Tab" }, { value: "|", label: "Pipe (|)" }]} />
+        <SelectField label="Month written as" value={f.monthFormat} onChange={(v) => setF({ ...f, monthFormat: v })} options={["YYYY-MM", "YYYYMM", "MMYYYY", "MM/YYYY"].map((v) => ({ value: v, label: v }))} />
+        <SelectField label="Dates written as" value={f.dateFormat} onChange={(v) => setF({ ...f, dateFormat: v })} options={["YYYY-MM-DD", "MM/DD/YYYY", "MMDDYYYY", "YYYYMMDD"].map((v) => ({ value: v, label: v }))} />
+        {([["header", "First row has the column names"], ["totalRow", "Last row has the totals"], ["upperCase", "Names in capital letters"], ["digitsOnlyNumbers", "Agency numbers as digits only (no dashes)"]] as const).map(([k, label]) => (
+          <label key={k} className="check">
+            <input type="checkbox" checked={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} />
+            {label}
+          </label>
+        ))}
+        <fieldset className="checks">
+          <legend>Columns, in order</legend>
+          {cols.map((c, i) => (
+            <div className="row" key={i}>
+              <TextField label={`Column ${i + 1} heading`} value={c.header} onChange={(v) => set(i, { header: v })} autoComplete="off" />
+              <SelectField label={`Column ${i + 1} holds`} value={c.field} onChange={(v) => set(i, { field: v })} options={REMIT_FIELD_OPTIONS} />
+              {c.field === "__text" ? <TextField label={`Column ${i + 1} text`} value={c.text} onChange={(v) => set(i, { text: v })} autoComplete="off" /> : null}
+              <button type="button" aria-label={`Remove column ${i + 1}`} onClick={() => setCols(cols.filter((_, k) => k !== i))} disabled={cols.length === 1}>
+                Remove
+              </button>
+            </div>
+          ))}
+          <button type="button" onClick={() => setCols([...cols, { header: "", field: "employee_no", text: "" }])} disabled={cols.length >= 40}>
+            Add column
+          </button>
+        </fieldset>
+        <ErrorNote error={act.error} />
+        <div className="row">
+          <button type="submit" className="primary" disabled={act.busy || !f.code.trim() || !f.name.trim() || cols.length === 0}>
+            Save layout
+          </button>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </Form>
+    </Dialog>
   );
 }

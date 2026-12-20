@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { ScanAdapter, StorageAdapter } from "@northgate/platform-adapters";
 import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
 import { checkUploadedFile } from "@northgate/platform-documents";
-import { accessLevel, businessDate, loadScope, type HrScope } from "@northgate/platform-hr";
+import { accessLevel, businessDate, hrPolicyIn, loadScope, type HrScope } from "@northgate/platform-hr";
 import { authorize, type Principal } from "@northgate/platform-identity";
 import type { OutboxMessage, OutboxService } from "@northgate/platform-jobs";
 import type { RuleService } from "@northgate/platform-rules";
@@ -89,6 +89,9 @@ const typeInput = z
     earnedFromOvertime: z.boolean().optional(),
     /** D336: the unused balance is paid out in final pay when the person separates. */
     convertOnSeparation: z.boolean().optional(),
+    /** D338: filed more than this many days after the leave began counts as late (empty: the company default); past the limit it is refused. */
+    lateAfterDays: z.number().int().min(0).max(365).nullable().optional(),
+    lateMaxDays: z.number().int().min(0).max(365).nullable().optional(),
   })
   .strict();
 const typeUpdateInput = z
@@ -101,6 +104,8 @@ const typeUpdateInput = z
     active: z.boolean().optional(),
     earnedFromOvertime: z.boolean().optional(),
     convertOnSeparation: z.boolean().optional(),
+    lateAfterDays: z.number().int().min(0).max(365).nullable().optional(),
+    lateMaxDays: z.number().int().min(0).max(365).nullable().optional(),
   })
   .strict();
 const unitChangeInput = z
@@ -121,7 +126,7 @@ const policyInput = z
     name: z.string().trim().min(1).max(100),
     priority: z.number().int().min(-1000).max(1000).optional(),
     minTenureMonths: z.number().int().min(0).max(600).optional(),
-    employmentTypes: z.array(z.enum(["regular", "probationary", "project", "casual", "contractual"])).min(1).optional(),
+    employmentTypes: z.array(z.enum(["regular", "probationary", "project", "casual", "contractual", "ojt"])).min(1).optional(),
     sexes: z.array(z.enum(["M", "F"])).min(1).optional(),
     schedule: z.enum(["monthly", "anniversary", "front_loaded"]),
     daysPerPeriod: positiveDays.optional(),
@@ -178,6 +183,9 @@ export interface RequestView {
   status: "pending" | "approved" | "rejected" | "cancelled" | "expired";
   workflowInstanceId: string;
   createdAt: string;
+  /** D338: filed after the leave began, past the type's threshold; with how many days after. */
+  filedLate: boolean;
+  lateDays: number | null;
 }
 export interface AttachmentView {
   id: string;
@@ -233,7 +241,7 @@ const requestView = (r: Row): RequestView => ({
   id: r["id"], employeeId: r["employee_id"], leaveTypeId: r["leave_type_id"], leaveType: r["type_code"], startDate: r["start_s"], endDate: r["end_s"],
   dayPart: r["day_part"], days: dec2(r["days"]), unit: r["type_unit"], startTime: r["start_min"] === null ? null : toHHMM(r["start_min"]),
   endTime: r["end_min"] === null ? null : toHHMM(r["end_min"]), reason: r["reason"], documentId: r["document_id"], attachments: [], status: r["status"],
-  workflowInstanceId: r["workflow_instance_id"], createdAt: (r["created_at"] as Date).toISOString(),
+  workflowInstanceId: r["workflow_instance_id"], createdAt: (r["created_at"] as Date).toISOString(), filedLate: r["filed_late"] === true, lateDays: r["late_days"] ?? null,
 });
 const unitWord = (unit: string): string => (unit === "hours" ? "hours" : "days");
 
@@ -320,8 +328,8 @@ export class LeaveService {
       const attachment = modeAsked(v, "off") ?? "off";
       if (v.attachmentAfter != null && attachment !== "required") throw fail(400, "validation_error", "Invalid request: attachmentAfter only goes with a required attachment.");
       await tx.query(
-        `INSERT INTO leave_type (id, tenant_id, code, name, day_count, allow_half_day, requires_document, attachment, attachment_after, unit, earned_from_overtime, convert_on_separation, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-        [id, tenantId, v.code, v.name, v.dayCount, v.allowHalfDay ?? false, attachment === "required", attachment, v.attachmentAfter ?? null, unit, v.earnedFromOvertime ?? false, v.convertOnSeparation ?? false, principal.userId],
+        `INSERT INTO leave_type (id, tenant_id, code, name, day_count, allow_half_day, requires_document, attachment, attachment_after, unit, earned_from_overtime, convert_on_separation, late_after_days, late_max_days, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+        [id, tenantId, v.code, v.name, v.dayCount, v.allowHalfDay ?? false, attachment === "required", attachment, v.attachmentAfter ?? null, unit, v.earnedFromOvertime ?? false, v.convertOnSeparation ?? false, v.lateAfterDays ?? null, v.lateMaxDays ?? null, principal.userId],
       );
       await recordAudit(tx, { tenantId, action: "leave_type.create", entity: "leave_type", entityId: id, actorUserId: principal.userId, after: { code: v.code, unit, attachment, attachmentAfter: v.attachmentAfter ?? null, earnedFromOvertime: v.earnedFromOvertime ?? false, convertOnSeparation: v.convertOnSeparation ?? false }, occurredAt: this.d.clock.now() });
       return { id, code: v.code, name: v.name };
@@ -339,7 +347,7 @@ export class LeaveService {
     return {
       items: rows.map((r) => ({
         id: r["id"], code: r["code"], name: r["name"], dayCount: r["day_count"], unit: r["unit"], allowHalfDay: r["allow_half_day"], requiresDocument: r["requires_document"], attachment: r["attachment"], attachmentAfter: r["attachment_after"] === null ? null : dec2(r["attachment_after"]),
-        earnedFromOvertime: r["earned_from_overtime"], convertOnSeparation: r["convert_on_separation"], active: r["active"],
+        earnedFromOvertime: r["earned_from_overtime"], convertOnSeparation: r["convert_on_separation"], lateAfterDays: r["late_after_days"] ?? null, lateMaxDays: r["late_max_days"] ?? null, active: r["active"],
       })),
     };
   }
@@ -366,7 +374,7 @@ export class LeaveService {
         if (v.attachmentAfter != null) throw fail(400, "validation_error", "Invalid request: attachmentAfter only goes with a required attachment.");
         if (type["attachment_after"] !== null) changes["attachmentAfter"] = null;
       }
-      const cols: Record<string, string> = { name: "name", allowHalfDay: "allow_half_day", requiresDocument: "requires_document", attachment: "attachment", attachmentAfter: "attachment_after", active: "active", earnedFromOvertime: "earned_from_overtime", convertOnSeparation: "convert_on_separation" };
+      const cols: Record<string, string> = { name: "name", allowHalfDay: "allow_half_day", requiresDocument: "requires_document", attachment: "attachment", attachmentAfter: "attachment_after", active: "active", earnedFromOvertime: "earned_from_overtime", convertOnSeparation: "convert_on_separation", lateAfterDays: "late_after_days", lateMaxDays: "late_max_days" };
       const vals: unknown[] = [id, principal.userId];
       const sets = Object.entries(changes).map(([k, val]) => (vals.push(val), `${cols[k]} = $${vals.length}`));
       await tx.query(`UPDATE leave_type SET ${sets.join(", ")}, updated_by = $2 WHERE id = $1`, vals);
@@ -375,7 +383,7 @@ export class LeaveService {
       const [r] = await tx.query(`SELECT * FROM leave_type WHERE id = $1`, [id]); // in this transaction, so the reply shows the change
       return {
         id: r!["id"], code: r!["code"], name: r!["name"], dayCount: r!["day_count"], unit: r!["unit"], allowHalfDay: r!["allow_half_day"], requiresDocument: r!["requires_document"], attachment: r!["attachment"], attachmentAfter: r!["attachment_after"] === null ? null : dec2(r!["attachment_after"]),
-        earnedFromOvertime: r!["earned_from_overtime"], convertOnSeparation: r!["convert_on_separation"], active: r!["active"],
+        earnedFromOvertime: r!["earned_from_overtime"], convertOnSeparation: r!["convert_on_separation"], lateAfterDays: r!["late_after_days"] ?? null, lateMaxDays: r!["late_max_days"] ?? null, active: r!["active"],
       };
     });
   }
@@ -830,6 +838,15 @@ export class LeaveService {
         if (ok.length === 0) throw fail(422, "document_required", type["attachment_after"] === null ? `${type["name"]} needs a supporting file. Attach one to your request.` : `${type["name"]} over ${dec2(type["attachment_after"])} ${unitWord(unit)} needs a supporting file. Attach one to your request.`);
       }
 
+      // D338: filed after the leave began counts as filed late past the type's threshold (or the company default); the approver sees it,
+      // and past the type's limit, if it has one, late filing is refused
+      const lateDays = Math.max(0, Math.round((Date.parse(this.today()) - Date.parse(v.startDate)) / 86_400_000));
+      const lateAfter: number = type["late_after_days"] ?? (await hrPolicyIn(tx)).leaveLateAfterDays;
+      if (type["late_max_days"] !== null && lateDays > type["late_max_days"]) {
+        throw fail(422, "filed_too_late", `${type["name"]} can be filed at most ${type["late_max_days"]} day${type["late_max_days"] === 1 ? "" : "s"} after it began; this is ${lateDays} days. Ask HR.`);
+      }
+      const filedLate = lateDays > lateAfter;
+
       const mine = { day_part: dayPart, start_min: window?.[0] ?? null, end_min: window?.[1] ?? null };
       if (await this.overlapping(tx, emp["id"], null, v.startDate, v.endDate, mine, sched)) {
         throw fail(409, "overlapping_leave", "You already have leave waiting or approved on some of those days.");
@@ -848,9 +865,9 @@ export class LeaveService {
 
       const id = newId();
       await tx.query(
-        `INSERT INTO leave_request (id, tenant_id, employee_id, leave_type_id, start_date, end_date, day_part, days, start_min, end_min, reason, document_id, status, created_by)
-         VALUES ($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12,'pending',$13)`,
-        [id, tenantId, emp["id"], type["id"], v.startDate, v.endDate, dayPart, amount.toFixed(2), mine.start_min, mine.end_min, v.reason ?? null, v.documentId ?? null, principal.userId],
+        `INSERT INTO leave_request (id, tenant_id, employee_id, leave_type_id, start_date, end_date, day_part, days, start_min, end_min, reason, document_id, status, created_by, filed_late, late_days)
+         VALUES ($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12,'pending',$13,$14,$15)`,
+        [id, tenantId, emp["id"], type["id"], v.startDate, v.endDate, dayPart, amount.toFixed(2), mine.start_min, mine.end_min, v.reason ?? null, v.documentId ?? null, principal.userId, filedLate, lateDays > 0 ? lateDays : null],
       );
       // the approval conditions speak in days ("more than 5 days"), so an hours request carries what it is worth in days; when that is
       // unknown (no shift and no pay group) it is left out and a condition on it makes its step required (fail closed, D31)
@@ -858,7 +875,7 @@ export class LeaveService {
         tenantId, definitionKey: "leave_request", entityType: "leave_request", entityId: id, requesterUserId: principal.userId,
         payload: {
           ...(dayEquivalent !== null ? { days: dayEquivalent.toNumber() } : {}), ...(unit === "hours" ? { hours: amount.toNumber() } : {}),
-          unit, leaveType: type["code"], employeeId: emp["id"], startDate: v.startDate, endDate: v.endDate,
+          unit, leaveType: type["code"], employeeId: emp["id"], startDate: v.startDate, endDate: v.endDate, ...(filedLate ? { filedLate: true, lateDays } : {}),
           ...(times ? { startTime: toHHMM(mine.start_min!), endTime: toHHMM(mine.end_min!) } : {}),
         },
       });
@@ -866,7 +883,7 @@ export class LeaveService {
       await this.storeFiles(tx, tenantId, principal, id, files);
       await recordAudit(tx, {
         tenantId, action: "leave_request.create", entity: "leave_request", entityId: id, actorUserId: principal.userId,
-        after: { leaveType: type["code"], startDate: v.startDate, endDate: v.endDate, days: amount.toFixed(2), unit, ...(files.length ? { files: files.length } : {}), ...(times ? { startTime: times.start, endTime: times.end } : {}) }, occurredAt: this.d.clock.now(),
+        after: { leaveType: type["code"], startDate: v.startDate, endDate: v.endDate, days: amount.toFixed(2), unit, ...(filedLate ? { filedLate: true, lateDays } : {}), ...(files.length ? { files: files.length } : {}), ...(times ? { startTime: times.start, endTime: times.end } : {}) }, occurredAt: this.d.clock.now(),
       });
       return (await this.withFiles(tx, [requestView((await tx.query(`${requestSql} WHERE r.id = $1`, [id]))[0]!)]))[0]!;
     });

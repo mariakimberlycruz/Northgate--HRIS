@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { request } from "../api";
+import { download, request } from "../api";
 import { Banner, Dialog, Form, StatusPill, useAction } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, useLoad } from "../ui";
+import { readBase64 } from "./shared";
 
 // D336: for a deployment in the client's own cloud, the company's payroll head confirms each statutory rule (SSS, PhilHealth, Pag-IBIG,
 // BIR, 13th month, holidays) against the official issuance before payroll may run in production. Off on the shared service, where the
@@ -17,10 +18,12 @@ interface SignoffVersion {
   sourceRef: string;
   verifiedAt: string | null;
   verificationNote: string | null;
+  /** D337: each document the version cites, and the uploaded copy if there is one. */
+  sources: Array<{ path: string; document: { id: string; fileName: string; sizeBytes: number; sha256: string; uploadedAt: string } | null }>;
 }
 
 export function RuleSignoffPage() {
-  const data = useLoad(() => request<{ enabled: boolean; canSignOff: boolean; versions: SignoffVersion[] }>("GET", "/v1/rules/signoff"), []);
+  const data = useLoad(() => request<{ enabled: boolean; canSignOff: boolean; canUpload: boolean; versions: SignoffVersion[] }>("GET", "/v1/rules/signoff"), []);
   const [open, setOpen] = useState<SignoffVersion | null>(null);
   const left = data.data?.versions.filter((v) => v.verification !== "verified").length ?? 0;
   return (
@@ -62,13 +65,24 @@ export function RuleSignoffPage() {
                       <code>{v.key}</code> v{v.version}
                     </th>
                     <td>{fmtDate(v.effectiveFrom)}</td>
-                    <td>{v.sourceRef.split(" ;; ").map((s) => <div key={s}>{s}</div>)}</td>
+                    <td>
+                      {v.sourceRef.split(" ;; ").map((s) => <div key={s}>{s}</div>)}
+                      {v.sources.map((src) => (
+                        <SourceDoc key={src.path} path={src.path} doc={src.document} canUpload={data.data!.canUpload} onUploaded={data.reload} />
+                      ))}
+                    </td>
                     <td>
                       <StatusPill status={v.verification} />
                       {v.verifiedAt ? <div className="muted">{fmtDate(v.verifiedAt.slice(0, 10))}: {v.verificationNote}</div> : null}
                     </td>
                     {data.data!.canSignOff ? (
-                      <td>{v.verification === "verified" ? null : <button type="button" onClick={() => setOpen(v)}>Sign off</button>}</td>
+                      <td>
+                        {v.verification === "verified" ? null : v.sources.some((x) => !x.document) ? (
+                          <span className="muted">Upload the source first</span>
+                        ) : (
+                          <button type="button" onClick={() => setOpen(v)}>Sign off</button>
+                        )}
+                      </td>
                     ) : null}
                   </tr>
                 ))
@@ -112,5 +126,35 @@ function SignoffDialog({ version, onClose, onDone }: { version: SignoffVersion; 
         </div>
       </Form>
     </Dialog>
+  );
+}
+
+/** One cited document: the uploaded copy (open it, or replace it) or an upload box (D337). One upload covers every rule citing the same document. */
+function SourceDoc({ path, doc, canUpload, onUploaded }: { path: string; doc: SignoffVersion["sources"][number]["document"]; canUpload: boolean; onUploaded: () => void }) {
+  const act = useAction();
+  async function upload(file: File) {
+    const r = await act.run(async () => request("POST", "/v1/rules/sources", { path, filename: file.name, contentType: file.type || "application/pdf", contentBase64: await readBase64(file) }));
+    if (r !== undefined) onUploaded();
+  }
+  return (
+    <div className="rule-source">
+      {doc ? (
+        <>
+          <button type="button" className="link" onClick={() => void download(`/v1/rules/sources/${doc.id}/file`, doc.fileName)}>
+            Open {doc.fileName}
+          </button>{" "}
+          <span className="muted">uploaded {fmtDate(doc.uploadedAt.slice(0, 10))}</span>
+        </>
+      ) : (
+        <span className="muted">No copy of inputs/{path} uploaded yet.</span>
+      )}
+      {canUpload ? (
+        <Field label={doc ? `Replace inputs/${path}` : `Upload inputs/${path}`} hint="The official PDF or scan (PDF, PNG or JPEG, up to 10 MB). Every rule that cites it uses this copy.">
+          {(p) => <input {...p} type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" disabled={act.busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); }} />}
+        </Field>
+      ) : null}
+      {act.busy ? <p role="status">Uploading…</p> : null}
+      <ErrorNote error={act.error} />
+    </div>
   );
 }

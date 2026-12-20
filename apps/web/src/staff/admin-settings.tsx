@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { HrPolicyCard } from "./hr-policy";
 import { request, type Me } from "../api";
 import { Confirm, Dialog, Form, SelectField, TextField, useAction, IconAction, AddButton } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, PageHeading, Status, useLoad } from "../ui";
@@ -82,6 +83,7 @@ export function SettingsPage({ me }: { me: Me }) {
       <PageHeading>Company settings</PageHeading>
       {/* the three short forms side by side, the templates table full width under them (D279) */}
       <div className="settings-grid">
+      <HrPolicyCard me={me} />
       <Card title="Company">
         {tenant.loading ? <Loading what="the company" /> : <ErrorNote error={tenant.error} />}
         {tenant.data && co ? (

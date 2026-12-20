@@ -72,7 +72,7 @@ interface DocRow {
   createdAt: string;
 }
 
-const EMPLOYMENT_TYPES = ["regular", "probationary", "project", "casual", "contractual"];
+const EMPLOYMENT_TYPES = ["regular", "probationary", "project", "casual", "contractual", "ojt"];
 const STATUSES = ["pre_hire", "active", "on_leave", "separated"];
 /** One word for someone who has left, everywhere on these screens: "Inactive" (the stored status stays "separated"). Not for civil status. */
 const staffLabel = (s: string): string => (s === "separated" || s === "separation" ? "Inactive" : statusLabel(s));

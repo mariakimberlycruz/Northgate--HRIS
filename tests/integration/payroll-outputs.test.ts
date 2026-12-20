@@ -208,6 +208,24 @@ describe("remittance and BIR data (plain CSV, not agency layouts)", () => {
     expect((await q(`SELECT count(*)::int AS n FROM access_log WHERE entity = 'employee' AND 'sss_no' = ANY(fields) AND reason LIKE 'sss remittance data%'`))[0].n).toBeGreaterThan(0);
   });
 
+  it("D338: the same data in the company's own layout for the agency (columns, separator, formats), and only that agency's layout", async () => {
+    const layout = { delimiter: ";", header: false, totalRow: true, digitsOnlyNumbers: true, monthFormat: "MMYYYY", columns: [{ header: "SSS", field: "agency_no" }, { header: "Name", field: "full_name" }, { header: "Period", field: "month" }, { header: "EE", field: "employee_share" }, { header: "ER", field: "employer_share" }] };
+    await expect(O().saveRemitLayout(T(), W.emp.principal, { code: "SSSR3", name: "SSS contribution list", agency: "sss", layout })).rejects.toMatchObject({ status: 403 });
+    await O().saveRemitLayout(T(), W.owner, { code: "SSSR3", name: "SSS contribution list", agency: "sss", layout });
+    await O().saveRemitLayout(T(), W.owner, { code: "HDMF1", name: "Pag-IBIG list", agency: "pagibig", layout });
+    expect((await O().listRemitLayouts(T(), W.officer)).items.map((x) => x["code"])).toEqual(["HDMF1", "SSSR3"]);
+    await expect(O().generateRemittance(T(), W.officer, { agency: "sss", month: "2025-03", layoutCode: "HDMF1" })).rejects.toMatchObject({ status: 409, code: "layout_agency_mismatch" });
+    await expect(O().generateRemittance(T(), W.officer, { agency: "sss", month: "2025-03", layoutCode: "NOPE" })).rejects.toMatchObject({ status: 404 });
+    const out = await O().generateRemittance(T(), W.officer, { agency: "sss", month: "2025-03", layoutCode: "SSSR3" });
+    const text = (await O().download(T(), W.officer, out.id)).bytes.toString("utf8");
+    const lines = text.trim().split("\r\n");
+    expect(lines).toHaveLength(4); // three people and the total, no header
+    const no3 = (await q(`SELECT employee_no FROM employee WHERE id = $1`, [W.emp3.empId]))[0].employee_no as string;
+    expect(no3).toBeTruthy();
+    expect(lines.some((l) => l.startsWith("3312345678;") && l.split(";")[2] === "032025")).toBe(true);
+    expect(lines.at(-1)!.startsWith("TOTAL;")).toBe(true);
+  });
+
   it("BIR 1601-C data for the month and the 1604-C annual data total the tax withheld", async () => {
     const wht = sumOf((await q(`SELECT amount::float AS a FROM payroll_line WHERE run_id = $1 AND kind = 'tax'`, [first])).map((r) => r.a));
     for (const input of [{ form: "1601C", month: "2025-03" }, { form: "1604C", year: "2025" }]) {

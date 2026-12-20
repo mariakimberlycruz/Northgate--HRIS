@@ -6,7 +6,7 @@ import { Db, systemClock } from "@northgate/platform-db";
 import { IntegrationService } from "@northgate/platform-integration";
 import { ReportingService } from "@northgate/platform-reporting";
 import { DocumentService } from "@northgate/platform-documents";
-import { HrSweeper, PgOrgResolver, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
+import { HrPolicyService, HrSweeper, PgOrgResolver, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
 import { AccessService, RoleService } from "@northgate/platform-identity";
 import { FieldCipher, PgDataKeyStore, SeatService } from "@northgate/platform-tenant";
 import { AttendanceService, BiometricDeviceService, pullConfigFromEnv } from "@northgate/platform-attendance";
@@ -68,6 +68,7 @@ const deps = {
   notifications,
   // the daily jobs need no key material or file access, so the worker holds neither
   hr: new HrSweeper(db, systemClock, new SeatService(db, pgActiveSeatCounter, systemClock)),
+  probation: new HrPolicyService({ db, clock: systemClock, outbox }),
   documents: new DocumentService({ db, clock: systemClock, cipher: null, outbox, storage: null, scanner: null, secret: "unused" }),
   roles: new RoleService(db),
   reporting: new ReportingService({ db, clock: systemClock, sensitive: new SensitiveReader(db, cipher, systemClock), cipher, storage, loadPrincipal: (t, u) => access.loadPrincipal(t, u) }),

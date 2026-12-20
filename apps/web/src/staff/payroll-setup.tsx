@@ -3,6 +3,7 @@ import { ApiError, request, qs, type Me } from "../api";
 import { Confirm, Dialog, Form, SelectField, TextField, peso, statusLabel, useAction, StatusPill, IconAction, AddButton } from "../kit";
 import { Card, DataTable, ErrorNote, Field, fmtDate, Loading, messageOf, PageHeading, Status, todayIso, useLoad } from "../ui";
 import { PayrollFrame } from "./payroll";
+import { EMPLOYMENT_TYPE_OPTIONS } from "./hr-policy";
 import { EmployeePicker, usePeople } from "./shared";
 
 // 13b-3 set-up: pay groups and members, pay components, loans, adjustments, and the opening year-to-date import.
@@ -37,6 +38,8 @@ interface Component {
   remitAgency: string | null;
   /** D336: a part of 13th month pay the engine times and splits itself. */
   special?: string | null;
+  /** D338: only for these employment types; null = everyone. */
+  employmentTypes?: string[] | null;
 }
 interface Loan {
   id: string;
@@ -230,7 +233,10 @@ export function ComponentsPage({ me }: { me: Me }) {
                   <td>{c.ruleKey ?? "A fixed allowance"}</td>
                   <td>{c.taxable ? "Yes" : "No"}</td>
                   <td>{c.preTax ? "Yes" : "No"}</td>
-                  <td>{c.special ? SPECIAL_LABEL[c.special] ?? c.special : statusLabel(c.applyWhen)}</td>
+                  <td>
+                    {c.special ? SPECIAL_LABEL[c.special] ?? c.special : statusLabel(c.applyWhen)}
+                    {c.employmentTypes ? <div className="muted">Only {c.employmentTypes.map(statusLabel).join(", ")}</div> : null}
+                  </td>
                   <td>{c.remitAgency ? c.remitAgency.toUpperCase() : ""}</td>
                 </tr>
               ))
@@ -252,12 +258,13 @@ const SPECIAL_OPTIONS = [
 
 function ComponentDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const rules = useLoad(() => request<{ sets: Array<{ key: string; name: string }> }>("GET", "/v1/rules/sets"), []);
-  const [f, setF] = useState({ code: "", name: "", kind: "earning", source: "allowance", ruleKey: "", taxable: true, preTax: false, special: "" });
+  const [f, setF] = useState({ code: "", name: "", kind: "earning", source: "allowance", ruleKey: "", taxable: true, preTax: false, special: "", types: [] as string[] });
   const canSpecial = f.source === "rule" && f.kind === "earning";
   const act = useAction();
   async function save() {
     const body: Record<string, unknown> = { code: f.code.trim().toUpperCase(), name: f.name.trim(), kind: f.kind, source: f.source, taxable: f.taxable, preTax: f.preTax };
     if (f.source === "rule") body["ruleKey"] = f.ruleKey;
+    if (f.types.length > 0) body["employmentTypes"] = f.types;
     if (canSpecial && f.special) {
       body["special"] = f.special;
       delete body["taxable"];
@@ -293,6 +300,15 @@ function ComponentDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (
           <input type="checkbox" checked={f.preTax} onChange={(e) => setF({ ...f, preTax: e.target.checked })} />
           Taken off before tax
         </label>
+        <fieldset className="checks">
+          <legend>Only for these employment types (none ticked: everyone)</legend>
+          {EMPLOYMENT_TYPE_OPTIONS.map((o) => (
+            <label key={o.value} className="check">
+              <input type="checkbox" checked={f.types.includes(o.value)} onChange={(e) => setF({ ...f, types: e.target.checked ? [...f.types, o.value] : f.types.filter((x) => x !== o.value) })} />
+              {o.label}
+            </label>
+          ))}
+        </fieldset>
         <ErrorNote error={act.error} />
         <div className="row">
           <button type="submit" className="primary" disabled={act.busy || !f.code.trim() || !f.name.trim() || (f.source === "rule" && !f.ruleKey)}>
