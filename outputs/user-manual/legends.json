@@ -7,6 +7,7 @@
  ],
  "e-home.png": [
   "Menu: your screens, grouped by area. You only see the screens your role may use. Click one to open it.",
+  "Search box: type a name or a screen name to jump straight there. Shortcut: Ctrl and K.",
   "Bell: shows how many messages you have not read yet. Click it to read them.",
   "Moon: switches between light and dark colours.",
   "Your name and role. The icon next to it signs you out."
@@ -37,6 +38,7 @@
  "e-leaveform.png": [
   "Type of leave: vacation, sick, and so on. The hours or days you still have are shown in brackets.",
   "How much: a whole day, or part of a day.",
+  "From and To: the first and last day. For one day, use the same date in both.",
   "Reason: tell your approver why. Some leave types require it.",
   "Send request: sends it to your approver. You can still cancel it later."
  ],
@@ -63,7 +65,7 @@
  ],
  "e-directory.png": [
   "Search box: type part of a name, a position, a department or an email.",
-  "The list: each person's position, department, email and manager. Work details only."
+  "The list (hidden in this picture): each person's position, department, email and manager. Work details only."
  ],
  "e-mydata.png": [
   "My details: the personal details the company holds about you.",
@@ -206,7 +208,7 @@
  "h-run.png": [
   "Tabs: Summary and people, Outputs (payslips, files) and Variance (changes since the last run).",
   "Progress line: Draft, Computed, Reviewed, Approved, Locked, Posted. The blue circle is the current step.",
-  "Totals: gross pay, deductions, and net pay (the amount employees receive).",
+  "Gross: the total pay before deductions. The two cards next to it show Deductions and Net pay (what employees actually receive).",
   "Where this run stands: the status, who did each step, and the action buttons for the next step.",
   "Needs attention: people who could not be calculated, with the reason.",
   "People in this run: one line per person. Click Lines to see how their pay was worked out."
@@ -271,5 +273,12 @@
   "New privacy request: record a request someone made by letter or in person.",
   "Due: the date the answer must be sent. Late answers are shown in red.",
   "Handler: the person looking after the request."
+ ],
+ "h-signin.png": [
+  "How people sign in: the ways your company lets people sign in.",
+  "E-mail and password: the usual way. Keep it ticked so nobody is locked out.",
+  "Microsoft: lets people use their Microsoft work account. It can only be ticked once the company's Microsoft connection is set up on the server.",
+  "Google: the same, for Google accounts.",
+  "Save sign-in settings: click this after you change a tick."
  ]
 }

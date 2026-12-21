@@ -585,13 +585,13 @@ function DeviceForm({ device, onClose, onDone }: { device: Device | null; onClos
       <Dialog title={guide && g ? `How to set this up: ${g.title}` : title} onClose={onClose}>
         {guide && g ? (
           <>
-            <h3 style={{ margin: "0 0 0.25rem" }}>What you need and where to find it</h3>
+            <h3 className="dv-guide-h dv-guide-h-first">What you need and where to find it</h3>
             <ul>
               {g.get.map((t) => (
                 <li key={t}>{t}</li>
               ))}
             </ul>
-            <h3 style={{ margin: "1rem 0 0.25rem" }}>Setup, step by step</h3>
+            <h3 className="dv-guide-h">Setup, step by step</h3>
             <ol>
               {g.steps.map((t) => (
                 <li key={t}>{t}</li>

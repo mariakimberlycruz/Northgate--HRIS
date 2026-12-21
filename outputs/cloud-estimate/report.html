@@ -1,0 +1,54 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Northgate HRIS: AWS cloud estimate vs the system</title>
+<style>
+@page{size:A4;margin:18mm 16mm}
+body{font:10.5pt/1.45 Segoe UI,Arial,sans-serif;color:#1c2430}
+h1{font-size:20pt;margin:0 0 2pt;color:#1f3a5f}h2{font-size:13pt;color:#1f3a5f;border-bottom:1px solid #cfd8e3;padding-bottom:2pt;margin-top:16pt}
+.sub{color:#5b6675;margin-bottom:10pt}
+table{border-collapse:collapse;width:100%;margin:6pt 0;font-size:9.5pt}th{background:#1f3a5f;color:#fff;text-align:left}
+th,td{border:1px solid #cfd8e3;padding:3pt 6pt;vertical-align:top}td.n,th.n{text-align:right}
+.tot td{background:#e3ebf6;font-weight:600}ul{margin:4pt 0 4pt 16pt;padding:0}li{margin:2pt 0}
+.warn{background:#fff6e0;border-left:3px solid #e0a100;padding:5pt 8pt;margin:8pt 0}
+</style></head><body>
+<h1>AWS cloud estimate against the Northgate HRIS system</h1>
+<div class="sub">Draft for internal review · 21 December 2026 · Rate PHP 64 per USD · Prices from the AWS Pricing Calculator (as stated in the sheet)</div>
+
+<h2>1. Summary</h2>
+<ul>
+<li>Nothing in the repository reflects these estimates yet. Terraform for AWS is not started, nothing is applied, and "Basic" and "Standard" are not in the BRS or decisions.md.</li>
+<li>Sheet arithmetic was re-added and is correct.</li>
+<li>Standard follows the shape of BRS 7.2 but is smaller than the BRS specification. Basic is a single-server setup with no high availability.</li>
+</ul>
+
+<h2>2. Monthly totals</h2>
+<table><tr><th></th><th class="n">Basic USD</th><th class="n">Basic PHP</th><th class="n">Standard USD</th><th class="n">Standard PHP</th></tr>
+<tr><td>Pay-as-you-go total (sheet)</td><td class="n">409.45</td><td class="n">26,205</td><td class="n">852.89</td><td class="n">54,585</td></tr>
+<tr><td>AWS Business Support+ (9% or USD 29)</td><td class="n">36.85</td><td class="n">2,358</td><td class="n">76.76</td><td class="n">4,913</td></tr>
+<tr class="tot"><td>Pay-as-you-go including support</td><td class="n">446.30</td><td class="n">28,563</td><td class="n">929.65</td><td class="n">59,498</td></tr>
+<tr><td>Standard with 1-year database and cache commitment (sheet, includes support)</td><td class="n">n/a</td><td class="n">n/a</td><td class="n">876.73</td><td class="n">56,111</td></tr></table>
+<div class="warn">The sheet's pay-as-you-go totals exclude support, while the "with 1-year commitment" total includes it. Compare like with like.</div>
+
+<h2>3. Standard against BRS 7.2</h2>
+<table><tr><th>Item</th><th>BRS 7.2 (production)</th><th>Standard estimate</th></tr>
+<tr><td>Database</td><td>4 vCore / 16 GiB, zone-redundant HA, 256 GiB, plus 1 read replica, PITR 35 days</td><td>db.t4g.large (2 vCPU / 8 GB), Single-AZ, 128 GB, no replica, 35 days backup</td></tr>
+<tr><td>API</td><td>1 vCPU / 2 GiB, minimum 2 replicas</td><td>2 tasks, 0.5 vCPU / 1 GB</td></tr>
+<tr><td>Worker</td><td>2 vCPU / 4 GiB, scales on queue depth</td><td>1 task, 1 vCPU / 2 GB</td></tr>
+<tr><td>Scheduler</td><td>0.25 vCPU / 0.5 GiB, exactly 1</td><td>Same</td></tr>
+<tr><td>Cache</td><td>Redis Standard C1</td><td>2 x cache.t4g.small, primary plus replica</td></tr>
+<tr><td>Edge, secrets, monitoring, backup copy</td><td>Front Door + WAF, Key Vault, logs, GRS</td><td>CloudFront Business, KMS, Secrets Manager, CloudWatch, GuardDuty, second-region backup</td></tr></table>
+<p>Under the project rules this size difference is a deviation from the BRS and needs a decision entry.</p>
+
+<h2>4. Basic</h2>
+<ul><li>One EC2 t4g.xlarge (4 vCPU / 16 GB) with a separate RDS db.t4g.medium: the Docker Compose fallback shape, with api, worker, scheduler and ClamAV on one host.</li>
+<li>One server failure stops the whole system. No private endpoints, no bot control, no Security Hub.</li>
+<li>Not yet tested against AC-33 (500-employee payroll in 10 minutes or less, p95 API under 800 ms, 100 concurrent users). A load script exists at infra/loadtest/load.mjs.</li></ul>
+
+<h2>5. Items to flag</h2>
+<ul>
+<li><b>Cross-border transfer.</b> Both estimates keep a backup copy in Malaysia, a second transfer beyond Singapore (A4, RA 10173). The data processing agreement and transfer paperwork are not built (D113).</li>
+<li><b>Before any production use.</b> The AWS KMS adapter is only tested against a mock (O2), and the Country Pack is not verified by a payroll specialist.</li>
+<li><b>Largest costs in Standard.</b> CloudFront Business USD 200, database USD 178, PrivateLink USD 95, ClamAV task USD 42.</li>
+<li><b>Largest costs in Basic.</b> EC2 server USD 133 and database USD 104, together 58% of the total.</li></ul>
+
+<h2>6. Suggested next steps</h2>
+<ul><li>Choose the first tier to offer.</li><li>Append a decision to decisions.md covering the tiers, sizes against the BRS and the second-region copy.</li><li>Start the AWS Terraform skeleton for that tier.</li></ul>
+</body></html>

@@ -59,6 +59,9 @@ beforeAll(async () => {
   for (const p of ["", "/assign", "/verify-identity", "/notes", "/corrections", "/holds", "/export", "/erase", "/decision", "/withdraw"]) targets[`/v1/privacy/requests/{id}${p}`] = bPrivReq.id;
   for (const p of ["", "/events", "/notify-npc", "/notify-subjects", "/file-report", "/close"]) targets[`/v1/privacy/breaches/{id}${p}`] = bBreach.id;
   for (const p of ["", "/confirm"]) targets[`/v1/privacy/retention/{dataClass}${p}`] = "not_a_class";
+  // paths whose parameter is a name, not a record id: there is no tenant-B record to point at, so the target is a name that no company has
+  targets["/v1/help/articles/{key}"] = "not_an_article";
+  targets["/v1/auth/sso/{provider}/start"] = "not_a_provider";
   await ctx.services.privacy.consent.record(B.tenantId, bOwnerP, { employeeId: bEmp, purpose: "emergency_contact", legalBasis: "consent", status: "given", source: "signed_form" });
   const bAction = (await ctx.services.privacy.consent.record(B.tenantId, bOwnerP, { employeeId: bEmp, purpose: "emergency_contact", legalBasis: "consent", status: "withdrawn", source: "verbal_noted" })) as { action: { id: string } };
   targets["/v1/privacy/consent-actions/{id}/resolve"] = bAction.action.id;
@@ -232,7 +235,7 @@ describe("AC-01 tenant isolation at the API layer", () => {
       const id = targets[template]!;
       for (const method of Object.keys(ops)) {
         const m = method.toUpperCase();
-        const res = await ctx.http(m, template.replace("{id}", id), {
+        const res = await ctx.http(m, template.replace(/\{[^}]+\}/, id), {
           token: aToken,
           ...(bodies[m] !== undefined ? { body: bodies[m] } : {}),
         });

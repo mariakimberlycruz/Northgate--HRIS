@@ -9,7 +9,7 @@ import { authorize, type Principal } from "@northgate/platform-identity";
 import { ExpressionError, runRule, type RuleBody, type RuleService } from "@northgate/platform-rules";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
 import { parseOpeningYtdCsv } from "./opening-csv.js";
-import { periodEndingOn, cutoffProblem, defaultCutoffs, periodsForMonth, monthWindow, type CalendarConfig, type WeekendRule } from "./calendar.js";
+import { periodEndingOn, cutoffProblem, defaultCutoffs, periodsForMonth, type CalendarConfig, type WeekendRule } from "./calendar.js";
 import { addDays, addMonths, buildLoanSchedule, deferToKeepNetPositive, employedFraction, periodDays, periodsPerMonth, round2, workPay, type Deduction } from "./calc.js";
 
 type Row = Record<string, any>;

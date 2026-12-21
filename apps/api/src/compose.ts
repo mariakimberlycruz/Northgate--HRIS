@@ -7,7 +7,7 @@ import { LeaveService } from "@northgate/platform-leave";
 import { IntegrationService, type WebhookTransport } from "@northgate/platform-integration";
 import { PayrollOutputsService, PayrollService } from "@northgate/platform-payroll";
 import { PerformanceService } from "@northgate/platform-performance";
-import { PortalService } from "@northgate/platform-portal";
+import { HelpService, PortalService } from "@northgate/platform-portal";
 import { ReportingService } from "@northgate/platform-reporting";
 import { CountryPackService, RuleService } from "@northgate/platform-rules";
 import { EmployeeImportService, EmployeeService, ErasureLedger, HrPolicyService, OrgImportService, OrgService, PgOrgResolver, PrivacyServices, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
@@ -104,6 +104,8 @@ export interface Services {
   /** KPI scorecards (D304-D311). */
   performance: PerformanceService;
   portal: PortalService;
+  /** The Help hub: the manual kept in the database, search and the quick-answer chat (D346). */
+  help: HelpService;
   integration: IntegrationService;
   countryPacks: CountryPackService;
   tenants: TenantService;
@@ -153,6 +155,8 @@ export function buildServices(o: ServicesOptions): Services {
   const payrollOutputs = new PayrollOutputsService({ db, clock, sensitive, cipher, storage: o.storage ?? null });
   // payroll asks leave what to pay in cash at year end (D340), so the one leave service is made first
   const leave = new LeaveService({ db, clock, workflow, rules, cipher, outbox, storage: o.storage ?? null, scanner: o.scanner ?? null });
+  // the chat answers about birthdays by the portal's own rule (opt-in, day and month only), so it asks the portal
+  const portal = new PortalService({ db, clock, outbox });
   return {
     db,
     clock,
@@ -187,7 +191,8 @@ export function buildServices(o: ServicesOptions): Services {
     payrollOutputs,
     reporting: new ReportingService({ db, clock, sensitive, cipher, storage: o.storage ?? null, loadPrincipal: (t, u) => access.loadPrincipal(t, u), minUse: (tx, y, a) => leave.minUseRowsIn(tx, y, a) }),
     performance: new PerformanceService({ db, clock, workflow, outbox, cipher, storage: o.storage ?? null, scanner: o.scanner ?? null }),
-    portal: new PortalService({ db, clock, outbox }),
+    portal,
+    help: new HelpService({ db, clock, birthdays: (t, p, o) => portal.birthdays(t, p, o) }),
     integration: new IntegrationService({ db, clock, cipher, ...(o.webhookTransport ? { transport: o.webhookTransport } : {}), allowLocalTargets: o.allowLocalWebhookTargets ?? false, ...(o.webhookLagMs !== undefined ? { lagMs: o.webhookLagMs } : {}) }),
     countryPacks: new CountryPackService(db, clock),
     tenants,

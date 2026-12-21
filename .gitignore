@@ -35,3 +35,6 @@ outputs/.load-secrets.json
 # Saved output of full test runs (kept when a run fails; never committed)
 logs/
 *.apk
+
+# Help hub: the tutorial video is large and is copied in at deployment, not committed
+apps/web/public/help/*.mp4

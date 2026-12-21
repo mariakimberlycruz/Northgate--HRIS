@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { generateKeyPair, SignJWT } from "jose";
 import { createTestContext, type TestContext, type TestTenant, type TestUser } from "./harness";
 
 // Sign in with Microsoft or Google next to the password (D324), against a made-up provider: a key we hold signs the tokens and the token

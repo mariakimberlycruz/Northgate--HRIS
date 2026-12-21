@@ -113,6 +113,14 @@ export class LeaveController {
     return this.s.leave.addHoliday(principal.tenantId, principal, body);
   }
 
+  /** "Get latest holidays": adds the national holidays of a year from the Country Pack calendar, without overwriting anything. */
+  @Post("holidays/sync")
+  @HttpCode(200)
+  async syncHolidays(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.syncNationalHolidays(principal.tenantId, principal, body);
+  }
+
   /** Changes a holiday's date, name, kind or source (D344). */
   @Patch("holidays/:id")
   async updateHoliday(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {

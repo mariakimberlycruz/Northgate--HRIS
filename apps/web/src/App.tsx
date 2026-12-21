@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnnouncementBar } from "./announcebar";
 import { BirthdayToasts } from "./birthday";
+import { HelpFloat } from "./help-float";
 import { logout, onSession, request, resume, type Me, type Task } from "./api";
 import { BrandMark, Icon } from "./icons";
 import { CertificatesPage } from "./certificates";
@@ -17,6 +18,7 @@ import { NotificationBell } from "./notifybell";
 import { CalendarButton } from "./mycalendar";
 import { CommandPalette } from "./palette";
 import { applyTheme, type Theme } from "./theme";
+import { HelpPage } from "./help";
 import { TimeClockPage } from "./time";
 import { ErrorNote, Loading, messageOf } from "./ui";
 
@@ -42,6 +44,8 @@ const ESS_ROUTES: RouteDef[] = [
   { pattern: "/team", label: "My team", section: "ess", menu: true, gate: (m) => m.isManager, render: ({ me }) => <TeamPage me={me} /> },
   { pattern: "/directory", label: "Directory", section: "ess", menu: true, gate: can("directory.read"), render: ({ query }) => <DirectoryPage initial={query.get("q") ?? ""} /> },
   { pattern: "/notifications", label: "Notifications", section: "ess", menu: false, gate: anyone, render: () => <NotificationsPage /> },
+  // the Help hub: manual, video, process diagrams and the quick-answer chat (D346); opened from the "?" in the top bar, not the menu
+  { pattern: "/help", label: "Help", section: "ess", menu: false, gate: anyone, render: ({ me, query }) => <HelpPage me={me} query={query} /> },
   { pattern: "/my-data", label: "My data", section: "ess", menu: true, gate: (m) => m.employee !== null, render: () => <MyDataPage /> },
 ];
 export const ALL_ROUTES: RouteDef[] = [...ESS_ROUTES, ...STAFF_ROUTES];
@@ -268,6 +272,9 @@ export function App() {
               <kbd aria-hidden="true">Ctrl K</kbd>
             </button>
             {me ? <CalendarButton me={me} routeKey={hash} /> : null}
+            <a className="ib help-btn" href="#/help" aria-label="Help" title="Help: guide, video, diagrams and quick answers" aria-current={current.pattern === "/help" ? "page" : undefined}>
+              <Icon name="help" />
+            </a>
             <NotificationBell routeKey={hash} />
             <button type="button" className="ib" onClick={switchTheme} aria-label={theme === "dark" ? "Light theme" : "Dark theme"}>
               <Icon name={theme === "dark" ? "sun" : "moon"} />
@@ -305,6 +312,8 @@ export function App() {
               </>
             )}
           </main>
+          {/* the floating assistant, on every screen except Help itself, which already has the chat (D352) */}
+          {me && current.pattern !== "/help" ? <HelpFloat me={me} /> : null}
           {tabs.length > 0 ? (
             <nav className="tabs" aria-label="Shortcuts">
               {tabs.map((i) => (

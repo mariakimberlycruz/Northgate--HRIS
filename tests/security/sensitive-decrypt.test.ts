@@ -28,6 +28,7 @@ const ALLOWED: Record<string, { calls: number; why: string }> = {
   "platform/hr/src/employees.ts": { calls: 1, why: "carries an existing bank account into a new compensation row (decrypt and re-encrypt, never returned or logged); the request already needs compensation.manage" },
   "platform/identity/src/auth.ts": { calls: 2, why: "the person's own TOTP secret during sign-in and enrolment" },
   "platform/integration/src/service.ts": { calls: 1, why: "a webhook's signing secret, to sign a delivery" },
+  "platform/leave/src/service.ts": { calls: 1, why: "a file attached to a leave request (a medical certificate): only for someone who may read that request in scope (others get 404), checksum checked, every opening by anyone but the person who filed it is logged; no salary, bank or government-number column" },
   "platform/notifications/src/mail-settings.ts": { calls: 1, why: "a company's own mail-server password, decrypted only to hand to that server when sending its mail (D188); never returned or logged" },
   "platform/payroll/src/outputs.ts": { calls: 1, why: "a stored payroll output, after a permission check, logged" },
   "platform/reporting/src/service.ts": { calls: 1, why: "a stored report export, owner only, logged" },

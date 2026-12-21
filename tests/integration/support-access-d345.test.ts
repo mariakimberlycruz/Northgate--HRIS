@@ -133,7 +133,7 @@ describe("asking for access", () => {
     expect(to.length).toBeGreaterThan(0);
     const ownerId = (await ctx.admin.query(`SELECT id FROM app_user WHERE tenant_id=$1 AND lower(email)=lower($2)`, [T.tenantId, T.owner.email])).rows[0].id;
     expect(to.map((r) => r.user_id)).toContain(ownerId);
-    expect(to[0].title).toContain("SUP-1042");
+    expect(to.map((r) => r.title as string).some((t) => t.includes("SUP-1042"))).toBe(true); // a notice for each request filed, in no set order
   });
 
   it("is not visible to another company, or to another engineer", async () => {

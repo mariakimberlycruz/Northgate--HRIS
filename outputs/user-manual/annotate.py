@@ -20,7 +20,7 @@ SPEC = [
  ]),
  ("e-home.png", "Ana Reyes", "/", [], 620, [
    ("c", "nav", 0, "Menu: your screens, grouped by area. You only see the screens your role may use. Click one to open it."),
-   ("p", "Search people, screens", 0, "Search box: type a name or a screen name to jump straight there. Shortcut: Ctrl and K."),
+   ("c", "text=Search people", 0, "Search box: type a name or a screen name to jump straight there. Shortcut: Ctrl and K."),
    ("a", "otification", 0, "Bell: shows how many messages you have not read yet. Click it to read them."),
    ("a", "ark", 0, "Moon: switches between light and dark colours."),
    ("T", "Ana Reyes", 0, "Your name and role. The icon next to it signs you out."),
@@ -51,7 +51,7 @@ SPEC = [
  ("e-leaveform.png", "Ana Reyes", "/leave", [("click", "Request leave")], 540, [
    ("l", "Type of leave", 0, "Type of leave: vacation, sick, and so on. The hours or days you still have are shown in brackets."),
    ("l", "How much", 0, "How much: a whole day, or part of a day."),
-   ("l", "From", 0, "From and To: the first and last day. For one day, use the same date in both."),
+   ("c", "[role=dialog] input[type=date] >> nth=0", 0, "From and To: the first and last day. For one day, use the same date in both."),
    ("l", "Reason (optional)", 0, "Reason: tell your approver why. Some leave types require it."),
    ("r", "Send request", 0, "Send request: sends it to your approver. You can still cancel it later."),
  ]),
@@ -76,9 +76,9 @@ SPEC = [
    ("r", "Save draft", 0, "Save draft: keep your work and finish later."),
    ("r", "Submit to HR", 0, "Submit to HR: send it for checking. You cannot change it after this unless HR returns it."),
  ]),
- ("e-directory.png", "Ana Reyes", "/directory", [], 400, [
+ ("e-directory.png", "Ana Reyes", "/directory", [], 285, [
    ("l", "Search by name, position, department or email", 0, "Search box: type part of a name, a position, a department or an email."),
-   ("t", "Name", 0, "The list: each person's position, department, email and manager. Work details only."),
+   ("t", "Position", 0, "The list (hidden in this picture): each person's position, department, email and manager. Work details only."),
  ]),
  ("e-mydata.png", "Ana Reyes", "/my-data", [], 1500, [
    ("t", "My details", 1, "My details: the personal details the company holds about you."),
@@ -200,7 +200,7 @@ SPEC = [
    ("c", "main table tbody tr:first-child a", 0, "Click a period to open that run."),
  ]),
  ("h-groups.png", "Olivia Santos", "/payroll/groups", [], 480, [
-   ("t", "Groups", 1, "Groups: the pay groups. Each has its pay schedule and cut-off dates."),
+   ("T", "Groups", 1, "Groups: the pay groups. Each has its pay schedule and cut-off dates."),
    ("t", "Cut-offs", 0, "Cut-offs: the last day included in each pay period."),
    ("t", "Who is in a group", 1, "Who is in a group: choose a group to see or change its people."),
  ]),
@@ -255,6 +255,13 @@ SPEC = [
    ("r", "New announcement", 0, "New announcement: write a notice everyone will see on their Home page."),
    ("t", "Expires", 0, "Published and Expires: when the notice starts and stops showing."),
    ("a", "Delete announcement", 0, "Bin icon: removes the notice."),
+ ]),
+ ("h-signin.png", "Olivia Santos", "/admin/settings", [], 460, [
+   ("T", "How people sign in", 1, "How people sign in: the ways your company lets people sign in."),
+   ("l", "E-mail and password", 0, "E-mail and password: the usual way. Keep it ticked so nobody is locked out."),
+   ("l", "Microsoft", 0, "Microsoft: lets people use their Microsoft work account. It can only be ticked once the company's Microsoft connection is set up on the server."),
+   ("l", "Google", 0, "Google: the same, for Google accounts."),
+   ("r", "Save sign-in settings", 0, "Save sign-in settings: click this after you change a tick."),
  ]),
  ("h-settings.png", "Olivia Santos", "/admin/settings", [], 1800, [
    ("t", "HR policy", 1, "HR policy: company rules such as probation length and leave reminders."),
@@ -346,6 +353,7 @@ def run():
         for who, items in by_person.items():
             b = p.chromium.launch(channel="chrome", headless=True)
             ctx = b.new_context(viewport={"width": W, "height": 900})
+            ctx.add_init_script(path=os.path.join(HERE, "mask.js"))
             pg = ctx.new_page(); pg.goto(BASE + "/")
             pg.wait_for_selector(".dev-signin button")
             if who:

@@ -19,6 +19,7 @@ import { PayrollController } from "./controllers/payroll.controller.js";
 import { authRateLimiter, bodyLimits, rejectNulBytes, securityHeaders, type HttpOptions } from "./security.js";
 import { PayrollOutputsController } from "./controllers/payroll-outputs.controller.js";
 import { ReportingController } from "./controllers/reporting.controller.js";
+import { HelpController } from "./controllers/help.controller.js";
 import { PortalController } from "./controllers/portal.controller.js";
 import { IntegrationController } from "./controllers/integration.controller.js";
 import { PlatformRulesController, RulesController } from "./controllers/rules.controller.js";
@@ -77,6 +78,7 @@ export class AppModule {
         PayrollOutputsController,
         ReportingController,
         PortalController,
+        HelpController,
         IntegrationController,
         PlatformRulesController,
       ],

@@ -1,12 +1,33 @@
 """Builds Northgate-HRIS-User-Manual.pdf from content.py and shots/.  Run:  python build.py
+Tagalog edition (content_tl.py):  python build.py tl   ->  Northgate-HRIS-User-Manual-Tagalog.pdf
 Needs: playwright (with Chrome installed) and PyMuPDF (fitz). Two passes: the second fills the contents and index page numbers."""
-import html, os, re, sys, base64
+import html, os, re, sys, base64, json
 import fitz
 from playwright.sync_api import sync_playwright
-from content import PARTS, INDEX
+LANG = sys.argv[1] if len(sys.argv) > 1 else "en"
+UI_EN = {
+ "out": "Northgate-HRIS-User-Manual.pdf", "doc_title": "Northgate HRIS User Manual", "footer": "Northgate HRIS User Manual",
+ "subject": "User manual (draft for review)", "cover_h1": "User Manual",
+ "cover_p": "People, time and pay in one place. How it works, what it is for, and how to use each screen.",
+ "cover_meta": "For employees, managers, HR, payroll and administrators<br>Version 1.0 · December 2026 · DRAFT for review<br>Screens shown use fake demo data",
+ "how_h": "How to use this manual",
+ "how": ('<h3>Find things fast</h3><ul><li>Search the PDF: press Ctrl F and type a word. Every screen name and button name used in the system is written exactly as it appears on screen.</li>'
+         '<li>Use the bookmarks: open the bookmark or outline panel of your PDF viewer for a clickable list of parts and chapters.</li>'
+         '<li>Click any line in the Contents or the Index at the back to jump to the page.</li></ul>'
+         '<h3>Read the part for your job</h3><ul><li>Everyone: Part 1 and Part 2.</li><li>Managers: add Part 3.</li><li>HR: Part 4. Payroll: Part 5. Administrators: Part 6. Data protection officer: Part 7.</li></ul>'
+         '<h3>What the boxes mean</h3><div class="note"><b>Note</b>Useful to know.</div><div class="warn"><b>Important</b>Read before you act.</div>'
+         '<h3>About the screenshots</h3><p>Pictures come from a demo company with made-up people, so names and figures are not real. Your screens may show fewer menus, depending on your role.</p>'),
+ "contents": "Contents", "index": "Index", "index_of": "Index of topics", "note": "Note", "warn": "Important"}
+if LANG == "tl":
+    from content_tl import PARTS, INDEX, LEG, UI as _U
+    UI = {**UI_EN, **_U}
+else:
+    from content import PARTS, INDEX
+    LEG = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'legends.json'), encoding='utf-8'))
+    UI = UI_EN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "Northgate-HRIS-User-Manual.pdf")
+OUT = os.path.join(HERE, UI["out"])
 TMP = os.path.join(HERE, "_pass.pdf")
 e = html.escape
 
@@ -56,8 +77,12 @@ table { border-collapse: collapse; width: 100%; margin: 1mm 0 4mm; font-size: 9.
 th { text-align: left; background: #14306b; color: #fff; padding: 1.8mm 2.5mm; font-weight: 600; }
 td { padding: 1.8mm 2.5mm; border-bottom: 1px solid #dfe5f1; vertical-align: top; } tr:nth-child(even) td { background: #f6f8fc; }
 figure { margin: 2mm 0 5mm; break-inside: avoid; }
+p:has(+ figure), h3:has(+ figure), ol:has(+ figure) { break-after: avoid; }
+ol.legend { margin: 2mm 0 0; font-size: 9.5pt; } ol.legend li { margin-bottom: .8mm; break-inside: avoid; }
+ol.legend li::before { background: #e11d48; }
 .shot { border: 1px solid #c8d1e3; border-radius: 1.5mm; overflow: hidden; box-shadow: 0 1px 4px rgba(20,40,90,.12); }
-.shot img { display: block; width: 100%; height: auto; }
+.shot { text-align: center; background: #f3f5fa; }
+.shot img { display: block; width: auto; max-width: 100%; max-height: 178mm; height: auto; margin: 0 auto; }
 figcaption { font-size: 8.5pt; color: #5a6783; margin-top: 1.2mm; font-style: italic; }
 .toc a, .idx a { color: inherit; text-decoration: none; }
 .toc .tp { font-weight: 700; margin-top: 4mm; color: #0c1f4a; }
@@ -73,35 +98,31 @@ def block(b, ch_prefix):
     if k == "h": return f"<h3>{e(b[1])}</h3>"
     if k == "ul": return "<ul>" + "".join(f"<li>{e(x)}</li>" for x in b[1]) + "</ul>"
     if k == "steps": return "<ol>" + "".join(f"<li>{e(x)}</li>" for x in b[1]) + "</ol>"
-    if k == "note": return f'<div class="note"><b>Note</b>{e(b[1])}</div>'
-    if k == "warn": return f'<div class="warn"><b>Important</b>{e(b[1])}</div>'
+    if k == "note": return f'<div class="note"><b>{UI["note"]}</b>{e(b[1])}</div>'
+    if k == "warn": return f'<div class="warn"><b>{UI["warn"]}</b>{e(b[1])}</div>'
     if k == "table":
         return "<table><tr>" + "".join(f"<th>{e(h)}</th>" for h in b[1]) + "</tr>" + "".join("<tr>" + "".join(f"<td>{e(c)}</td>" for c in r) + "</tr>" for r in b[2]) + "</table>"
     if k == "shot":
-        _, fn, cap, mh = b
-        return f'<figure><div class="shot" style="max-height:{mh*0.1222:.1f}mm"><img src="{img(fn)}"></div><figcaption>{e(cap)}</figcaption></figure>'
+        fn, cap = b[1], b[2]
+        leg = LEG.get(fn, [])
+        lg = ""
+        if leg:
+            lg = '<ol class="legend">' + "".join(f"<li>{e(t)}</li>" for t in leg) + "</ol>"
+        return f'<figure><div class="shot"><img src="{img(fn)}"></div><figcaption>{e(cap)}</figcaption>{lg}</figure>'
     raise ValueError(k)
 
 def render(pages, idx):
-    o = [f"<html><head><meta charset='utf-8'><title>Northgate HRIS User Manual</title><style>{CSS}</style></head><body>"]
-    o.append('<div class="cover"><div class="brand">Northgate HRIS</div><h1>User Manual</h1><p>People, time and pay in one place. How it works, what it is for, and how to use each screen.</p>'
-             '<div class="meta">For employees, managers, HR, payroll and administrators<br>Version 1.0 · December 2026 · DRAFT for review<br>Screens shown use fake demo data</div></div>')
-    # how to use this manual
-    o.append('<div class="how"><h1 class="toc">How to use this manual</h1>'
-             '<h3>Find things fast</h3><ul><li>Search the PDF: press Ctrl F and type a word. Every screen name and button name used in the system is written exactly as it appears on screen.</li>'
-             '<li>Use the bookmarks: open the bookmark or outline panel of your PDF viewer for a clickable list of parts and chapters.</li>'
-             '<li>Click any line in the Contents or the Index at the back to jump to the page.</li></ul>'
-             '<h3>Read the part for your job</h3><ul><li>Everyone: Part 1 and Part 2.</li><li>Managers: add Part 3.</li><li>HR: Part 4. Payroll: Part 5. Administrators: Part 6. Data protection officer: Part 7.</li></ul>'
-             '<h3>What the boxes mean</h3><div class="note"><b>Note</b>Useful to know.</div><div class="warn"><b>Important</b>Read before you act.</div>'
-             '<h3>About the screenshots</h3><p>Pictures come from a demo company with made-up people, so names and figures are not real. Your screens may show fewer menus, depending on your role.</p></div>')
+    o = [f"<html lang='{UI.get("lang","en")}'><head><meta charset='utf-8'><title>{UI["doc_title"]}</title><style>{CSS}</style></head><body>"]
+    o.append(f'<div class="cover"><div class="brand">Northgate HRIS</div><h1>{UI["cover_h1"]}</h1><p>{UI["cover_p"]}</p><div class="meta">{UI["cover_meta"]}</div></div>')
+    o.append(f'<div class="how"><h1 class="toc">{UI["how_h"]}</h1>{UI["how"]}</div>')
     # contents
-    o.append('<div style="page-break-before:always" class="toc"><h1 class="toc">Contents</h1>')
+    o.append(f'<div style="page-break-before:always" class="toc"><h1 class="toc">{UI["contents"]}</h1>')
     for pi, (lab, title, chs) in enumerate(PARTS):
         o.append(f'<div class="tp"><a href="#part{pi}">{lab}: {e(title)}</a></div>')
         for num, cid, t, p in chapters:
             if p == pi:
                 o.append(f'<div class="tc"><a href="#{cid}">{num}&nbsp;&nbsp;{e(t)}</a><span class="d"></span><span>{pages.get(cid, "00")}</span></div>')
-    o.append(f'<div class="tp"><a href="#index">Index</a></div><div class="tc"><a href="#index">Index of topics</a><span class="d"></span><span>{pages.get("index","00")}</span></div></div>')
+    o.append(f'<div class="tp"><a href="#index">{UI["index"]}</a></div><div class="tc"><a href="#index">{UI["index_of"]}</a><span class="d"></span><span>{pages.get("index","00")}</span></div></div>')
     # body
     num = 0
     for pi, (lab, title, chs) in enumerate(PARTS):
@@ -112,7 +133,7 @@ def render(pages, idx):
             o.append(f'<h2 id="{cid}"><span class="num">{num}</span>{e(t)}</h2>')
             o.append("".join(block(b, num) for b in blocks))
     # index
-    o.append('<div style="page-break-before:always" id="index"><h1 class="toc">Index</h1><div class="idxwrap idx">')
+    o.append(f'<div style="page-break-before:always" id="index"><h1 class="toc">{UI["index"]}</h1><div class="idxwrap idx">')
     for term in sorted(INDEX, key=str.lower):
         o.append(f'<div><b>{e(term)}</b> &nbsp; {idx.get(term, "00")}</div>')
     o.append("</div></div></body></html>")
@@ -131,8 +152,9 @@ def to_pdf(htm, path):
 
 def analyse(path):
     d = fitz.open(path)
-    body0 = next(i for i in range(len(d)) if "welcome and getting started" in d[i].get_text().lower() and "contents" not in d[i].get_text().lower())
-    idx_page = next(i for i in range(len(d) - 1, -1, -1) if d[i].get_text().strip().startswith("Index"))
+    _n = lambda t: " ".join(t.lower().split())
+    body0 = next(i for i in range(len(d)) if _n(PARTS[0][1]) in _n(d[i].get_text()) and _n(UI["contents"]) not in _n(d[i].get_text()))
+    idx_page = next(i for i in range(len(d) - 1, -1, -1) if d[i].get_text().strip().startswith(UI["index"]))
     pages = {"index": idx_page + 1}
     num = 0
     for pi, (lab, title, chs) in enumerate(PARTS):
@@ -164,15 +186,15 @@ def finish(path, pages, idx, body0, idx_page):
         for cid, t, _ in chs:
             num += 1
             toc.append([2, f"{num}  {t}", pages[cid]])
-    toc.append([1, "Index", pages["index"]])
+    toc.append([1, UI["index"], pages["index"]])
     d.set_toc(toc)
     total = len(d)
     for i in range(1, total):
         pg = d[i]
         r = pg.rect
         pg.insert_text((r.width / 2 - 8, r.height - 26), str(i + 1), fontsize=9, color=(0.35, 0.4, 0.5))
-        pg.insert_text((50, r.height - 26), "Northgate HRIS User Manual", fontsize=8, color=(0.55, 0.6, 0.7))
-    d.set_metadata({"title": "Northgate HRIS User Manual", "author": "Northgate HRIS", "subject": "User manual (draft for review)"})
+        pg.insert_text((50, r.height - 26), UI["footer"], fontsize=8, color=(0.55, 0.6, 0.7))
+    d.set_metadata({"title": UI["doc_title"], "author": "Northgate HRIS", "subject": UI["subject"]})
     d.save(OUT, garbage=3, deflate=True)
     return total
 

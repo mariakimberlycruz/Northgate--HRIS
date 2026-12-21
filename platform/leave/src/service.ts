@@ -11,6 +11,7 @@ import type { RuleService } from "@northgate/platform-rules";
 import type { FieldCipher } from "@northgate/platform-tenant";
 import type { WorkflowService } from "@northgate/platform-workflow";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
+import { PH_HOLIDAY_NAMES } from "./ph-holiday-names.js";
 
 type Row = Record<string, any>;
 const fail = (status: number, code: string, message: string, details?: unknown) => new DomainError(status, code, message, details);
@@ -647,6 +648,50 @@ export class LeaveService {
       const before = Object.fromEntries(Object.keys(v).map((k) => [k, k === "date" ? h["date_s"] : h[cols[k]!]]));
       await recordAudit(tx, { tenantId, action: "holiday.update", entity: "holiday", entityId: id, actorUserId: principal.userId, before, after: v, occurredAt: this.d.clock.now() });
       return { id };
+    });
+  }
+
+  /**
+   * "Get latest holidays": adds the Philippine national holidays of a year from the Country Pack calendar (rule ph.holiday_type), which is
+   * built from the official proclamations in inputs/holidays. It never overwrites: a date that already has a holiday is left alone, and so is
+   * a date HR removed on purpose. It does not reach out to the internet; a newer proclamation (for example Eid'l Fitr 2027) arrives with a
+   * newer Country Pack version, and this button then picks it up.
+   */
+  async syncNationalHolidays(tenantId: string, principal: Principal, input: unknown): Promise<{ year: number; added: number; alreadyThere: number; keptRemoved: number; source: string }> {
+    this.manager(principal, tenantId);
+    const { year } = parseWith(z.object({ year: z.number().int().min(2000).max(2100) }).strict(), input);
+    const version = await this.d.rules.resolve(tenantId, "ph.holiday_type", `${year}-01-01`).catch((e: unknown) => {
+      if (e instanceof DomainError && (e.code === "rule_not_found" || e.code === "no_effective_version")) {
+        throw fail(404, "no_calendar", `No official holiday calendar for ${year} is loaded yet. Add the holidays by hand, or ask for a newer Country Pack once the proclamation is out.`);
+      }
+      throw e;
+    });
+    const rows = ((version.body.tables?.["calendar"] as { rows?: Array<{ key?: string; values: Record<string, string> }> } | undefined)?.rows ?? []).filter((r) => typeof r.key === "string" && r.key.startsWith(`${year}-`));
+    if (version.effectiveFrom.slice(0, 4) !== String(year) || rows.length === 0) {
+      throw fail(404, "no_calendar", `No official holiday calendar for ${year} is loaded yet. Add the holidays by hand, or ask for a newer Country Pack once the proclamation is out.`);
+    }
+    const kinds: Record<string, "regular_holiday" | "special_nonworking" | "special_working"> = { "1": "regular_holiday", "2": "special_nonworking", "3": "special_working" };
+    const source = (`Country Pack (unverified): ` + (version.sourceRef ?? "").split(";;").map((s) => s.split("|")[1]?.trim()).filter(Boolean).join("; ")).slice(0, 300);
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      let added = 0;
+      let alreadyThere = 0;
+      let keptRemoved = 0;
+      for (const r of rows) {
+        const date = r.key as string;
+        const kind = kinds[r.values["type"] ?? ""];
+        if (!kind || !isDate(date)) continue;
+        const [existing] = await tx.query(`SELECT deleted_at FROM holiday WHERE holiday_date = $1::date ORDER BY (deleted_at IS NULL) DESC LIMIT 1`, [date]);
+        if (existing) {
+          if (existing["deleted_at"] === null) alreadyThere += 1;
+          else keptRemoved += 1;
+          continue;
+        }
+        const id = newId();
+        await tx.query(`INSERT INTO holiday (id, tenant_id, holiday_date, name, day_type, source, created_by) VALUES ($1,$2,$3::date,$4,$5,$6,$7)`, [id, tenantId, date, PH_HOLIDAY_NAMES[date] ?? "National holiday (see the proclamation)", kind, source, principal.userId]);
+        await recordAudit(tx, { tenantId, action: "holiday.create", entity: "holiday", entityId: id, actorUserId: principal.userId, after: { date, dayType: kind, via: "national_calendar" }, occurredAt: this.d.clock.now() });
+        added += 1;
+      }
+      return { year, added, alreadyThere, keptRemoved, source };
     });
   }
 

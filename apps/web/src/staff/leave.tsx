@@ -155,6 +155,18 @@ export function LeaveSetupPage({ me }: { me: Me }) {
   }, [restNow.data]);
   const restAct = useAction();
   const removeAct = useAction();
+  const syncAct = useAction();
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  async function syncHolidays() {
+    const r = await syncAct.run(() => request<{ year: number; added: number; alreadyThere: number; keptRemoved: number }>("POST", "/v1/leave/holidays/sync", { year: Number(year) }));
+    if (r === undefined) return;
+    setSyncMsg(
+      r.added === 0
+        ? `Nothing new for ${r.year}: ${r.alreadyThere} holiday${r.alreadyThere === 1 ? " is" : "s are"} already in the list${r.keptRemoved ? ` and ${r.keptRemoved} you removed stay${r.keptRemoved === 1 ? "s" : ""} removed` : ""}.`
+        : `Added ${r.added} holiday${r.added === 1 ? "" : "s"} for ${r.year}${r.alreadyThere ? `; ${r.alreadyThere} already there were left as they are` : ""}${r.keptRemoved ? `; ${r.keptRemoved} you removed stay removed` : ""}.`,
+    );
+    holidays.reload();
+  }
 
   return (
     <>
@@ -261,8 +273,19 @@ export function LeaveSetupPage({ me }: { me: Me }) {
       {canManage ? <MinUseCard /> : null}
       {canManage && (policies.data?.items ?? []).some((p) => p.convertMaxDays && p.convertMode === "on_request") && types.data ? <ElectionCard types={types.data.items} policies={policies.data!.items} /> : null}
 
-      <Card title="Holidays" action={canManage ? <AddButton label="Add holiday" onClick={() => setDialog("holiday")} /> : null}>
+      <Card
+        title="Holidays"
+        info={<p>"Get latest holidays" adds the Philippine national holidays of the year shown, from the official proclamations loaded in the system. It never changes a holiday you already have, and it does not bring back one you removed. A holiday that is not proclaimed yet (for example the Muslim holidays of next year) appears once the system's calendar is updated. Add or remove any holiday yourself at any time.</p>}
+        action={canManage ? (
+          <>
+            <IconAction icon="refresh" tip="Get latest holidays" label={`Get latest holidays for ${year}`} onClick={() => { setSyncMsg(null); void syncHolidays(); }} disabled={syncAct.busy || !/^\d{4}$/.test(year)} />
+            <AddButton label="Add holiday" onClick={() => setDialog("holiday")} />
+          </>
+        ) : null}
+      >
         <TextField label="Year" value={year} onChange={setYear} inputMode="numeric" maxLength={4} />
+        <ErrorNote error={syncAct.error} />
+        <Status message={syncMsg} />
         {holidays.loading ? <Loading what="holidays" /> : <ErrorNote error={holidays.error} />}
         {holidays.data ? (
           <DataTable caption={`Holidays in ${year}`}>

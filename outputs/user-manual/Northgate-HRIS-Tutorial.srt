@@ -1,0 +1,508 @@
+1
+00:00:00,000 --> 00:00:08,768
+Welcome to Northgate HRIS. This video shows you how to use the system, one part at a time, in the same order as the user manual.
+
+2
+00:00:09,132 --> 00:00:13,527
+Everything you see here uses made-up demo data. Nobody real is shown.
+
+3
+00:00:14,396 --> 00:00:16,615
+Part 1. Welcome and getting started.
+
+4
+00:00:17,480 --> 00:00:23,944
+Northgate HRIS is the place where your company keeps everything about its people, their time and their pay.
+
+5
+00:00:24,306 --> 00:00:27,634
+Employees clock in, ask for leave and read their payslips.
+
+6
+00:00:27,986 --> 00:00:37,202
+Managers approve requests and see who is at work. HR keeps the records. Payroll works out the pay. Administrators decide who can see and do what.
+
+7
+00:00:37,561 --> 00:00:43,940
+You only see the menus your job needs. If a screen in this video is missing for you, your role does not include it.
+
+8
+00:00:44,300 --> 00:01:00,044
+Four rules always apply. Nobody approves their own request. One person prepares a pay run and a different person approves it. Private details stay hidden until you give a reason. And every change is recorded in an audit record nobody can edit.
+
+9
+00:01:00,919 --> 00:01:05,591
+Open the address your company gave you in your web browser. You will see the sign-in page.
+
+10
+00:01:05,948 --> 00:01:11,196
+Type your Company ID. This is the short name of your company, not the long company name.
+
+11
+00:01:11,551 --> 00:01:16,969
+Then type your work email, and your password. The password shows as dots, so nobody can read it.
+
+12
+00:01:18,466 --> 00:01:19,468
+Click Sign in.
+
+13
+00:01:23,894 --> 00:01:38,464
+Your company may also allow Continue with Microsoft or Continue with Google. Those two buttons show only after you type the Company ID, and only if your company turned them on. The email on that account must match your work email in the system.
+
+14
+00:01:38,818 --> 00:01:56,524
+HR, payroll, owner and privacy users also type a six digit code from an authenticator app. The first time, the page shows a setup key to type into the app, and recovery codes. Write the recovery codes down and keep them safe. Never share your password or your code with anyone.
+
+15
+00:01:57,391 --> 00:02:03,257
+Every screen has the same frame. On the left is the menu. It lists your screens, grouped by area.
+
+16
+00:02:03,608 --> 00:02:13,699
+At the top is the search box. Hold the Ctrl key and press K to open it, then type a name or a screen. Here we type pay, and the Payslips screen is offered.
+
+17
+00:02:14,058 --> 00:02:18,282
+Press Escape to close it. The bell shows how many messages you have not read.
+
+18
+00:02:18,644 --> 00:02:22,249
+Click the bell to read your notifications. You can mark them as read.
+
+19
+00:02:22,607 --> 00:02:29,818
+The moon icon switches between light and dark colours. Your name is at the top right, with the sign-out icon beside it.
+
+20
+00:02:30,690 --> 00:02:32,546
+Part 2. For every employee.
+
+21
+00:02:33,420 --> 00:02:37,430
+Home is your day on one page. It opens first every time you sign in.
+
+22
+00:02:37,785 --> 00:02:41,753
+The Time clock card shows today's time in Manila, and the Clock in button.
+
+23
+00:02:42,107 --> 00:02:48,037
+File a request has shortcuts for overtime, offset, leave, a wrong punch and a schedule change.
+
+24
+00:02:48,401 --> 00:02:50,833
+Leave left shows how much leave you can still use.
+
+25
+00:02:51,200 --> 00:02:56,490
+Each blue bar is a day you worked. Below it, the Time history table shows the same days.
+
+26
+00:02:56,845 --> 00:03:00,173
+Your latest payslips are at the bottom, with a download arrow.
+
+27
+00:03:01,047 --> 00:03:05,975
+Click Time clock in the menu. This screen shows your clock, your attendance and your schedule.
+
+28
+00:03:06,337 --> 00:03:16,428
+When you start work, click Clock in. The same button becomes Clock out when you finish. The time comes from the company server, so it cannot be changed. We will not click it in this demo.
+
+29
+00:03:16,791 --> 00:03:23,319
+To look at older days, use the Filter. Choose a From and a To date, or use the shortcuts like Last 7 days.
+
+30
+00:03:23,676 --> 00:03:34,321
+My attendance shows one line for each day. Present means you worked. Missing punch means a time in or a time out is missing. Absent means no punches and no approved leave.
+
+31
+00:03:34,672 --> 00:03:38,043
+My schedule shows the shift you are assigned for the coming days.
+
+32
+00:03:38,908 --> 00:03:43,986
+Click Requests in the menu. Here you ask for things and follow what happened to each request.
+
+33
+00:03:44,339 --> 00:03:53,320
+Choose the kind of request. Leave, overtime, fix a punch, change schedule, or offset. Offset means using time off you earned from overtime.
+
+34
+00:03:53,684 --> 00:03:56,159
+Your balances show how much leave you still have.
+
+35
+00:03:56,513 --> 00:03:58,689
+To ask for leave, click Request leave.
+
+36
+00:03:59,044 --> 00:04:07,364
+Choose the type of leave and how much, a whole day or part of a day. Then set the From and To dates. For one day, use the same date twice.
+
+37
+00:04:07,723 --> 00:04:17,473
+Write a reason if you want to. Some leave types need a file, such as a medical certificate. Then you click Send request. We will cancel instead, so nothing is sent.
+
+38
+00:04:17,829 --> 00:04:28,602
+Your request goes to your manager. Its status shows Waiting, Approved, Rejected, Cancelled or Expired. To take back a request that is still waiting, click the x beside it.
+
+39
+00:04:29,480 --> 00:04:34,856
+Payslips shows every payslip that has been released to you, newest first. You can only see your own.
+
+40
+00:04:35,212 --> 00:04:39,777
+Use the year buttons to choose a year. Click the download arrow to save a payslip.
+
+41
+00:04:40,138 --> 00:04:50,421
+A payslip shows what you earned, each deduction, and your net pay. Net pay is the money you receive. A new payslip appears only after payroll finishes the pay run.
+
+42
+00:04:51,300 --> 00:04:55,610
+Use Certificates to ask for a Certificate of Employment or another certificate.
+
+43
+00:04:55,974 --> 00:04:59,643
+Choose which certificate you need. A short note explains what it says.
+
+44
+00:04:59,998 --> 00:05:07,379
+Write what it is for, for example a bank loan or a visa. Tick the salary box only if the certificate must show your salary.
+
+45
+00:05:07,739 --> 00:05:15,035
+Then click Send request. It stays Pending until HR issues it. When it says Issued, a download arrow appears.
+
+46
+00:05:15,903 --> 00:05:23,711
+A KPI is a work goal you are measured on. You enter your own goals and your own results. Then HR and your manager check them.
+
+47
+00:05:24,066 --> 00:05:27,992
+The steps of the review are shown at the top. The blue one is where you are now.
+
+48
+00:05:28,351 --> 00:05:32,703
+Each KPI has a weight, and all your weights must add up to 100%.
+
+49
+00:05:33,056 --> 00:05:38,218
+Type the actual result you reached, give yourself a score from 1 to 5, and add a comment.
+
+50
+00:05:38,572 --> 00:05:48,556
+Click Save draft to keep working later. Click Submit to HR when you are done. When the review is final, click Acknowledge. KPI results do not change your pay.
+
+51
+00:05:49,427 --> 00:05:54,781
+Directory is the company phone book. Type part of a name, position, department or email.
+
+52
+00:05:55,144 --> 00:05:58,792
+You see only work details, never salary or government numbers.
+
+53
+00:05:59,671 --> 00:06:04,983
+The law says you may know what personal information the company keeps about you. My data shows it.
+
+54
+00:06:05,334 --> 00:06:09,772
+Your government numbers and pay stay hidden until you click Show my numbers and pay.
+
+55
+00:06:10,137 --> 00:06:19,097
+You can download a copy of your data, or ask a question or request a correction. The data protection officer answers within the time the law allows.
+
+56
+00:06:19,972 --> 00:06:21,678
+Part 3. For managers.
+
+57
+00:06:22,553 --> 00:06:31,918
+Approvals is your inbox. When someone on your team asks for leave, overtime, a punch fix, a schedule change or a KPI goal, it arrives here.
+
+58
+00:06:32,280 --> 00:06:40,962
+The Waiting tab shows requests that need your decision. Decided by me keeps your history. Here, nothing is waiting, so it says you are all caught up.
+
+59
+00:06:41,326 --> 00:06:53,230
+To decide, open the request and read who asked, the dates, the reason and any file. Then click Approve, or click Reject and write why. If you are away, choose a delegate so requests do not wait.
+
+60
+00:06:53,598 --> 00:06:59,123
+You can never approve your own request. And if nobody decides in time, the request expires.
+
+61
+00:06:59,992 --> 00:07:03,192
+My team shows how your people are doing today and this month.
+
+62
+00:07:03,557 --> 00:07:09,509
+Team time in and time out shows who has clocked in today. Use Previous day to look at an earlier day.
+
+63
+00:07:09,861 --> 00:07:14,149
+Team schedule shows how many people are scheduled each day, and who is on leave.
+
+64
+00:07:14,501 --> 00:07:17,765
+And your org chart shows you and the people who report to you.
+
+65
+00:07:18,638 --> 00:07:24,292
+After HR checks an employee's own scores, the scorecard comes to you under Team KPIs.
+
+66
+00:07:24,643 --> 00:07:31,534
+Open it, give each KPI a score and a comment, and click Submit to HR. HR then makes it final.
+
+67
+00:07:32,402 --> 00:07:34,024
+Part 4. For HR.
+
+68
+00:07:34,903 --> 00:07:39,234
+Open People, then Employees. This is the list of everyone in the company.
+
+69
+00:07:39,777 --> 00:07:46,177
+Search by name, number or work email. Use the status buttons and the department filter to shorten the list.
+
+70
+00:07:46,538 --> 00:07:54,410
+Click a name to open the person's file. It has four tabs: Personal, Employment history, Compensation history and Documents.
+
+71
+00:07:54,765 --> 00:08:01,891
+Government numbers, bank account and salary are hidden. You must click Reveal and give a reason, and the look-up is recorded.
+
+72
+00:08:02,245 --> 00:08:11,759
+To add a person, click the plus button on the Employees screen. Fill in personal details, contact, job and government numbers, then click Create employee.
+
+73
+00:08:12,112 --> 00:08:23,675
+To add many people at once, use Import from CSV. The system first does a trial run and lists every problem row. Nothing is saved until the trial run is clean and you confirm.
+
+74
+00:08:24,549 --> 00:08:33,808
+Probation lists people whose probation, the first months of a new job, is ending soon. HR and the manager get a reminder before the end date.
+
+75
+00:08:34,165 --> 00:08:39,861
+Organization holds the company structure: departments, branches, positions and the org chart.
+
+76
+00:08:40,739 --> 00:08:47,651
+In KPI setup, add the standard KPIs your company uses, then click New review to start a review period.
+
+77
+00:08:48,003 --> 00:08:51,416
+Click Open assessment so employees can type their results.
+
+78
+00:08:51,779 --> 00:08:59,864
+In KPI scorecards, under To screen, tick an employee and click Send to managers. Or return it to the employee and write why.
+
+79
+00:09:00,226 --> 00:09:09,016
+When managers have scored, open Final review and click Finalize. The scorecard is locked. Export saves the list as a CSV file.
+
+80
+00:09:09,880 --> 00:09:13,592
+Under Time and leave, Leave setup is where you decide the leave rules.
+
+81
+00:09:14,499 --> 00:09:20,195
+Leave types are the kinds of leave, for example vacation and sick. Use the plus button to add one.
+
+82
+00:09:20,560 --> 00:09:27,259
+A leave policy says how much of a type people earn, and when. You can change or remove a policy from its row.
+
+83
+00:09:27,624 --> 00:09:30,205
+Holidays and rest days are set further down.
+
+84
+00:09:30,559 --> 00:09:40,116
+Balances and ledger shows one person's balance and every entry behind it. To add or remove leave by hand, make an adjustment. A reason is required.
+
+85
+00:09:40,478 --> 00:09:44,339
+Leave calendar shows who is on leave, for the team or the whole company.
+
+86
+00:09:45,211 --> 00:09:54,811
+A shift is a work schedule, for example 7 AM to 3 PM with a break. Open Shifts and schedules to create shifts and say who works which one.
+
+87
+00:09:55,166 --> 00:09:58,195
+You can also set a whole team's schedule for a month at once.
+
+88
+00:09:58,550 --> 00:10:06,273
+Attendance shows what people did. You can look at one person's every in and out, one day for everyone, or one person over a period.
+
+89
+00:10:06,629 --> 00:10:12,389
+Time requests lists overtime and punch fix requests. They are decided in the Approvals inbox.
+
+90
+00:10:12,744 --> 00:10:21,853
+Biometric devices are fingerprint or face clocks. Register each clock, load its scans, and give each employee the ID they use on the clock.
+
+91
+00:10:22,724 --> 00:10:31,236
+An approval workflow is the chain of people who must say yes to a request. Open Approval workflows to see the chain for each kind of request.
+
+92
+00:10:31,595 --> 00:10:40,363
+Some employment types, such as OJT trainees, send punch fixes to HR instead of their manager. You change this in Company settings.
+
+93
+00:10:41,236 --> 00:10:42,857
+Part 5. For payroll.
+
+94
+00:10:43,728 --> 00:10:53,392
+Read this first. The government rates for SSS, PhilHealth, Pag-IBIG and tax are kept in the Country Pack. A payroll specialist must check each rule.
+
+95
+00:10:53,759 --> 00:11:00,607
+Until then, a yellow bar says the rules are unverified. Do not pay anyone from figures marked unverified.
+
+96
+00:11:01,489 --> 00:11:10,812
+A pay run is one payroll for one group of people and one period. It moves through fixed steps: Draft, Computed, Reviewed, Approved, Locked and Posted.
+
+97
+00:11:11,168 --> 00:11:17,269
+The progress line shows where the run is. The person who prepares the run cannot be the person who approves it.
+
+98
+00:11:17,632 --> 00:11:24,864
+Compute works out everyone's pay. Problems are listed under Needs attention. Then the preparer marks the run as reviewed.
+
+99
+00:11:25,224 --> 00:11:32,968
+A different person approves the run and then locks it. A locked run is frozen for ever. Mark as paid and Post come after that.
+
+100
+00:11:33,830 --> 00:11:40,230
+Before the first run, set up pay. Pay groups are people paid on the same schedule, for example twice a month.
+
+101
+00:11:40,594 --> 00:11:48,871
+Components are the lines of a payslip, such as basic pay, SSS or tax. Each government component names the rule it uses.
+
+102
+00:11:49,223 --> 00:11:56,689
+Loans are money lent to an employee, taken from pay a little each period. Adjustments are one time additions or deductions.
+
+103
+00:11:57,568 --> 00:12:04,522
+On Pay runs, choose the pay group, the period and the pay date, then click Start run. Open the run and click Compute.
+
+104
+00:12:04,876 --> 00:12:09,420
+To see why a person got an amount, open the run and click Lines beside their name.
+
+105
+00:12:11,196 --> 00:12:19,921
+The pay breakdown shows every earning and deduction, the rule version used and the exact formula. Use it to explain any figure to an employee.
+
+106
+00:12:20,285 --> 00:12:28,093
+After a run is locked, Outputs creates the payslips, the payroll register, the bank file, the accounting journal and the government files.
+
+107
+00:12:28,444 --> 00:12:33,522
+A locked run cannot be edited. To fix a mistake, make an adjustment in the next run.
+
+108
+00:12:34,389 --> 00:12:36,245
+Part 6. For administrators.
+
+109
+00:12:37,114 --> 00:12:49,508
+Reports has ready-made reports such as headcount, leave, attendance and payroll cost. Pick one, choose its options and click Run. You can export it, save your choices, or have it emailed on a schedule.
+
+110
+00:12:49,884 --> 00:12:52,913
+The Dashboard shows the main numbers and charts at a glance.
+
+111
+00:12:53,278 --> 00:12:57,438
+Announcements lets you write a notice that everyone sees on their Home page.
+
+112
+00:12:58,315 --> 00:13:09,323
+Company settings holds the rules for the whole company: probation length, reminders, leave rules, and the shortest password allowed. Change a box, then click the Save button of that card.
+
+113
+00:13:09,687 --> 00:13:16,471
+The card How people sign in decides which sign-in ways your company allows. Email and password is the usual way.
+
+114
+00:13:16,836 --> 00:13:31,321
+Microsoft and Google can be turned on only after your IT team has connected them on the server. Until then, the screen says Not set up on this server yet. Make sure each person's work email matches their Microsoft or Google account.
+
+115
+00:13:31,675 --> 00:13:34,470
+Click Save sign-in settings after you change a tick.
+
+116
+00:13:35,344 --> 00:13:42,043
+A user is a person who can sign in. A role is a set of things they may do. One person can have several roles.
+
+117
+00:13:42,400 --> 00:13:48,757
+To invite a person, click the plus button. The invitation is sent by email and is never shown on screen.
+
+118
+00:13:49,122 --> 00:13:58,893
+Click Roles to change what a person may do. Click More to disable an account, sign it out everywhere, reset a password or two-step, or resend the invitation.
+
+119
+00:13:59,756 --> 00:14:04,791
+Rules and Country Pack shows the government rules in use, and whether each one is verified.
+
+120
+00:14:05,149 --> 00:14:12,531
+The Audit log is a record of every change, with who, what and when. Click Check the chain to prove nobody has tampered with it.
+
+121
+00:14:12,896 --> 00:14:19,723
+Integrations lets other systems talk to this one. A key or secret is shown only once, so copy it straight away.
+
+122
+00:14:20,592 --> 00:14:22,576
+Part 7. Privacy and help.
+
+123
+00:14:23,455 --> 00:14:34,485
+Under the Data Privacy Act, people may ask what data the company holds about them. They may ask for a copy, a correction or deletion. The Privacy screen handles those requests.
+
+124
+00:14:34,847 --> 00:14:38,452
+Each request has a due date. Late answers are shown in red.
+
+125
+00:14:38,813 --> 00:14:50,354
+Retention shows how long each kind of data is kept. The breach register records any data leak, and the law gives 72 hours to report it. Deleting a person's data is permanent.
+
+126
+00:14:51,226 --> 00:14:59,845
+That is the whole system. If something looks wrong, refresh the page. If it is still wrong, tell your administrator the name of the screen and what you clicked.
+
+127
+00:15:00,203 --> 00:15:05,301
+The user manual has every screen in detail, with numbered pictures. Thank you for watching.
+

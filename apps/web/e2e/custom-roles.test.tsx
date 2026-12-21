@@ -52,9 +52,9 @@ describe("a person with IT / Device Admin", () => {
     const p = await open(it, "#/attendance/devices");
     await p.waitFor(() => p.host.querySelector("h1")?.textContent === "Biometric devices", "the devices page");
     const menu = [...p.host.querySelectorAll("nav a")].map((a) => a.textContent ?? "").join("|");
-    expect(menu).toContain("Time and leave");
+    expect(menu).toContain("Biometric setup");
     for (const no of ["Payroll", "People", "Administration", "Reports"]) expect(menu, no).not.toContain(no);
-    // inside Time and leave there is one tab
+    // inside that group there is one tab
     const tabs = [...p.host.querySelectorAll('nav[aria-label="Time and leave screens"] a')].map((a) => a.textContent);
     expect(tabs.length === 0 || (tabs.length === 1 && tabs[0] === "Biometric devices")).toBe(true);
   });

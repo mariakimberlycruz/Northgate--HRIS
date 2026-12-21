@@ -53,9 +53,9 @@ describe("the demo company", () => {
   }, 120_000);
 
   it("creates fake people, accounts that can sign in, the pack (unverified), leave, attendance and a privacy request", async () => {
-    expect(summary.employees).toBe(14);
+    expect(summary.employees).toBe(15);
     const T = (await q(`SELECT id FROM tenant WHERE slug = $1`, [DEMO_SLUG]))[0].id as string;
-    expect((await q(`SELECT count(*)::int AS n FROM employee WHERE tenant_id = $1`, [T]))[0].n).toBe(14);
+    expect((await q(`SELECT count(*)::int AS n FROM employee WHERE tenant_id = $1`, [T]))[0].n).toBe(15);
     for (const a of summary.accounts) {
       const slug = a.role === "platform_super_admin" || a.role === "payroll_specialist" || a.role === "platform_support" ? DEMO_PLATFORM_SLUG : DEMO_SLUG;
       const r = await s.auth.login({ tenantSlug: slug, email: a.email, password: PASSWORD });
@@ -79,8 +79,8 @@ describe("the demo company", () => {
     // three months of sample pay runs are paid and every person has six payslips; approved overtime is paid
     expect(summary.samplePayRuns.runs).toHaveLength(6);
     expect((await q(`SELECT status, count(*)::int AS n FROM payroll_run WHERE tenant_id = $1 GROUP BY status`, [T])).map((r) => `${r.status}:${r.n}`)).toEqual(["paid:6"]);
-    expect(summary.samplePayRuns.payslips).toBe(84);
-    expect((await q(`SELECT count(*)::int AS n FROM payroll_output WHERE tenant_id = $1 AND kind = 'payslip'`, [T]))[0].n).toBe(84);
+    expect(summary.samplePayRuns.payslips).toBe(90); // 6 sample runs x 15 people
+    expect((await q(`SELECT count(*)::int AS n FROM payroll_output WHERE tenant_id = $1 AND kind = 'payslip'`, [T]))[0].n).toBe(90);
     expect((await q(`SELECT count(*)::int AS n FROM payroll_line WHERE tenant_id = $1 AND component_code = 'OT'`, [T]))[0].n).toBeGreaterThan(0);
     const ana = await principalOf(summary.accounts.find((a) => a.name === "Ana Reyes")!.email);
     expect((await s.payrollOutputs.myPayslips(ana.tenantId, ana.principal)).items).toHaveLength(6);
@@ -91,7 +91,7 @@ describe("the demo company", () => {
     expect((await q(`SELECT status, count(*)::int AS n FROM loan WHERE tenant_id = $1 GROUP BY status ORDER BY status`, [T])).map((r) => `${r.status}:${r.n}`)).toEqual(["active:2", "completed:1"]);
     expect((await q(`SELECT count(*)::int AS n FROM payroll_adjustment WHERE tenant_id = $1 AND status = 'pending'`, [T]))[0].n).toBe(4);
     // the people list carries the made-up government numbers
-    expect(summary.people).toHaveLength(14);
+    expect(summary.people).toHaveLength(15);
     for (const e of summary.people) expect(e.sssNo && e.philhealthNo && e.pagibigNo && e.tin, e.name).toBeTruthy();
     expect((await q(`SELECT count(*)::int AS n FROM privacy_request WHERE tenant_id = $1`, [T]))[0].n).toBe(1);
     expect((await q(`SELECT count(*)::int AS n FROM time_log WHERE tenant_id = $1`, [T]))[0].n).toBeGreaterThan(100);
@@ -116,7 +116,7 @@ describe("the demo company", () => {
     const approver = await principalOf(summary.accounts.find((a) => a.role === "payroll_approver")!.email);
     const group = (await q(`SELECT id FROM pay_group WHERE tenant_id = $1`, [officer.tenantId]))[0].id as string;
     const run = await s.payroll.createRun(officer.tenantId, officer.principal, { payGroupId: group, periodStart: summary.payPeriod.start, periodEnd: summary.payPeriod.end, payDate: summary.payPeriod.pay });
-    expect(await s.payroll.compute(officer.tenantId, officer.principal, run.id, {})).toMatchObject({ computed: 14, errors: 0 });
+    expect(await s.payroll.compute(officer.tenantId, officer.principal, run.id, {})).toMatchObject({ computed: 15, errors: 0 });
     await s.payroll.review(officer.tenantId, officer.principal, run.id, {});
     await s.payroll.approve(officer.tenantId, approver.principal, run.id);
     await s.payroll.lock(officer.tenantId, approver.principal, run.id);
@@ -133,8 +133,13 @@ describe("the demo company", () => {
     await store.put(`tenants/someone-else/documents/y/v1`, Buffer.from("not ours"), "application/octet-stream");
     const other = await s.provisioning.provisionTenant({ name: "Another company", slug: "another-co", seatLimit: 5, ownerEmail: "o@another-co.test", ownerName: "O" });
 
+    // the files the demo companies own right now: the two put above, the sample runs' payslips (D175; locking makes them, D318; how many depends on today's date,
+    // because the sample runs sit just before the walkthrough period), and the passport Ana attached to a certificate request (D284). The other company's file is not theirs.
+    let owned = 0;
+    for (const id of ids) for (const prefix of [`tenants/${id}/`, `ledger/${id}/`]) owned += (await store.list(prefix)).length;
+    expect(owned).toBeGreaterThan(2 + 1 + 15); // at least those two, the passport, and a payslip for each person of one run
     const r = await cleanupDemo({ adminUrl: ADMIN_URL, storage: store });
-    expect(r).toMatchObject({ companies: 2, files: 2 + 98 + 1 }); // the two put above, the sample runs' 98 payslips (D175; locking makes them, D318), and the passport Ana attached to a certificate request (D284)
+    expect(r).toMatchObject({ companies: 2, files: owned });
     expect(r.rows).toBeGreaterThan(500);
 
     const tables = (await q(`SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'tenant_id'`)).map((x) => x.table_name as string);
@@ -148,6 +153,6 @@ describe("the demo company", () => {
     expect(await cleanupDemo({ adminUrl: ADMIN_URL, storage: store })).toEqual({ companies: 0, rows: 0, files: 0 });
 
     summary = await seedDemo(s, { manifest: loadPackManifest(), password: PASSWORD });
-    expect(summary.employees).toBe(14);
+    expect(summary.employees).toBe(15);
   }, 180_000);
 });

@@ -1062,7 +1062,9 @@ async function main(): Promise<void> {
       for (const x of await seedHrDesk(services, tenant.id, services.clock.now())) console.log(`  - ${x}`);
       return;
     }
-    const s = await seedDemo(services, { manifest: loadPackManifest() });
+    // DEMO_PASSWORD (made-up demo data only) lets the owner choose the shared password, e.g. for testers; otherwise a random one is made and shown
+    const chosen = process.env["DEMO_PASSWORD"];
+    const s = await seedDemo(services, { manifest: loadPackManifest(), ...(chosen ? { password: chosen } : {}) });
     console.log(`\nDemo company created: ${s.company} (${s.employees} fake employees). Pay period to run: ${s.payPeriod.start} to ${s.payPeriod.end}, pay date ${s.payPeriod.pay}.`);
     console.log(`Every account below has the same password, shown only now:  ${s.password}\n`);
     console.log("Company code (the 'Company' box on the sign-in page): " + s.company + "   |   platform company code: " + s.platform);
