@@ -16,6 +16,7 @@ import { AdjustmentsPage, ComponentsPage, GroupsPage, LoansPage, OpeningYtdPage 
 import { PayItemsPage } from "./pay-items";
 import { RuleSignoffPage } from "./rule-signoff";
 import { OjtPage, ProbationPage } from "./hr-policy";
+import { OjtTimeCardPage } from "./ojt-timecard";
 import { SalariesPage } from "./salaries";
 import { CoeQueuePage, DocumentSettingsPage } from "./documents";
 import { KpiReviewPage, KpiSetupPage } from "./kpi-admin";
@@ -32,6 +33,7 @@ const people: RouteDef[] = [
   // D338: probation list and OJT trainees
   { pattern: "/people/probation", label: "Probation", section: "people", menu: true, gate: staffCan("employee.read"), render: () => <ProbationPage /> },
   { pattern: "/people/ojt", label: "OJT trainees", section: "people", menu: true, gate: staffCan("employee.read"), render: ({ me }) => <OjtPage me={me} /> },
+  { pattern: "/people/ojt/timecard", label: "OJT time card", section: "people", gate: staffCan("employee.read"), render: ({ query }) => <OjtTimeCardPage employeeId={query.get("employeeId")} all={query.get("all") === "1"} from={query.get("from")} to={query.get("to")} /> },
   { pattern: "/people/:id", label: "Employee", section: "people", gate: staffCan("employee.read"), render: ({ me, params }) => <EmployeeProfilePage me={me} id={params["id"]!} tab="personal" /> },
   { pattern: "/people/:id/employment", label: "Employment history", section: "people", gate: staffCan("employee.read"), render: ({ me, params }) => <EmployeeProfilePage me={me} id={params["id"]!} tab="employment" /> },
   { pattern: "/people/:id/compensation", label: "Compensation", section: "people", gate: staffCan("compensation.manage"), render: ({ me, params }) => <EmployeeProfilePage me={me} id={params["id"]!} tab="compensation" /> },

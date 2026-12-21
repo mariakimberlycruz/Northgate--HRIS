@@ -63,6 +63,25 @@ interface PayGroup {
   name: string;
   frequency: string;
 }
+/** D339: a period from the group's pay calendar. */
+interface CalendarPeriod {
+  month: string;
+  index: number;
+  of: number;
+  periodStart: string;
+  periodEnd: string;
+  payDate: string;
+  nominalEnd: string;
+  moved: boolean;
+  runId: string | null;
+}
+
+/** The month before today, as YYYY-MM: where the list of calendar periods starts, so the one just ended can still be picked. */
+const previousMonth = (): string => {
+  const d = new Date(`${todayIso()}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() - 1, 1);
+  return d.toISOString().slice(0, 7);
+};
 
 const STATUS_NOTE: Record<string, string> = {
   draft: "Started, not yet worked out.",
@@ -142,6 +161,7 @@ export function RunsPage({ me }: { me: Me }) {
   const groups = useLoad(() => request<{ items: PayGroup[] }>("GET", "/v1/payroll/groups"), []);
   const canPrepare = me.permissions.includes("payroll.prepare");
   const [f, setF] = useState({ payGroupId: "", start: "", end: "", pay: "" });
+  const periods = useLoad(() => (f.payGroupId ? request<{ items: CalendarPeriod[] }>("GET", `/v1/payroll/groups/${f.payGroupId}/periods?from=${previousMonth()}&count=4`) : Promise.resolve(null)), [f.payGroupId]);
   const act = useAction();
   async function start() {
     const r = await act.run(() => request<Run>("POST", "/v1/payroll/runs", { payGroupId: f.payGroupId, periodStart: f.start, periodEnd: f.end, payDate: f.pay }));
@@ -155,6 +175,13 @@ export function RunsPage({ me }: { me: Me }) {
           <Form label="Start a pay run" onSubmit={start}>
             <div className="row top">
               <SelectField label="Pay group" value={f.payGroupId} onChange={(v) => setF({ ...f, payGroupId: v })} options={(groups.data?.items ?? []).map((g) => ({ value: g.id, label: `${g.name} (${g.code})` }))} empty="Choose a pay group" />
+              {periods.data ? (
+                <SelectField
+                  label="Period from the pay calendar" value={periods.data.items.find((p) => p.periodStart === f.start && p.periodEnd === f.end)?.periodStart ?? ""}
+                  onChange={(v) => { const p = periods.data!.items.find((x) => x.periodStart === v); if (p) setF({ ...f, start: p.periodStart, end: p.periodEnd, pay: p.payDate }); }}
+                  options={periods.data.items.filter((p) => !p.runId).map((p) => ({ value: p.periodStart, label: `${fmtRange(p.periodStart, p.periodEnd)}${p.moved ? ` (cut-off moved from ${fmtDate(p.nominalEnd)})` : ""}` }))} empty="Or type the dates"
+                />
+              ) : null}
               <TextField label="Period starts" type="date" value={f.start} onChange={(v) => setF({ ...f, start: v })} required />
               <TextField label="Period ends" type="date" value={f.end} onChange={(v) => setF({ ...f, end: v })} required />
               <TextField label="Pay date" type="date" value={f.pay} onChange={(v) => setF({ ...f, pay: v })} required />

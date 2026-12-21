@@ -19,6 +19,7 @@ const t = (key: string, urgent: boolean, subject: string, body: string): Templat
 const STEP_VARS = ["requesterName", "entityType", "approverName", "nextNames"] as const;
 const DOC_VARS =["employeeName", "docType", "expiresOn", "whenLine"] as const;
 const PROBATION_VARS = ["employeeName", "endsOn", "whenLine"] as const;
+const MIN_USE_VARS = ["employeeName", "leaveType", "shortfall", "unitWord", "deadline", "whenLine"] as const;
 const ANNOUNCEMENT_VARS = ["title", "body", "posterName"] as const;
 const PAYSLIP_VARS = ["periodLabel", "payDate"] as const;
 const PERF_VARS = ["employeeName", "cycleName", "closes", "stageText", "stepText", "reasonLine", "whenText"] as const;
@@ -46,6 +47,9 @@ export const TEMPLATES: Record<string, TemplateDef> = Object.fromEntries(
     // D338: probation is about to end; decide on regularization
     { key: "employee.probation_ending", category: "hr" as const, urgent: false, subject: "Probation ending: {{employeeName}}",
       body: "{{employeeName}}'s probation {{whenLine}}.\nDecide on regularization before then: open the person in Northgate and record a regularization, or the decision your policy calls for.", variables: PROBATION_VARS },
+    // D340: days of leave the policy requires to be used are still unused near the end of the year
+    { key: "leave.min_use_reminder", category: "hr" as const, urgent: false, subject: "Leave to use before the year ends: {{leaveType}}",
+      body: "{{employeeName}} still has {{shortfall}} {{unitWord}} of {{leaveType}} to use; the year's leave must be used by {{deadline}} ({{whenLine}}).\nFile the leave in Northgate before then; unused required days may be forfeited under your company's leave policy.", variables: MIN_USE_VARS },
     // a company announcement, sent to everyone it is for when it goes live (D198)
     { key: "announcement.published", category: "hr" as const, urgent: false, subject: "Announcement: {{title}}",
       body: "{{body}}\n\nPosted by {{posterName}}.", variables: ANNOUNCEMENT_VARS },

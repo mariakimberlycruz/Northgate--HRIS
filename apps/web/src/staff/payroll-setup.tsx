@@ -15,7 +15,15 @@ interface Group {
   frequency: string;
   hoursPerDay: string;
   active: boolean;
+  /** D339: the pay calendar. */
+  cutoffDays: number[];
+  cutoffWeekendRule: string;
+  cutoffSkipHolidays: boolean;
+  payDayOffset: number;
+  deductionTiming: string;
 }
+const RULE_LABEL: Record<string, string> = { none: "Keep the date", previous_workday: "Move to the working day before", next_workday: "Move to the working day after" };
+const cutoffText = (g: Group): string => g.cutoffDays.map((d, i) => (i === g.cutoffDays.length - 1 && d >= 28 ? "month end" : String(d))).join(" and ");
 interface Member {
   id: string;
   employeeId: string;
@@ -69,6 +77,7 @@ export function GroupsPage({ me }: { me: Me }) {
   const groups = useLoad(() => request<{ items: Group[] }>("GET", "/v1/payroll/groups"), []);
   const people = usePeople();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Group | null>(null);
   const [gid, setGid] = useState("");
   const members = useLoad(() => (gid ? request<{ items: Member[] }>("GET", `/v1/payroll/groups/${gid}/members`) : Promise.resolve(null)), [gid]);
   const [m, setM] = useState({ emp: "", from: todayIso() });
@@ -87,14 +96,15 @@ export function GroupsPage({ me }: { me: Me }) {
                 <th scope="col">Code</th>
                 <th scope="col">Name</th>
                 <th scope="col">Paid</th>
-                <th scope="col">Hours a day</th>
+                <th scope="col">Cut-offs</th>
+                <th scope="col">Deductions</th>
                 <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
               {groups.data.items.length === 0 ? (
                 <tr>
-                  <td colSpan={5}>No pay groups yet.</td>
+                  <td colSpan={6}>No pay groups yet.</td>
                 </tr>
               ) : (
                 groups.data.items.map((g) => (
@@ -102,8 +112,13 @@ export function GroupsPage({ me }: { me: Me }) {
                     <td>{g.code}</td>
                     <th scope="row">{g.name}</th>
                     <td>{g.frequency === "monthly" ? "Monthly" : "Twice a month"}</td>
-                    <td>{g.hoursPerDay}</td>
                     <td>
+                      {cutoffText(g)}
+                      <div className="muted">{RULE_LABEL[g.cutoffWeekendRule] ?? g.cutoffWeekendRule}</div>
+                    </td>
+                    <td>{g.deductionTiming === "last_period_of_month" ? "Last payroll of the month" : "Every payroll"}</td>
+                    <td>
+                      {canManage ? <IconAction icon="edit" tip="Edit" label={`Edit pay group ${g.name}`} onClick={() => setEditing(g)} /> : null}
                       <IconAction icon="people" tip="Members" label={`Show the members of ${g.name}`} onClick={() => setGid(g.id)} />
                     </td>
                   </tr>
@@ -162,24 +177,51 @@ export function GroupsPage({ me }: { me: Me }) {
       </Card>
       </div>
       {adding ? <GroupDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); groups.reload(); }} /> : null}
+      {editing ? <GroupDialog group={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); groups.reload(); }} /> : null}
     </PayrollFrame>
   );
 }
 
-function GroupDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ code: "", name: "", frequency: "semi_monthly", hours: "8" });
+function GroupDialog({ group, onClose, onSaved }: { group?: Group; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({
+    code: group?.code ?? "", name: group?.name ?? "", frequency: group?.frequency ?? "semi_monthly", hours: group?.hoursPerDay ?? "8",
+    first: String(group && group.cutoffDays.length === 2 ? group.cutoffDays[0] : 15), last: String(group ? Math.min(group.cutoffDays[group.cutoffDays.length - 1]!, 30) : 30),
+    rule: group?.cutoffWeekendRule ?? "none", holidays: group?.cutoffSkipHolidays ?? false, offset: String(group?.payDayOffset ?? 0), timing: group?.deductionTiming ?? "each_period",
+  });
   const act = useAction();
+  const semi = f.frequency === "semi_monthly";
+  const calendar = () => ({
+    cutoffDays: semi ? [Number(f.first), Number(f.last)] : [Number(f.last)], cutoffWeekendRule: f.rule, cutoffSkipHolidays: f.holidays, payDayOffset: Number(f.offset || 0), deductionTiming: f.timing,
+  });
+  const title = group ? "Edit pay group" : "Add pay group";
   return (
-    <Dialog title="Add pay group" onClose={onClose}>
-      <Form label="Add pay group" onSubmit={async () => { const r = await act.run(() => request("POST", "/v1/payroll/groups", { code: f.code.trim().toUpperCase(), name: f.name.trim(), frequency: f.frequency, hoursPerDay: f.hours.trim() })); if (r !== undefined) onSaved(); }}>
-        <TextField label="Code" value={f.code} onChange={(v) => setF({ ...f, code: v })} required hint="Capital letters and digits" autoComplete="off" />
+    <Dialog title={title} onClose={onClose}>
+      <Form label={title} onSubmit={async () => {
+        const r = await act.run(() => group
+          ? request("PATCH", `/v1/payroll/groups/${group.id}`, { name: f.name.trim(), hoursPerDay: f.hours.trim(), ...calendar() })
+          : request("POST", "/v1/payroll/groups", { code: f.code.trim().toUpperCase(), name: f.name.trim(), frequency: f.frequency, hoursPerDay: f.hours.trim(), ...calendar() }));
+        if (r !== undefined) onSaved();
+      }}>
+        {group ? null : <TextField label="Code" value={f.code} onChange={(v) => setF({ ...f, code: v })} required hint="Capital letters and digits" autoComplete="off" />}
         <TextField label="Name" value={f.name} onChange={(v) => setF({ ...f, name: v })} required autoComplete="off" />
-        <SelectField label="Pays" value={f.frequency} onChange={(v) => setF({ ...f, frequency: v })} options={[{ value: "semi_monthly", label: "Twice a month" }, { value: "monthly", label: "Once a month" }]} />
+        {group ? null : <SelectField label="Pays" value={f.frequency} onChange={(v) => setF({ ...f, frequency: v })} options={[{ value: "semi_monthly", label: "Twice a month" }, { value: "monthly", label: "Once a month" }]} />}
         <TextField label="Working hours in a day" value={f.hours} onChange={(v) => setF({ ...f, hours: v })} inputMode="decimal" required />
+        <div className="row top">
+          {semi ? <TextField label="First cut-off day" value={f.first} onChange={(v) => setF({ ...f, first: v })} inputMode="numeric" required hint="For example 15" /> : null}
+          <TextField label={semi ? "Second cut-off day" : "Cut-off day"} value={f.last} onChange={(v) => setF({ ...f, last: v })} inputMode="numeric" required hint="28 or more means the month end, so 30 suits every month" />
+          <TextField label="Pay date, days after the cut-off" value={f.offset} onChange={(v) => setF({ ...f, offset: v })} inputMode="numeric" required />
+        </div>
+        <SelectField label="When a cut-off is not a working day" value={f.rule} onChange={(v) => setF({ ...f, rule: v })} options={Object.entries(RULE_LABEL).map(([value, label]) => ({ value, label }))} />
+        {f.rule !== "none" ? (
+          <label className="check">
+            <input type="checkbox" checked={f.holidays} onChange={(e) => setF({ ...f, holidays: e.target.checked })} /> Company holidays count as non-working days too (rest days always do)
+          </label>
+        ) : null}
+        <SelectField label="Late, undertime and absence are taken" value={f.timing} onChange={(v) => setF({ ...f, timing: v })} options={[{ value: "each_period", label: "In every payroll, for that period" }, { value: "last_period_of_month", label: "In the last payroll of the month, for the whole month" }]} />
         <ErrorNote error={act.error} />
         <div className="row">
-          <button type="submit" className="primary" disabled={act.busy || !f.code.trim() || !f.name.trim()}>
-            Add pay group
+          <button type="submit" className="primary" disabled={act.busy || !f.name.trim() || (!group && !f.code.trim())}>
+            {group ? "Save" : "Add pay group"}
           </button>
           <button type="button" onClick={onClose}>
             Cancel

@@ -49,9 +49,9 @@ interface ExportRow {
 
 const cellText = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
 /** Readable names for report options; dates get a date picker and limits a number pad (the API still checks every value). */
-const PARAM_LABEL: Record<string, string> = { from: "From", to: "To", asOf: "As of", groupBy: "Group by", maxTimes: "Times late allowed", maxMinutes: "Late minutes allowed" };
+const PARAM_LABEL: Record<string, string> = { from: "From", to: "To", asOf: "As of", groupBy: "Group by", maxTimes: "Times late allowed", maxMinutes: "Late minutes allowed", year: "Year", department: "Department", employmentType: "Employment type" };
 const DATE_PARAMS = new Set(["from", "to", "asOf"]);
-const NUMBER_PARAMS = new Set(["maxTimes", "maxMinutes"]);
+const NUMBER_PARAMS = new Set(["maxTimes", "maxMinutes", "year"]);
 /** Short, plain help under each option (the API's own descriptions are for developers). */
 const PARAM_HINT: Record<string, string> = { asOf: "Empty: today", from: "Empty: the usual start", to: "Empty: today", maxTimes: "Empty: no limit", maxMinutes: "Empty: no limit" };
 /** Choices the API accepts, shown as a picker instead of free text. */
@@ -63,7 +63,7 @@ const GROUP_BY = [
   { value: "branch", label: "Branch" },
 ];
 /** A small picture per report, so the tiles are easy to tell apart (D227). */
-const REPORT_ICON: Record<string, string> = { headcount: "people", roster: "directory", employee_roster: "directory", turnover: "swap", attendance_summary: "clock", late_beyond_limit: "alert", lates: "alert", leave_summary: "leave" };
+const REPORT_ICON: Record<string, string> = { headcount: "people", roster: "directory", employee_roster: "directory", statutory_benefits: "directory", turnover: "swap", attendance_summary: "clock", late_beyond_limit: "alert", lates: "alert", leave_summary: "leave" };
 const iconFor = (r: ReportDef): string =>
   REPORT_ICON[r.key] ?? (/late/i.test(r.title) ? "alert" : /leave/i.test(r.title) ? "leave" : /attend/i.test(r.title) ? "clock" : /turnover/i.test(r.title) ? "swap" : /roster/i.test(r.title) ? "directory" : /head/i.test(r.title) ? "people" : "chart");
 
@@ -82,7 +82,7 @@ export function ReportsPage({ me }: { me: Me }) {
   const act = useAction();
   const titleOf = (key: string) => cat.data?.items.find((r) => r.key === key)?.title ?? key;
   const paramsOf = (r: ReportDef): Record<string, string | boolean> =>
-    Object.fromEntries(Object.entries(params[r.key] ?? {}).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, k === "includeSeparated" ? v === "true" : v]));
+    Object.fromEntries(Object.entries(params[r.key] ?? {}).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, k === "includeSeparated" || k === "loanOnly" ? v === "true" : v]));
 
   async function run(r: ReportDef) {
     const out = await act.run(() => request<Result>("POST", `/v1/reports/${r.key}/run`, { params: paramsOf(r) }));
@@ -164,6 +164,14 @@ export function ReportsPage({ me }: { me: Me }) {
                     ) : p.name === "includeSeparated" ? (
                       <label key={p.name} className="check rp-check">
                         <input type="checkbox" checked={val(p.name) === "true"} onChange={(e) => set(p.name, e.target.checked ? "true" : "")} /> Include people who have left
+                      </label>
+                    ) : p.name === "onlyShort" ? (
+                      <label key={p.name} className="check rp-check">
+                        <input type="checkbox" checked={val(p.name) === "true"} onChange={(e) => set(p.name, e.target.checked ? "true" : "")} /> Only people with days still to use
+                      </label>
+                    ) : p.name === "loanOnly" ? (
+                      <label key={p.name} className="check rp-check">
+                        <input type="checkbox" checked={val(p.name) === "true"} onChange={(e) => set(p.name, e.target.checked ? "true" : "")} /> Only people with an active loan
                       </label>
                     ) : (
                       <TextField

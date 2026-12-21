@@ -39,7 +39,42 @@ interface Policy {
   minTenureMonths: number;
   carryOverMaxDays: string | null;
   maxNegativeDays: string;
+  /** D340 */
+  minUseDays?: string | null;
+  minUseAction?: "remind" | "forfeit";
+  convertMaxDays?: string | null;
+  convertMode?: "automatic" | "on_request";
 }
+interface MinUseRow {
+  employeeId: string;
+  employeeNo: string;
+  name: string;
+  leaveType: string;
+  unit: string;
+  required: string;
+  used: string;
+  balance: string;
+  shortfall: string;
+  action: string;
+  deadline: string;
+}
+interface Election {
+  id: string;
+  employeeId: string;
+  employeeNo: string;
+  name: string;
+  leaveTypeId: string;
+  leaveType: string;
+  unit: string;
+  year: number;
+  days: string;
+}
+const yearEndText = (p: Policy): string => {
+  const parts: string[] = [];
+  if (p.minUseDays) parts.push(`use at least ${Number(p.minUseDays)}${p.minUseAction === "forfeit" ? ", forfeit if not" : ", reminder only"}`);
+  if (p.convertMaxDays) parts.push(`cash up to ${Number(p.convertMaxDays)}${p.convertMode === "on_request" ? " on request" : ""}`);
+  return parts.length === 0 ? "" : parts.join("; ");
+};
 interface Holiday {
   id: string;
   date: string;
@@ -179,12 +214,13 @@ export function LeaveSetupPage({ me }: { me: Me }) {
                 <th scope="col">Amount</th>
                 <th scope="col">From</th>
                 <th scope="col">Carry-over limit</th>
+                <th scope="col">Use it / cash it</th>
               </tr>
             </thead>
             <tbody>
               {policies.data.items.length === 0 ? (
                 <tr>
-                  <td colSpan={6}>No policies yet.</td>
+                  <td colSpan={7}>No policies yet.</td>
                 </tr>
               ) : (
                 policies.data.items.map((p) => (
@@ -195,6 +231,7 @@ export function LeaveSetupPage({ me }: { me: Me }) {
                     <td>{p.daysPerPeriod !== null ? leaveAmount(p.daysPerPeriod, types.data?.items.find((t) => t.id === p.leaveTypeId)?.unit) : "From a rule"}</td>
                     <td>{fmtDate(p.accrueFrom)}</td>
                     <td>{p.carryOverMaxDays ?? "None set"}</td>
+                    <td>{yearEndText(p) || "None set"}</td>
                   </tr>
                 ))
               )}
@@ -202,6 +239,9 @@ export function LeaveSetupPage({ me }: { me: Me }) {
           </DataTable>
         ) : null}
       </Card>
+
+      {canManage ? <MinUseCard /> : null}
+      {canManage && (policies.data?.items ?? []).some((p) => p.convertMaxDays && p.convertMode === "on_request") && types.data ? <ElectionCard types={types.data.items} policies={policies.data!.items} /> : null}
 
       <Card title="Holidays" action={canManage ? <AddButton label="Add holiday" onClick={() => setDialog("holiday")} /> : null}>
         <TextField label="Year" value={year} onChange={setYear} inputMode="numeric" maxLength={4} />
@@ -447,7 +487,7 @@ function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveTy
 }
 
 function PolicyDialog({ types, onClose, onSaved }: { types: LeaveType[]; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ leaveTypeId: types[0]?.id ?? "", name: "", schedule: "monthly", days: "", from: todayIso().slice(0, 4) + "-01-01", tenure: "", carry: "", negative: "" });
+  const [f, setF] = useState({ leaveTypeId: types[0]?.id ?? "", name: "", schedule: "monthly", days: "", from: todayIso().slice(0, 4) + "-01-01", tenure: "", carry: "", negative: "", minUse: "", minAction: "remind", convMax: "", convMode: "automatic" });
   const act = useAction();
   const set = (k: keyof typeof f) => (v: string) => setF((s) => ({ ...s, [k]: v }));
   async function save() {
@@ -455,6 +495,14 @@ function PolicyDialog({ types, onClose, onSaved }: { types: LeaveType[]; onClose
     if (f.tenure.trim()) body["minTenureMonths"] = Number(f.tenure);
     if (f.carry.trim()) body["carryOverMaxDays"] = f.carry.trim();
     if (f.negative.trim()) body["maxNegativeDays"] = f.negative.trim();
+    if (f.minUse.trim()) {
+      body["minUseDays"] = f.minUse.trim();
+      body["minUseAction"] = f.minAction;
+    }
+    if (f.convMax.trim()) {
+      body["convertMaxDays"] = f.convMax.trim();
+      body["convertMode"] = f.convMode;
+    }
     const r = await act.run(() => request("POST", "/v1/leave/policies", body));
     if (r !== undefined) onSaved();
   }
@@ -473,6 +521,14 @@ function PolicyDialog({ types, onClose, onSaved }: { types: LeaveType[]; onClose
         <TextField label="Minimum months of service (optional)" value={f.tenure} onChange={set("tenure")} inputMode="numeric" />
         <TextField label="Carry-over limit in days (optional)" value={f.carry} onChange={set("carry")} inputMode="decimal" />
         <TextField label="Largest negative balance in days (optional)" value={f.negative} onChange={set("negative")} inputMode="decimal" />
+        <TextField label="Days that must be used in the year (optional)" value={f.minUse} onChange={set("minUse")} inputMode="decimal" hint="For example 5 of a 10-day grant. HR and the person are reminded before the year ends." />
+        {f.minUse.trim() ? (
+          <SelectField label="If those days are not used" value={f.minAction} onChange={set("minAction")} options={[{ value: "remind", label: "Only report and remind" }, { value: "forfeit", label: "Forfeit the unused part on 1 January" }]} />
+        ) : null}
+        <TextField label="Unused days that may be paid in cash at year end (optional)" value={f.convMax} onChange={set("convMax")} inputMode="decimal" hint="The most that is paid out in the payroll run that closes the year." />
+        {f.convMax.trim() ? (
+          <SelectField label="Cash is paid" value={f.convMode} onChange={set("convMode")} options={[{ value: "automatic", label: "Automatically, up to the limit" }, { value: "on_request", label: "Only for the days the person asks for" }]} />
+        ) : null}
         <ErrorNote error={act.error} />
         <div className="row">
           <button type="submit" className="primary" disabled={act.busy || !f.name.trim() || !f.days.trim()}>
@@ -484,6 +540,118 @@ function PolicyDialog({ types, onClose, onSaved }: { types: LeaveType[]; onClose
         </div>
       </Form>
     </Dialog>
+  );
+}
+
+function MinUseCard() {
+  const [year, setYear] = useState(String(new Date().getFullYear()));
+  const [onlyShort, setOnlyShort] = useState(true);
+  const list = useLoad(() => request<{ items: MinUseRow[]; deadline: string }>("GET", `/v1/leave/min-use${qs({ year, onlyShort: onlyShort ? "true" : undefined })}`), [year, onlyShort]);
+  return (
+    <Card title="Leave still to be used" info={<p>For policies that require some of the year's leave to be used: who has days still to use before 31 December. Depending on the policy, unused required days are only reported, or forfeited on 1 January.</p>}>
+      <TextField label="Leave year" value={year} onChange={setYear} inputMode="numeric" maxLength={4} />
+      <label className="check">
+        <input type="checkbox" checked={onlyShort} onChange={(e) => setOnlyShort(e.target.checked)} /> Only people with days still to use
+      </label>
+      {list.loading ? <Loading what="leave still to be used" /> : <ErrorNote error={list.error} />}
+      {list.data ? (
+        <DataTable caption={`Leave still to be used in ${year}`}>
+          <thead>
+            <tr>
+              <th scope="col">Person</th>
+              <th scope="col">Leave type</th>
+              <th scope="col">Required</th>
+              <th scope="col">Used</th>
+              <th scope="col">Balance</th>
+              <th scope="col">Still to use</th>
+              <th scope="col">If unused</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.data.items.length === 0 ? (
+              <tr>
+                <td colSpan={7}>{onlyShort ? "Nobody has days still to use." : "No policy requires leave to be used."}</td>
+              </tr>
+            ) : (
+              list.data.items.map((r) => (
+                <tr key={`${r.employeeId}-${r.leaveType}`}>
+                  <th scope="row">{r.name} ({r.employeeNo})</th>
+                  <td>{r.leaveType}</td>
+                  <td>{r.required}</td>
+                  <td>{r.used}</td>
+                  <td>{r.balance}</td>
+                  <td>{r.shortfall}</td>
+                  <td>{r.action === "forfeit" ? "Forfeited on 1 January" : "Reminder only"}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </DataTable>
+      ) : null}
+    </Card>
+  );
+}
+
+/** Requests to be paid unused days in cash at year end, for the policies that pay only on request (D340). */
+function ElectionCard({ types, policies }: { types: LeaveType[]; policies: Policy[] }) {
+  const typeIds = [...new Set(policies.filter((p) => p.convertMaxDays && p.convertMode === "on_request").map((p) => p.leaveTypeId))];
+  const choices = types.filter((t) => typeIds.includes(t.id));
+  const [year, setYear] = useState(String(new Date().getFullYear()));
+  const list = useLoad(() => request<{ items: Election[] }>("GET", `/v1/leave/conversion-elections${qs({ year })}`), [year]);
+  const people = usePeople();
+  const [f, setF] = useState({ employeeId: "", leaveTypeId: choices[0]?.id ?? "", days: "" });
+  const act = useAction();
+  async function save(days: string, employeeId = f.employeeId, leaveTypeId = f.leaveTypeId) {
+    const r = await act.run(() => request("PUT", "/v1/leave/conversion-elections", { employeeId, leaveTypeId, year: Number(year), days }));
+    if (r !== undefined) {
+      setF({ ...f, days: "" });
+      list.reload();
+    }
+  }
+  return (
+    <Card title="Cash conversion requests" info={<p>For leave types that pay unused days in cash only on request: the days each person asked to be paid at the end of the year. The payroll run that closes the year pays the smaller of this and the policy's limit.</p>}>
+      <TextField label="Request year" value={year} onChange={setYear} inputMode="numeric" maxLength={4} />
+      {list.loading ? <Loading what="requests" /> : <ErrorNote error={list.error} />}
+      {list.data ? (
+        <DataTable caption={`Cash conversion requests for ${year}`}>
+          <thead>
+            <tr>
+              <th scope="col">Person</th>
+              <th scope="col">Leave type</th>
+              <th scope="col">Days asked</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.data.items.length === 0 ? (
+              <tr>
+                <td colSpan={4}>No requests for {year}.</td>
+              </tr>
+            ) : (
+              list.data.items.map((e) => (
+                <tr key={e.id}>
+                  <th scope="row">{e.name} ({e.employeeNo})</th>
+                  <td>{e.leaveType}</td>
+                  <td>{e.days}</td>
+                  <td>
+                    <IconAction icon="trash" tip="Withdraw" label={`Withdraw the request of ${e.name}`} onClick={() => void save("0", e.employeeId, e.leaveTypeId)} />
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </DataTable>
+      ) : null}
+      <Form label="Record a cash conversion request" onSubmit={() => save(f.days.trim())}>
+        <EmployeePicker value={f.employeeId} onChange={(id) => setF({ ...f, employeeId: id })} people={people.list} />
+        <SelectField label="Leave type" value={f.leaveTypeId} onChange={(v) => setF({ ...f, leaveTypeId: v })} options={choices.map((t) => ({ value: t.id, label: `${t.name} (${t.code})` }))} />
+        <TextField label="Days to be paid" value={f.days} onChange={(v) => setF({ ...f, days: v })} inputMode="decimal" required />
+        <ErrorNote error={act.error} />
+        <button type="submit" className="primary" disabled={act.busy || !f.employeeId || !f.leaveTypeId || !(Number(f.days) > 0)}>
+          {act.busy ? "Saving…" : "Save request"}
+        </button>
+      </Form>
+    </Card>
   );
 }
 

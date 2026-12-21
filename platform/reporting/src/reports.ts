@@ -42,6 +42,8 @@ export interface ReportContext {
   /** Which sensitive columns the caller selected (so a hidden one is never read). */
   selected: Set<string>;
   params: Record<string, any>;
+  /** Leave still to be used this year, from the leave service (D340). */
+  minUse?: (tx: Tx, year: number, asOf: string) => Promise<Row[]>;
 }
 export interface ReportDef {
   key: string;
@@ -332,6 +334,32 @@ export const REPORTS: ReportDef[] = [
     },
   },
   {
+    key: "leave_min_use",
+    title: "Leave still to be used",
+    summary: [{ label: "People", distinct: "employee_no" }, { label: "Days still to use", sum: "shortfall" }],
+    description: "Per person and leave type: the days the policy requires to be used in the year, the days used, and the days still to use before 31 December (never more than the balance). What happens to the unused days is the policy's action: remind, or forfeit on 1 January.",
+    permission: "report.read",
+    columns: [
+      { key: "employee_no", label: "Employee no.", type: "text" }, { key: "name", label: "Name", type: "text" }, { key: "leave_type", label: "Leave type", type: "text" },
+      { key: "required", label: "Required", type: "number" }, { key: "used", label: "Used", type: "number" }, { key: "balance", label: "Balance", type: "number" },
+      { key: "shortfall", label: "Still to use", type: "number" }, { key: "action", label: "If unused", type: "text" }, { key: "deadline", label: "By", type: "date" },
+    ],
+    params: [{ name: "year", description: "default this year" }, { name: "onlyShort", description: "true to list only people with days still to use" }],
+    async run(c) {
+      if (!c.minUse) return [];
+      const year = c.params["year"] === undefined || c.params["year"] === "" ? Number(c.today.slice(0, 4)) : Number(c.params["year"]);
+      if (!Number.isInteger(year) || year < 2000 || year > 2200) throw new Error("year must be a year like 2030.");
+      const onlyShort = c.params["onlyShort"] === true || c.params["onlyShort"] === "true";
+      const visible = new Set(c.people.map((p) => p.id));
+      return (await c.minUse(c.tx, year, c.today))
+        .filter((r) => visible.has(r["employeeId"]) && (!onlyShort || Number(r["shortfall"]) > 0))
+        .map((r) => ({
+          employee_no: r["employeeNo"], name: r["name"], leave_type: r["leaveType"], required: r["required"], used: r["used"], balance: r["balance"], shortfall: r["shortfall"],
+          action: r["action"] === "forfeit" ? "Forfeited on 1 January" : "Reminder only", deadline: r["deadline"],
+        }));
+    },
+  },
+  {
     key: "payroll_cost_by_department",
     title: "Payroll cost by department",
     summary: [{ label: "Gross pay", sum: "gross" }, { label: "Net pay", sum: "net" }, { label: "Employer cost", sum: "employer_cost" }, { label: "Employees", sum: "employees" }],
@@ -371,6 +399,77 @@ export const REPORTS: ReportDef[] = [
         [from, to, ids],
       );
       return rows.map((r) => ({ month: r["month"], agency: r["agency"], part: r["part"], employees: Number(r["employees"]), amount: d2(r["amount"]) }));
+    },
+  },
+  {
+    key: "statutory_benefits",
+    title: "Statutory benefits",
+    summary: [{ label: "People", rows: true }, { label: "Outstanding loans", sum: "loans_outstanding" }, { label: "Per-period deduction", sum: "loan_deduction" }],
+    description:
+      "Each person's SSS, PhilHealth, Pag-IBIG and TIN numbers and their active loans (number of loans, what is still to be deducted, the next deduction of each, and one line per loan). " +
+      "The numbers are sensitive fields: a column is filled only for someone who holds that field right, and each read is logged. Loans are filled only for someone with the payroll right.",
+    permission: "report.read",
+    columns: [
+      { key: "employee_no", label: "Employee no.", type: "text" }, { key: "name", label: "Name", type: "text" }, { key: "department", label: "Department", type: "text" },
+      { key: "employment_type", label: "Employment type", type: "text" }, { key: "status", label: "Status", type: "text" },
+      { key: "sss_no", label: "SSS no.", type: "text", sensitive: "sss_no" }, { key: "philhealth_no", label: "PhilHealth no.", type: "text", sensitive: "philhealth_no" },
+      { key: "pagibig_no", label: "Pag-IBIG no.", type: "text", sensitive: "pagibig_no" }, { key: "tin", label: "TIN", type: "text", sensitive: "tin" },
+      { key: "active_loans", label: "Active loans", type: "number" }, { key: "loans_outstanding", label: "Loans still to pay", type: "money" },
+      { key: "loan_deduction", label: "Next deduction of all loans", type: "money" }, { key: "loan_details", label: "Loans", type: "text" },
+    ],
+    params: [
+      { name: "includeSeparated", description: "true to include people who have left" }, { name: "department", description: "only this department (name)" },
+      { name: "employmentType", description: "only this employment type, for example regular or ojt" }, { name: "loanOnly", description: "true to list only people with an active loan" },
+    ],
+    async run(c) {
+      const incl = c.params["includeSeparated"] === true;
+      const dept = typeof c.params["department"] === "string" ? c.params["department"].trim().toLowerCase() : "";
+      const etype = typeof c.params["employmentType"] === "string" ? c.params["employmentType"].trim().toLowerCase() : "";
+      const people = c.people.filter((p) => (incl || employedOn(p, c.today)) && (!dept || p.department.toLowerCase() === dept) && (!etype || p.employmentType.toLowerCase() === etype));
+      if (people.length === 0) return [];
+      const ids = people.map((p) => p.id);
+      const canLoans = c.principal.grants.some((g) => g.permission === "payroll.read");
+      const loans = new Map<string, Array<{ description: string; left: number; outstanding: Decimal; next: Decimal }>>();
+      if (canLoans) {
+        const rows = await c.tx.query(
+          `SELECT l.employee_id, l.description, count(i.id) AS left_n, COALESCE(sum(i.amount), 0) AS outstanding, COALESCE((array_agg(i.amount ORDER BY i.seq))[1], 0) AS next_amount
+             FROM loan l LEFT JOIN loan_installment i ON i.loan_id = l.id AND i.status = 'scheduled' AND i.deleted_at IS NULL
+            WHERE l.status = 'active' AND l.deleted_at IS NULL AND l.employee_id = ANY($1::uuid[]) GROUP BY l.id, l.employee_id, l.description, l.created_at ORDER BY l.created_at, l.id`,
+          [ids],
+        );
+        for (const r of rows) {
+          const list = loans.get(r["employee_id"]) ?? [];
+          list.push({ description: r["description"], left: Number(r["left_n"]), outstanding: new Decimal(r["outstanding"]), next: new Decimal(r["next_amount"]) });
+          loans.set(r["employee_id"], list);
+        }
+      }
+      const GOV: Array<[string, string]> = [["sss_no", "sss_no_enc"], ["philhealth_no", "philhealth_no_enc"], ["pagibig_no", "pagibig_no_enc"], ["tin", "tin_enc"]];
+      const wanted = GOV.filter(([k]) => c.selected.has(k) && fieldVisible(c.principal, k));
+      const blobs = new Map<string, Row>();
+      if (wanted.length > 0) for (const r of await c.tx.query(`SELECT id, sss_no_enc, philhealth_no_enc, pagibig_no_enc, tin_enc FROM employee WHERE id = ANY($1::uuid[])`, [ids])) blobs.set(r["id"], r);
+      const rows: Row[] = [];
+      for (const p of people) {
+        const mine = loans.get(p.id) ?? [];
+        if (c.params["loanOnly"] === true && mine.length === 0) continue;
+        const row: Row = { employee_no: p.employeeNo, name: p.name, department: p.department, employment_type: p.employmentType, status: p.status, sss_no: null, philhealth_no: null, pagibig_no: null, tin: null };
+        const b = blobs.get(p.id);
+        const present = b ? wanted.filter(([, col]) => b[col]) : [];
+        if (b && present.length > 0) {
+          const s = await c.sensitive.read(c.tx, { principal: c.principal, reason: "report statutory_benefits" }, { entity: "employee", entityId: p.id },
+            present.map(([k, col]) => ({ key: k, blob: b[col], aad: `employee.${col}.${p.id}` })));
+          for (const [k] of present) row[k] = s[k] ?? null;
+        }
+        if (canLoans) {
+          row["active_loans"] = mine.length;
+          row["loans_outstanding"] = d2(mine.reduce((n, l) => n.plus(l.outstanding), new Decimal(0)));
+          row["loan_deduction"] = d2(mine.reduce((n, l) => n.plus(l.next), new Decimal(0)));
+          row["loan_details"] = mine.map((l) => `${l.description}: ${d2(l.outstanding)} to pay, ${l.left} left, ${d2(l.next)} next`).join("; ");
+        } else {
+          row["active_loans"] = null; row["loans_outstanding"] = null; row["loan_deduction"] = null; row["loan_details"] = null;
+        }
+        rows.push(row);
+      }
+      return rows;
     },
   },
 ];

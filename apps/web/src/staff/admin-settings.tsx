@@ -51,6 +51,8 @@ const TEMPLATE_NAME: Record<string, string> = {
   "workflow.expired": "Request expired",
   "document.expiring": "Document expiring",
   "announcement.published": "New announcement",
+  "employee.probation_ending": "Probation ending",
+  "leave.min_use_reminder": "Leave still to be used",
 };
 
 export function SettingsPage({ me }: { me: Me }) {

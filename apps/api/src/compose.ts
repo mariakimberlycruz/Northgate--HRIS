@@ -147,6 +147,8 @@ export function buildServices(o: ServicesOptions): Services {
   const access = new AccessService(db, clock);
   const privacy = new PrivacyServices({ db, clock, employees, storage: o.storage ?? null });
   const payrollOutputs = new PayrollOutputsService({ db, clock, sensitive, cipher, storage: o.storage ?? null });
+  // payroll asks leave what to pay in cash at year end (D340), so the one leave service is made first
+  const leave = new LeaveService({ db, clock, workflow, rules, cipher, outbox, storage: o.storage ?? null, scanner: o.scanner ?? null });
   return {
     db,
     clock,
@@ -173,13 +175,13 @@ export function buildServices(o: ServicesOptions): Services {
     documentSettings: new DocumentSettingsService({ db, clock }),
     coe: new CoeService({ db, clock, cipher, sensitive, storage: o.storage ?? null, scanner: o.scanner ?? null }),
     rules,
-    leave: new LeaveService({ db, clock, workflow, rules, cipher, storage: o.storage ?? null, scanner: o.scanner ?? null }),
+    leave,
     attendance,
     biometric: new BiometricDeviceService({ db, clock, attendance, pull: { config: pullConfigFromEnv(process.env) } }),
     // locking a run makes its payslips (D318); without object storage there is nowhere to put them, so the button stays the only way
-    payroll: new PayrollService({ db, clock, sensitive, rules, attendance, ...(o.storage ? { afterLock: (t, p, r) => payrollOutputs.generatePayslips(t, p, r) } : {}) }),
+    payroll: new PayrollService({ db, clock, sensitive, rules, attendance, leave, ...(o.storage ? { afterLock: (t, p, r) => payrollOutputs.generatePayslips(t, p, r) } : {}) }),
     payrollOutputs,
-    reporting: new ReportingService({ db, clock, sensitive, cipher, storage: o.storage ?? null, loadPrincipal: (t, u) => access.loadPrincipal(t, u) }),
+    reporting: new ReportingService({ db, clock, sensitive, cipher, storage: o.storage ?? null, loadPrincipal: (t, u) => access.loadPrincipal(t, u), minUse: (tx, y, a) => leave.minUseRowsIn(tx, y, a) }),
     performance: new PerformanceService({ db, clock, workflow, outbox, cipher, storage: o.storage ?? null, scanner: o.scanner ?? null }),
     portal: new PortalService({ db, clock, outbox }),
     integration: new IntegrationService({ db, clock, cipher, ...(o.webhookTransport ? { transport: o.webhookTransport } : {}), allowLocalTargets: o.allowLocalWebhookTargets ?? false, ...(o.webhookLagMs !== undefined ? { lagMs: o.webhookLagMs } : {}) }),

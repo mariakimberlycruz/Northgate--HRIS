@@ -28,6 +28,19 @@ export class PayrollController {
     return this.s.payroll.createGroup(principal.tenantId, principal, body);
   }
 
+  @Patch("groups/:id")
+  async updateGroup(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.updateGroup(principal.tenantId, principal, id, body);
+  }
+
+  /** The pay periods of a group from a month on (the pay calendar, D339): cut-offs moved off non-working days, pay dates, and any run already made. */
+  @Get("groups/:id/periods")
+  async groupPeriods(@Param("id") id: string, @Query("from") from: string | undefined, @Query("count") count: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.payroll.groupPeriods(principal.tenantId, principal, id, { from, count: count === undefined ? undefined : Number(count) });
+  }
+
   @Get("groups/:id/members")
   async members(@Param("id") id: string, @Req() req: HttpRequest) {
     const { principal } = authOf(req);

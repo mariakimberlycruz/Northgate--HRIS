@@ -122,6 +122,27 @@ const EVENTS: Record<string, EventSpec> = {
       };
     },
   },
+  // D340: the person and HR Admins are told that leave the policy requires to be used is still unused near the year end
+  "leave.min_use_reminder": {
+    recipients: async (p, tx) => {
+      const hr = await holdersOf(tx, "hr_admin");
+      const [e] = isUuid(p["employeeId"]) ? await tx.query(`SELECT user_id FROM employee WHERE id = $1 AND deleted_at IS NULL`, [p["employeeId"]]) : [];
+      return [...new Set([...hr, ...(e?.["user_id"] ? [e["user_id"] as string] : [])])];
+    },
+    vars: async (p, tx) => {
+      const [e] = isUuid(p["employeeId"]) ? await tx.query(`SELECT first_name, last_name FROM employee WHERE id = $1`, [p["employeeId"]]) : [];
+      const [t] = isUuid(p["leaveTypeId"]) ? await tx.query(`SELECT name FROM leave_type WHERE id = $1`, [p["leaveTypeId"]]) : [];
+      const days = Number(p["daysLeft"]);
+      return {
+        employeeName: stripLineBreaks(e ? `${e["first_name"]} ${e["last_name"]}` : "an employee"),
+        leaveType: stripLineBreaks(String(t?.["name"] ?? "leave")),
+        shortfall: String(p["shortfall"] ?? ""),
+        unitWord: p["unit"] === "hours" ? "hours" : "days",
+        deadline: String(p["deadline"] ?? ""),
+        whenLine: days > 0 ? `in ${days} day${days === 1 ? "" : "s"}` : "today",
+      };
+    },
+  },
   // HR Admins are told when an employee's document is about to expire (or has)
   "document.expiring": {
     recipients: (_p, tx) => holdersOf(tx, "hr_admin"),

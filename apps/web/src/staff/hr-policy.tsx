@@ -3,6 +3,7 @@ import { request, type Me } from "../api";
 import { Dialog, Form, TextField, statusLabel, useAction, AddButton } from "../kit";
 import { Card, DataTable, ErrorNote, fmtDate, Loading, PageHeading, todayIso, useLoad } from "../ui";
 import { EmployeePicker, usePeople } from "./shared";
+import { PrintPeriodDialog } from "./ojt-timecard";
 
 // D338: the CGH items, each a company setting with a working default so nothing waits on the client: probation length and reminder, the
 // minimum rest between shifts, the default for late-filed leave, the probation list, OJT trainees with their hours, rest warnings.
@@ -12,20 +13,21 @@ interface Policy {
   probationReminderDays: number;
   minRestHours: string;
   leaveLateAfterDays: number;
+  leaveMinUseReminderDays?: number;
 }
 
 /** The settings card (Company settings). HR changes it; others read it. */
 export function HrPolicyCard({ me }: { me: Me }) {
   const canManage = me.permissions.includes("employee.manage");
   const data = useLoad(() => request<Policy>("GET", "/v1/hr/policy"), []);
-  const [f, setF] = useState<{ months: string; days: string; rest: string; late: string } | null>(null);
+  const [f, setF] = useState<{ months: string; days: string; rest: string; late: string; minUse: string } | null>(null);
   const act = useAction();
   useEffect(() => {
-    if (data.data) setF({ months: String(data.data.probationMonths), days: String(data.data.probationReminderDays), rest: String(Number(data.data.minRestHours)), late: String(data.data.leaveLateAfterDays) });
+    if (data.data) setF({ months: String(data.data.probationMonths), days: String(data.data.probationReminderDays), rest: String(Number(data.data.minRestHours)), late: String(data.data.leaveLateAfterDays), minUse: String(data.data.leaveMinUseReminderDays ?? 60) });
   }, [data.data]);
   async function save() {
     if (!f) return;
-    const r = await act.run(() => request<Policy>("PUT", "/v1/hr/policy", { probationMonths: Number(f.months), probationReminderDays: Number(f.days), minRestHours: f.rest.trim(), leaveLateAfterDays: Number(f.late) }), "Saved.");
+    const r = await act.run(() => request<Policy>("PUT", "/v1/hr/policy", { probationMonths: Number(f.months), probationReminderDays: Number(f.days), minRestHours: f.rest.trim(), leaveLateAfterDays: Number(f.late), leaveMinUseReminderDays: Number(f.minUse) }), "Saved.");
     if (r) data.reload();
   }
   return (
@@ -37,6 +39,7 @@ export function HrPolicyCard({ me }: { me: Me }) {
           <TextField label="Remind before probation ends (days)" value={f.days} onChange={(v) => setF({ ...f, days: v })} inputMode="numeric" hint="HR and the manager are told this many days before, and on the last day. 0 switches it off." />
           <TextField label="Minimum rest between shifts (hours)" value={f.rest} onChange={(v) => setF({ ...f, rest: v })} inputMode="decimal" hint="The schedule warns when a person's next shift starts sooner, or overlaps. 0 switches it off." />
           <TextField label="Leave counts as filed late after (days)" value={f.late} onChange={(v) => setF({ ...f, late: v })} inputMode="numeric" hint="Days after the leave began. 0: anything filed after it began. Each leave type can set its own." />
+          <TextField label="Remind about leave still to be used (days before 31 December)" value={f.minUse} onChange={(v) => setF({ ...f, minUse: v })} inputMode="numeric" hint="For leave policies that require days to be used: the person and HR are told once, this many days before the year ends. 0 switches it off." />
           <ErrorNote error={act.error} />
           {act.done ? <p role="status">{act.done}</p> : null}
           {canManage ? (
@@ -118,11 +121,15 @@ export function OjtPage({ me }: { me: Me }) {
   const canManage = me.permissions.includes("employee.manage");
   const data = useLoad(() => request<{ items: OjtRow[] }>("GET", "/v1/hr/ojt"), []);
   const [edit, setEdit] = useState<OjtRow | "new" | null>(null);
+  const [print, setPrint] = useState<OjtRow | "all" | null>(null);
   return (
     <>
       <div className="page-head">
         <PageHeading info={<p>Trainees on on-the-job training. Give the person the employment type OJT, then add their details here. Hours rendered are their worked time on the Attendance screen from the start date; the Time entries check there is their time card.</p>}>OJT trainees</PageHeading>
-        {canManage ? <AddButton label="Add OJT details" onClick={() => setEdit("new")} /> : null}
+        <div className="row">
+          {(data.data?.items.length ?? 0) > 0 ? <button type="button" onClick={() => setPrint("all")}>Print all trainees</button> : null}
+          {canManage ? <AddButton label="Add OJT details" onClick={() => setEdit("new")} /> : null}
+        </div>
       </div>
       {data.loading ? <Loading what="the trainees" /> : <ErrorNote error={data.error} />}
       {data.data ? (
@@ -134,13 +141,13 @@ export function OjtPage({ me }: { me: Me }) {
               <th scope="col">Period</th>
               <th scope="col">Hours rendered</th>
               <th scope="col">Supervisor</th>
-              {canManage ? <th scope="col">Action</th> : null}
+              <th scope="col">Action</th>
             </tr>
           </thead>
           <tbody>
             {data.data.items.length === 0 ? (
               <tr>
-                <td colSpan={canManage ? 6 : 5}>No OJT trainees yet.</td>
+                <td colSpan={6}>No OJT trainees yet.</td>
               </tr>
             ) : (
               data.data.items.map((o) => (
@@ -157,19 +164,23 @@ export function OjtPage({ me }: { me: Me }) {
                     {o.complete ? <span className="badge badge-ok">Complete</span> : <span className="muted">{Number(o.remainingHours).toFixed(2)} to go</span>}
                   </td>
                   <td>{o.supervisor ?? ""}</td>
-                  {canManage ? (
-                    <td>
+                  <td>
+                    <button type="button" onClick={() => setPrint(o)} aria-label={`Print time card for ${o.name}`}>
+                      Print time card
+                    </button>{" "}
+                    {canManage ? (
                       <button type="button" onClick={() => setEdit(o)}>
                         Change
                       </button>
-                    </td>
-                  ) : null}
+                    ) : null}
+                  </td>
                 </tr>
               ))
             )}
           </tbody>
         </DataTable>
       ) : null}
+      {print ? <PrintPeriodDialog trainee={print === "all" ? null : print} onClose={() => setPrint(null)} /> : null}
       {edit ? <OjtDialog row={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); data.reload(); }} /> : null}
     </>
   );

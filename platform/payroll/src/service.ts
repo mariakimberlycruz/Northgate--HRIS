@@ -9,6 +9,7 @@ import { authorize, type Principal } from "@northgate/platform-identity";
 import { ExpressionError, runRule, type RuleBody, type RuleService } from "@northgate/platform-rules";
 import { DomainError, forbidden, notFound } from "@northgate/validation";
 import { parseOpeningYtdCsv } from "./opening-csv.js";
+import { periodEndingOn, cutoffProblem, defaultCutoffs, periodsForMonth, monthWindow, type CalendarConfig, type WeekendRule } from "./calendar.js";
 import { addDays, addMonths, buildLoanSchedule, deferToKeepNetPositive, employedFraction, periodDays, periodsPerMonth, round2, workPay, type Deduction } from "./calc.js";
 
 type Row = Record<string, any>;
@@ -75,10 +76,26 @@ interface LeaveConversion {
   balance: string;
 }
 
+/** The days deductions are taken from, and whether they are taken in this run at all (D339). */
+interface DeductionBasis {
+  apply: boolean;
+  days: Array<Record<string, any>>;
+}
+
 const MONEY_RE = /^-?\d{1,14}(\.\d{1,4})?$/;
+// D339: the pay calendar of a group: cut-off days, what to do when one falls on a non-working day, the pay date offset, and when attendance deductions are taken
+const calendarFields = {
+  cutoffDays: z.array(z.number().int().min(1).max(31)).min(1).max(2).nullable().optional(),
+  cutoffWeekendRule: z.enum(["none", "previous_workday", "next_workday"]).optional(),
+  cutoffSkipHolidays: z.boolean().optional(),
+  payDayOffset: z.number().int().min(0).max(31).optional(),
+  deductionTiming: z.enum(["each_period", "last_period_of_month"]).optional(),
+};
 const groupInput = z
-  .object({ code: z.string().regex(/^[A-Z][A-Z0-9_]{0,15}$/), name: z.string().trim().min(1).max(100), frequency: z.enum(["monthly", "semi_monthly"]), hoursPerDay: z.string().regex(/^\d{1,2}(\.\d{1,2})?$/) })
+  .object({ code: z.string().regex(/^[A-Z][A-Z0-9_]{0,15}$/), name: z.string().trim().min(1).max(100), frequency: z.enum(["monthly", "semi_monthly"]), hoursPerDay: z.string().regex(/^\d{1,2}(\.\d{1,2})?$/),
+    ...calendarFields })
   .strict();
+const groupPatch = z.object({ name: z.string().trim().min(1).max(100).optional(), hoursPerDay: z.string().regex(/^\d{1,2}(\.\d{1,2})?$/).optional(), active: z.boolean().optional(), ...calendarFields }).strict();
 const memberInput = z.object({ employeeId: z.string(), effectiveFrom: z.string(), effectiveTo: z.string().optional() }).strict();
 const componentInput = z
   .object({
@@ -99,6 +116,11 @@ const componentInput = z
     employmentTypes: z.array(z.enum(["regular", "probationary", "project", "casual", "contractual", "ojt"])).min(1).max(6).nullable().optional(),
   })
   .strict();
+const groupView = (r: Row): Record<string, unknown> => ({
+  id: r["id"], code: r["code"], name: r["name"], frequency: r["frequency"], hoursPerDay: r["hours_per_day"], active: r["active"],
+  cutoffDays: r["cutoff_days"] ?? defaultCutoffs(r["frequency"]), cutoffDaysCustom: r["cutoff_days"] !== null, cutoffWeekendRule: r["cutoff_weekend_rule"], cutoffSkipHolidays: r["cutoff_skip_holidays"],
+  payDayOffset: r["pay_day_offset"], deductionTiming: r["deduction_timing"],
+});
 const runInput = z.object({ payGroupId: z.string(), periodStart: z.string(), periodEnd: z.string(), payDate: z.string() }).strict();
 const adjustmentInput = z
   .object({
@@ -213,7 +235,7 @@ export interface LoanView {
   schedule: InstallmentView[];
 }
 
-const RUN_SQL = `SELECT r.*, to_char(r.period_start,'YYYY-MM-DD') AS ps, to_char(r.period_end,'YYYY-MM-DD') AS pe, to_char(r.pay_date,'YYYY-MM-DD') AS pd,
+const RUN_SQL = `SELECT r.*, to_char(r.period_start,'YYYY-MM-DD') AS ps, to_char(r.period_end,'YYYY-MM-DD') AS pe, to_char(r.pay_date,'YYYY-MM-DD') AS pd, to_char(r.month_start,'YYYY-MM-DD') AS ms,
                         (SELECT count(*)::int FROM payroll_run_employee e WHERE e.run_id = r.id) AS n_all,
                         (SELECT count(*)::int FROM payroll_run_employee e WHERE e.run_id = r.id AND e.status = 'computed') AS n_computed,
                         (SELECT count(*)::int FROM payroll_run_employee e WHERE e.run_id = r.id AND e.status = 'error') AS n_error,
@@ -300,12 +322,19 @@ export interface RunResult {
   errors: number;
 }
 
+/** What payroll asks of leave (D340): the unused days to pay in cash in the run that closes the year. LeaveService satisfies it. */
+export interface YearEndLeave {
+  yearEndConversions(tx: Tx, tenantId: string, employeeId: string, asOf: string, runId: string): Promise<Array<{ leaveTypeId: string; name: string; unit: "days" | "hours"; days: string }>>;
+}
+
 export interface PayrollDeps {
   db: Db;
   clock: Clock;
   sensitive: SensitiveReader;
   rules: RuleService;
   attendance: AttendanceService;
+  /** Year-end cash conversion of unused leave (D340); without it only the conversion at separation exists. */
+  leave?: YearEndLeave;
   /** For tests: called inside an employee's transaction, after the employee was worked out and before it commits. */
   hooks?: { afterEmployee?: (employeeId: string) => void };
   /**
@@ -360,8 +389,13 @@ export class PayrollService {
     return this.d.db.withTenant(tenantId, async (tx) => {
       if ((await tx.query(`SELECT 1 FROM pay_group WHERE code = $1 AND deleted_at IS NULL`, [v.code])).length > 0) throw fail(409, "duplicate_code", "A pay group with that code already exists.");
       const id = newId();
-      await tx.query(`INSERT INTO pay_group (id, tenant_id, code, name, frequency, hours_per_day, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [id, tenantId, v.code, v.name, v.frequency, v.hoursPerDay, principal.userId]);
-      await recordAudit(tx, { tenantId, action: "pay_group.create", entity: "pay_group", entityId: id, actorUserId: principal.userId, after: { code: v.code, frequency: v.frequency }, occurredAt: this.d.clock.now() });
+      const problem = v.cutoffDays ? cutoffProblem(v.frequency, v.cutoffDays) : null;
+      if (problem) throw fail(400, "validation_error", `Invalid request: ${problem}`);
+      await tx.query(
+        `INSERT INTO pay_group (id, tenant_id, code, name, frequency, hours_per_day, cutoff_days, cutoff_weekend_rule, cutoff_skip_holidays, pay_day_offset, deduction_timing, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [id, tenantId, v.code, v.name, v.frequency, v.hoursPerDay, v.cutoffDays ?? null, v.cutoffWeekendRule ?? "none", v.cutoffSkipHolidays ?? false, v.payDayOffset ?? 0, v.deductionTiming ?? "each_period", principal.userId],
+      );
+      await recordAudit(tx, { tenantId, action: "pay_group.create", entity: "pay_group", entityId: id, actorUserId: principal.userId, after: { code: v.code, frequency: v.frequency, cutoffDays: v.cutoffDays ?? null, cutoffWeekendRule: v.cutoffWeekendRule ?? "none", deductionTiming: v.deductionTiming ?? "each_period" }, occurredAt: this.d.clock.now() });
       return { id };
     });
   }
@@ -369,7 +403,89 @@ export class PayrollService {
   async listGroups(tenantId: string, principal: Principal): Promise<{ items: Array<Record<string, unknown>> }> {
     this.need(principal, tenantId, "payroll.read", "payroll.manage");
     const rows = await this.d.db.withTenant(tenantId, (tx) => tx.query(`SELECT * FROM pay_group WHERE deleted_at IS NULL ORDER BY code`));
-    return { items: rows.map((r) => ({ id: r["id"], code: r["code"], name: r["name"], frequency: r["frequency"], hoursPerDay: r["hours_per_day"], active: r["active"] })) };
+    return { items: rows.map((r) => groupView(r)) };
+  }
+
+  /** Changes a pay group's name, hours per day, active flag or pay calendar. Runs already made keep what they were computed with until they are computed again. */
+  async updateGroup(tenantId: string, principal: Principal, groupId: string, input: unknown): Promise<Record<string, unknown>> {
+    this.need(principal, tenantId, "payroll.manage");
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const g = await this.groupRow(tx, groupId);
+      const v = parseWith(groupPatch, input);
+      if (v.hoursPerDay !== undefined && (new Decimal(v.hoursPerDay).lte(0) || new Decimal(v.hoursPerDay).gt(24))) throw fail(400, "validation_error", "Invalid request: hoursPerDay must be more than 0 and at most 24.");
+      const days = v.cutoffDays === undefined ? g["cutoff_days"] : v.cutoffDays;
+      const problem = days ? cutoffProblem(g["frequency"], days) : null;
+      if (problem) throw fail(400, "validation_error", `Invalid request: ${problem}`);
+      const next = {
+        name: v.name ?? g["name"], hours: v.hoursPerDay ?? g["hours_per_day"], active: v.active ?? g["active"], days: days ?? null,
+        rule: v.cutoffWeekendRule ?? g["cutoff_weekend_rule"], holidays: v.cutoffSkipHolidays ?? g["cutoff_skip_holidays"], offset: v.payDayOffset ?? g["pay_day_offset"], timing: v.deductionTiming ?? g["deduction_timing"],
+      };
+      await tx.query(
+        `UPDATE pay_group SET name = $2, hours_per_day = $3, active = $4, cutoff_days = $5, cutoff_weekend_rule = $6, cutoff_skip_holidays = $7, pay_day_offset = $8, deduction_timing = $9, updated_by = $10 WHERE id = $1`,
+        [groupId, next.name, next.hours, next.active, next.days, next.rule, next.holidays, next.offset, next.timing, principal.userId],
+      );
+      await recordAudit(tx, {
+        tenantId, action: "pay_group.update", entity: "pay_group", entityId: groupId, actorUserId: principal.userId,
+        before: { cutoffDays: g["cutoff_days"], cutoffWeekendRule: g["cutoff_weekend_rule"], payDayOffset: g["pay_day_offset"], deductionTiming: g["deduction_timing"], active: g["active"] },
+        after: { cutoffDays: next.days, cutoffWeekendRule: next.rule, payDayOffset: next.offset, deductionTiming: next.timing, active: next.active }, occurredAt: this.d.clock.now(),
+      });
+      return groupView(await this.groupRow(tx, groupId));
+    });
+  }
+
+  /** The days a group's pay calendar treats as non-working: the company's weekly rest days, and its holidays when the group asks for that. */
+  private async offDays(tx: Tx, around: string, skipHolidays: boolean): Promise<(d: string) => boolean> {
+    const [ls] = await tx.query(`SELECT rest_days FROM leave_setting WHERE deleted_at IS NULL LIMIT 1`);
+    const rest = new Set<number>((ls?.["rest_days"] as number[] | undefined) ?? [0, 6]);
+    const hol = new Set<string>();
+    if (skipHolidays) {
+      const rows = await tx.query(
+        `SELECT to_char(holiday_date,'YYYY-MM-DD') AS d FROM holiday WHERE deleted_at IS NULL AND day_type <> 'special_working' AND holiday_date BETWEEN $1::date AND $2::date`,
+        [addDays(around, -90), addDays(around, 90)],
+      );
+      for (const r of rows) hol.add(r["d"] as string);
+    }
+    return (d) => rest.has(new Date(`${d}T00:00:00Z`).getUTCDay()) || hol.has(d);
+  }
+
+  private calendarConfig(g: Row): CalendarConfig {
+    return { frequency: g["frequency"], cutoffDays: (g["cutoff_days"] as number[] | null) ?? null, rule: g["cutoff_weekend_rule"] as WeekendRule, payDayOffset: g["pay_day_offset"] };
+  }
+
+  /**
+   * What the group's calendar says about a period: the month its cut-off belongs to, whether it is that month's last period, and where
+   * the month's first period starts. A period typed by hand that matches no calendar period is judged by its dates alone (the last
+   * period of a month ends on the month's last day), exactly as before the calendar existed.
+   */
+  private async calendarOf(tx: Tx, group: Row, periodStart: string, periodEnd: string): Promise<{ periodMonth: string; monthLast: boolean; monthStart: string }> {
+    const isOff = await this.offDays(tx, periodEnd, group["cutoff_skip_holidays"] === true);
+    const hit = periodEndingOn(this.calendarConfig(group), periodEnd, isOff);
+    if (hit && hit.start === periodStart) return { periodMonth: hit.month, monthLast: hit.isLastOfMonth, monthStart: hit.monthStart };
+    const first = periodEnd.slice(0, 7) + "-01";
+    return { periodMonth: periodEnd.slice(0, 7), monthLast: addDays(addMonths(first, 1), -1) === periodEnd, monthStart: first };
+  }
+
+  /** The pay periods of a group for the next few months, with moved cut-offs marked and any run already made for them. */
+  async groupPeriods(tenantId: string, principal: Principal, groupId: string, o: { from?: string | undefined; count?: number | undefined }): Promise<{ items: Array<Record<string, unknown>> }> {
+    this.need(principal, tenantId, "payroll.read", "payroll.prepare", "payroll.manage");
+    const from = o.from ?? businessDate(this.d.clock.now()).slice(0, 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(from)) throw fail(400, "validation_error", "from must be a month like 2025-03.");
+    const count = o.count ?? 3;
+    if (!Number.isInteger(count) || count < 1 || count > 12) throw fail(400, "validation_error", "count must be from 1 to 12.");
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const g = await this.groupRow(tx, groupId);
+      const isOff = await this.offDays(tx, `${from}-15`, g["cutoff_skip_holidays"] === true);
+      const cfg = this.calendarConfig(g);
+      const items: Array<Record<string, unknown>> = [];
+      for (let i = 0; i < count; i++) {
+        const month = addMonths(`${from}-01`, i).slice(0, 7);
+        for (const p of periodsForMonth(cfg, month, isOff)) {
+          const [run] = await tx.query(`SELECT id, status FROM payroll_run WHERE pay_group_id = $1 AND status <> 'voided' AND deleted_at IS NULL AND period_start = $2::date AND period_end = $3::date`, [groupId, p.start, p.end]);
+          items.push({ month: p.month, index: p.index, of: p.count, periodStart: p.start, periodEnd: p.end, payDate: p.payDate, nominalEnd: p.nominalEnd, moved: p.moved, lastOfMonth: p.isLastOfMonth, runId: run?.["id"] ?? null, runStatus: run?.["status"] ?? null });
+        }
+      }
+      return { items };
+    });
   }
 
   private async groupRow(tx: Tx, id: string): Promise<Row> {
@@ -663,8 +779,10 @@ export class PayrollService {
       }
       // final pay (D336): the converted leave leaves the ledger when the run locks, pointing at the run
       const conv = await tx.query(
-        `SELECT l.employee_id, l.ref_id AS leave_type_id, l.quantity, to_char(emp.separated_on - 1,'YYYY-MM-DD') AS last_day FROM payroll_line l
-           JOIN payroll_run_employee e ON e.id = l.run_employee_id JOIN employee emp ON emp.id = l.employee_id
+        `SELECT l.employee_id, l.ref_id AS leave_type_id, l.quantity,
+                to_char(CASE WHEN emp.separated_on IS NOT NULL AND emp.separated_on > r.period_start AND emp.separated_on <= r.period_end + 1 THEN emp.separated_on - 1 ELSE r.period_end END,'YYYY-MM-DD') AS last_day,
+                (emp.separated_on IS NOT NULL AND emp.separated_on > r.period_start AND emp.separated_on <= r.period_end + 1) AS final FROM payroll_line l
+           JOIN payroll_run_employee e ON e.id = l.run_employee_id JOIN employee emp ON emp.id = l.employee_id JOIN payroll_run r ON r.id = l.run_id
           WHERE l.run_id = $1 AND l.component_code = 'LEAVECONV' AND l.ref_type = 'leave_type' AND e.status = 'computed'`,
         [run["id"]],
       );
@@ -672,7 +790,7 @@ export class PayrollService {
         await tx.query(
           `INSERT INTO leave_ledger (id, tenant_id, employee_id, leave_type_id, entry_type, days, ref_type, ref_id, effective_date, reason, created_by)
            VALUES ($1,$2,$3,$4,'conversion',$5,'payroll_run',$6,$7::date,$8,$9) ON CONFLICT DO NOTHING`,
-          [newId(), tenantId, c["employee_id"], c["leave_type_id"], new Decimal(c["quantity"]).neg().toFixed(2), run["id"], c["last_day"], "Converted to cash in final pay", principal.userId],
+          [newId(), tenantId, c["employee_id"], c["leave_type_id"], new Decimal(c["quantity"]).neg().toFixed(2), run["id"], c["last_day"], c["final"] ? "Converted to cash in final pay" : "Converted to cash at year end", principal.userId],
         );
       }
       const days = await this.d.attendance.lockDays(tx, used.map((u) => u["employee_id"]), run["ps"], run["pe"]);
@@ -783,9 +901,12 @@ export class PayrollService {
       for (const m of members) {
         await tx.query(`INSERT INTO payroll_run_employee (id, tenant_id, run_id, employee_id, created_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (tenant_id, run_id, employee_id) DO NOTHING`, [newId(), tenantId, runId, m["employee_id"], principal.userId]);
       }
+      // D339: what the group's pay calendar says about this period, kept on the run so a later change to the group cannot change how it is checked
+      const cal = await this.calendarOf(tx, await this.groupRow(tx, run["pay_group_id"]), run["ps"], run["pe"]);
       await tx.query(
-        `UPDATE payroll_run SET rule_snapshot = $2, country_pack_version = $3, computed_by = $4, updated_by = $4 WHERE id = $1`,
-        [runId, JSON.stringify(snapshot), packs.length > 0 ? packs.join(",") : null, principal.userId],
+        `UPDATE payroll_run SET rule_snapshot = $2, country_pack_version = $3, computed_by = $4, updated_by = $4, period_month = $5, month_last = $6, month_start = $7::date,
+                deduction_timing = (SELECT deduction_timing FROM pay_group WHERE id = payroll_run.pay_group_id) WHERE id = $1`,
+        [runId, JSON.stringify(snapshot), packs.length > 0 ? packs.join(",") : null, principal.userId, cal.periodMonth, cal.monthLast, cal.monthStart],
       );
       const allowanceComps = (await tx.query(`SELECT code, name, taxable, sort_order, employment_types FROM pay_component WHERE active AND source = 'allowance' AND deleted_at IS NULL ORDER BY sort_order, code`)).map(
         (a): AllowanceComp => ({ code: a["code"], name: a["name"], taxable: a["taxable"], sortOrder: a["sort_order"], employmentTypes: a["employment_types"] ?? null }),
@@ -889,7 +1010,7 @@ export class PayrollService {
           [employeeId, runId],
         );
         let ytd: YearToDate;
-        const conversions = separatesIn(emp, run["ps"], run["pe"]) ? await this.leaveConversions(tx, employeeId, to, runId) : [];
+        const conversions = await this.allConversions(tx, tenantId, run, emp, employeeId, to, runId);
         emp["__employment_type"] = await this.employmentTypeOn(tx, employeeId, to);
         try {
           ytd = await this.yearToDate(tx, employeeId, run["ps"], runId);
@@ -903,7 +1024,8 @@ export class PayrollService {
         ]);
         let r2;
         try {
-          r2 = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, payItems, secret["salary"]!, ytd, conversions);
+          const ded = await this.deductionBasis(tx, tenantId, employeeId, emp, run, to, days);
+          r2 = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, payItems, secret["salary"]!, ytd, conversions, ded);
         } catch (e) {
           if (!(e instanceof EmployeeProblem)) throw e;
           diff(employeeId, "recompute", "computed", e.message);
@@ -968,7 +1090,8 @@ export class PayrollService {
 
       // this person's year to date: opening figures from the previous payroll (if loaded) plus locked, paid or posted runs earlier in the same calendar year (D92, D119, D336)
       const ytd = await this.yearToDate(tx, employeeId, run["ps"], null);
-      const conversions = final ? await this.leaveConversions(tx, employeeId, to, run["id"]) : [];
+      const conversions = await this.allConversions(tx, tenantId, run, emp, employeeId, to, run["id"]);
+      const ded = await this.deductionBasis(tx, tenantId, employeeId, emp, run, to, days);
       emp["__employment_type"] = await this.employmentTypeOn(tx, employeeId, to);
 
       const hash = sha(JSON.stringify({
@@ -980,6 +1103,7 @@ export class PayrollService {
         rules: rules.map((r) => [r.code, r.versionId]), allowances: allowanceComps.map((a) => [a.code, a.taxable, a.sortOrder]),
         items: payItems.map((i) => [i["id"], String(i["amount"]), i["code"], i["kind"], i["taxable"], i["pre_tax"], i["sort_order"]]),
         special: rules.filter((r) => r.special).map((r) => [r.code, r.special]), conv: conversions.map((c) => [c.leaveTypeId, c.unit, c.balance]),
+        ded: ded ? [ded.apply, ded.days.length, ded.days.reduce((n, x) => n + x["lateMinutes"] + x["undertimeMinutes"] + (x["status"] === "absent" ? 100000 : 0), 0)] : null,
         etype: emp["__employment_type"], etypes: [...rules.map((r) => r.employmentTypes), ...allowanceComps.map((a) => a.employmentTypes ?? null)],
       }));
       if (rowRes["status"] === "computed" && rowRes["input_hash"] === hash) return "skipped";
@@ -989,7 +1113,7 @@ export class PayrollService {
         { key: "salary", blob: comp["basic_rate_enc"], aad: `employee_compensation.basic_rate_enc.${comp["id"]}` },
       ]);
 
-      const out = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, payItems, secret["salary"]!, ytd, conversions);
+      const out = this.work(run, group, rules, allowanceComps, emp, comp, days, adjustments, installments, payItems, secret["salary"]!, ytd, conversions, ded);
       await tx.query(`DELETE FROM payroll_line WHERE run_employee_id = $1`, [rowRes["id"]]);
       let seq = 0;
       for (const l of out.lines) {
@@ -1016,8 +1140,27 @@ export class PayrollService {
     }
   }
 
+  /**
+   * D339: which days late, undertime and absence are taken from. Undefined: this period's own days (the group deducts every period).
+   * "Last payroll of the month": nothing in the month's earlier periods; in its last period, every day of the month so far (from where
+   * the month's first period starts, or the hire date). A person who leaves is settled in the period they leave, whichever it is.
+   */
+  private async deductionBasis(tx: Tx, tenantId: string, employeeId: string, emp: Row, run: Row, to: string, periodDays: Array<Record<string, any>>): Promise<DeductionBasis | undefined> {
+    if (run["deduction_timing"] !== "last_period_of_month") return undefined;
+    const closes = run["month_last"] === true || separatesIn(emp, run["ps"], run["pe"]);
+    if (!closes) return { apply: false, days: [] };
+    const monthStart: string = run["ms"] ?? run["ps"];
+    const from = emp["hired_s"] > monthStart ? emp["hired_s"] : monthStart;
+    if (from >= run["ps"] || to < from) return { apply: true, days: periodDays };
+    await this.d.attendance.ensureDays(tx, tenantId, employeeId, from, to);
+    const all = await this.d.attendance.daysInPeriod(tx, employeeId, from, to);
+    const incomplete = all.filter((x) => x["status"] === "incomplete").map((x) => x["workDate"]);
+    if (incomplete.length > 0) throw new EmployeeProblem(`Attendance is incomplete on ${incomplete.join(", ")}: a punch is missing. Correct it, then recompute.`);
+    return { apply: true, days: all };
+  }
+
   /** The pipeline for one person, in memory: attendance, basic pay, earnings, gross, contributions, tax, other deductions, net. */
-  private work(run: Row, group: Row, allRules: ComponentRule[], allowanceComps: AllowanceComp[], emp: Row, comp: Row, days: Array<Record<string, any>>, adjustments: Row[], installments: Row[], payItems: Row[], salary: string, ytd: YearToDate, conversions: LeaveConversion[] = []) {
+  private work(run: Row, group: Row, allRules: ComponentRule[], allowanceComps: AllowanceComp[], emp: Row, comp: Row, days: Array<Record<string, any>>, adjustments: Row[], installments: Row[], payItems: Row[], salary: string, ytd: YearToDate, conversions: LeaveConversion[] = [], ded?: DeductionBasis) {
     type Line = {
       code: string; description: string; kind: string; amount: Decimal; quantity?: Decimal | undefined; rate?: Decimal | undefined; taxable: boolean; preTax: boolean;
       formulaRef?: string | undefined; ruleVersionId?: string | undefined; refType?: string | undefined; refId?: string | undefined;
@@ -1026,12 +1169,15 @@ export class PayrollService {
     const periodEnd: string = run["pe"];
     const present = days.filter((x) => x["status"] === "present" && x["scheduledMinutes"] > 0);
     const sum = (rows: Array<Record<string, any>>, f: (x: Record<string, any>) => number): number => rows.reduce((n, x) => n + f(x), 0);
-    const lateMin = sum(days, (x) => x["lateMinutes"]);
-    const utMin = sum(days, (x) => x["undertimeMinutes"]);
+    // D339: late, undertime and absence come from the period's own days, or, when the group takes them in the last payroll of the month, from the whole month so far
+    const dedDays = ded ? ded.days : days;
+    const lateMin = ded && !ded.apply ? 0 : sum(dedDays, (x) => x["lateMinutes"]);
+    const utMin = ded && !ded.apply ? 0 : sum(dedDays, (x) => x["undertimeMinutes"]);
     const ot = (types: string[]) => sum(days.filter((x) => types.includes(x["dayType"])), (x) => x["otMinutesApproved"]);
     const worked = (type: string) => sum(days.filter((x) => x["dayType"] === type), (x) => x["workedMinutes"]);
     const daysPresent = present.length;
     const daysAbsent = days.filter((x) => x["status"] === "absent").length;
+    const daysAbsentDeducted = ded && !ded.apply ? 0 : dedDays.filter((x) => x["status"] === "absent").length;
     const daysLeave = days.filter((x) => x["status"] === "leave").length;
     // part-day leave (a half day or hours, D270) is paid by the minute on an hourly basis, not as a whole day
     const partLeaveMinutes = sum(days, (x) => x["leaveMinutes"] ?? 0);
@@ -1047,10 +1193,11 @@ export class PayrollService {
     const ppm = periodsPerMonth(group["frequency"]);
     const monthlyPay = payBasis === "monthly" ? new Decimal(salary) : payBasis === "daily" ? wp.dailyRate.times(comp["daily_rate_factor"]).div(12) : wp.hourlyRate.times(group["hours_per_day"]).times(comp["daily_rate_factor"]).div(12);
     // the last period of a month ends on its last day; the year ends on 31 December; a separation inside the period also closes the year for this person
-    const lastDayOfMonth = addDays(addMonths(periodEnd.slice(0, 7) + "-01", 1), -1) === periodEnd;
+    // D339: from the pay calendar when the run has been computed with it, else judged by the dates alone as before
+    const lastDayOfMonth: boolean = run["month_last"] ?? addDays(addMonths(periodEnd.slice(0, 7) + "-01", 1), -1) === periodEnd;
     // (D336) "separates here" means the last day employed is in this period: separated_on is the first day no longer employed
     const separates = separatesIn(emp, periodStart, periodEnd);
-    const yearEnd = (periodEnd.slice(5) === "12-31") || separates;
+    const yearEnd = (run["month_last"] !== null && run["month_last"] !== undefined && run["period_month"] ? lastDayOfMonth && String(run["period_month"]).slice(5) === "12" : periodEnd.slice(5) === "12-31") || separates;
     // 13th month components are timed and split by the engine below, not by applyWhen
     // D338: a component limited to some employment types applies only to people of those types on their last day in the period
     const etype: string | null = emp["__employment_type"] ?? null;
@@ -1086,7 +1233,7 @@ export class PayrollService {
       quantity: payBasis === "monthly" ? undefined : payBasis === "daily" ? new Decimal(daysPresent + daysLeave) : new Decimal(regularMinutes).div(60),
       rate: payBasis === "monthly" ? undefined : payBasis === "daily" ? wp.dailyRate : wp.hourlyRate,
     });
-    if (payBasis === "monthly" && daysAbsent > 0) earn({ code: "ABSENCE", description: "Absences", kind: "earning", amount: round2(wp.dailyRate.times(daysAbsent)).neg(), quantity: new Decimal(daysAbsent), rate: wp.dailyRate, taxable: true, preTax: false });
+    if (payBasis === "monthly" && daysAbsentDeducted > 0) earn({ code: "ABSENCE", description: "Absences", kind: "earning", amount: round2(wp.dailyRate.times(daysAbsentDeducted)).neg(), quantity: new Decimal(daysAbsentDeducted), rate: wp.dailyRate, taxable: true, preTax: false });
     if (payBasis !== "hourly" && lateMin > 0) earn({ code: "LATE", description: "Late", kind: "earning", amount: round2(wp.minuteRate.times(lateMin)).neg(), quantity: new Decimal(lateMin), rate: wp.minuteRate, taxable: true, preTax: false });
     if (payBasis !== "hourly" && utMin > 0) earn({ code: "UNDERTIME", description: "Undertime", kind: "earning", amount: round2(wp.minuteRate.times(utMin)).neg(), quantity: new Decimal(utMin), rate: wp.minuteRate, taxable: true, preTax: false });
 
@@ -1168,8 +1315,8 @@ export class PayrollService {
       }
     }
 
-    // final pay (D336): unused leave of a type marked for conversion, at the daily rate (or the hourly rate for leave counted in hours)
-    if (separates) {
+    // final pay (D336) and year-end conversion (D340): unused leave paid in cash, at the daily rate (or the hourly rate for leave counted in hours)
+    {
       for (const c of conversions) {
         const qty = new Decimal(c.balance);
         if (qty.lte(0)) continue;
@@ -1179,7 +1326,7 @@ export class PayrollService {
           taxable: true, preTax: false, refType: "leave_type", refId: c.leaveTypeId,
         });
       }
-      flags.push({ type: "final_pay", separatedOn: emp["sep_s"], message: "Final pay: every remaining loan installment, the 13th month balance, convertible leave and the year-end tax adjustment are in this run. Check before approving." });
+      if (separates) flags.push({ type: "final_pay", separatedOn: emp["sep_s"], message: "Final pay: every remaining loan installment, the 13th month balance, convertible leave and the year-end tax adjustment are in this run. Check before approving." });
     }
     // a one-off: free text (code ADJ) or a named pay item (its code); a named pre-tax deduction reduces taxable income like a recurring one
     const adjustmentLine = (a: Row): Line => ({
@@ -1333,6 +1480,25 @@ export class PayrollService {
       [employeeId, date],
     );
     return m?.["employment_type"] ?? null;
+  }
+
+  /** The run closes the calendar year (D340): the same test the engine uses for the year-end tax adjustment, before a separation is considered. */
+  private yearClosing(run: Row): boolean {
+    const pm = run["period_month"];
+    const ml = run["month_last"];
+    return ml !== null && ml !== undefined && pm ? ml === true && String(pm).slice(5) === "12" : String(run["pe"]).slice(5) === "12-31";
+  }
+
+  /** Leave to pay in cash in this run: types converted at separation (D336), and per policy the unused days at year end (D340); a type in both is paid once, at separation. */
+  private async allConversions(tx: Tx, tenantId: string, run: Row, emp: Row, employeeId: string, to: string, runId: string): Promise<LeaveConversion[]> {
+    const out = separatesIn(emp, run["ps"], run["pe"]) ? await this.leaveConversions(tx, employeeId, to, runId) : [];
+    if (this.d.leave && this.yearClosing(run)) {
+      const taken = new Set(out.map((c) => c.leaveTypeId));
+      for (const c of await this.d.leave.yearEndConversions(tx, tenantId, employeeId, to, runId)) {
+        if (!taken.has(c.leaveTypeId)) out.push({ leaveTypeId: c.leaveTypeId, name: c.name, unit: c.unit, balance: c.days });
+      }
+    }
+    return out;
   }
 
   private async leaveConversions(tx: Tx, employeeId: string, lastEmployed: string, runId: string): Promise<LeaveConversion[]> {

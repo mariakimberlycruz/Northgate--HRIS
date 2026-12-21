@@ -99,6 +99,11 @@ async function shoot(person) {
       await evaluate(s, `location.hash = ${JSON.stringify(`#${route}`)}`);
       await sleep(400);
       await settle(s);
+      // UI_SHOTS_CLICK="Add pay group|Print time card" clicks, in order, the buttons or links whose label or text contains each phrase
+      for (const phrase of (process.env.UI_SHOTS_CLICK ?? "").split("|").map((x) => x.trim()).filter(Boolean)) {
+        await evaluate(s, `(() => { const q = ${JSON.stringify(phrase)}; const el = [...document.querySelectorAll('button, a')].find((b) => ((b.getAttribute('aria-label') ?? '') + ' ' + b.textContent).includes(q)); if (el) el.click(); return !!el; })()`);
+        await sleep(700);
+      }
       const { cssContentSize } = await send("Page.getLayoutMetrics", {}, s);
       const height = Math.min(Math.ceil(cssContentSize.height), 6000);
       const shot = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height, scale: 1 } }, s);

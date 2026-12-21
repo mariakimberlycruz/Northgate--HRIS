@@ -65,6 +65,27 @@ export class LeaveController {
     return this.s.leave.createPolicy(principal.tenantId, principal, body);
   }
 
+  /** Who still has leave to use before the year ends, per the policies that require some (D340). HR. */
+  @Get("min-use")
+  async minUse(@Query("year") year: string | undefined, @Query("onlyShort") onlyShort: string | undefined, @Query("asOf") asOf: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.minUseStatus(principal.tenantId, principal, { year, onlyShort, asOf });
+  }
+
+  /** Requests to be paid unused days in cash at year end (convert on request): HR sees all, a person only their own (D340). */
+  @Get("conversion-elections")
+  async elections(@Query("year") year: string | undefined, @Query("employeeId") employeeId: string | undefined, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.listConversionElections(principal.tenantId, principal, { year, employeeId });
+  }
+
+  /** { employeeId, leaveTypeId, year, days }: saving again replaces, 0 withdraws. */
+  @Put("conversion-elections")
+  async saveElection(@Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.saveConversionElection(principal.tenantId, principal, body);
+  }
+
   @Get("holidays")
   async holidays(@Query("year") year: string | undefined, @Req() req: HttpRequest) {
     const { principal } = authOf(req);

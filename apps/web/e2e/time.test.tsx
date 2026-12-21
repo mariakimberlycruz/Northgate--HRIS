@@ -318,3 +318,22 @@ describe("HR: attendance days and requests", () => {
     await expectAccessible(p, "Time requests");
   });
 });
+
+describe("HR: leave to be used and cash conversion (D340)", () => {
+  it("shows who has leave still to use, and records a request to be paid unused days in cash", async () => {
+    const t = (await ctx.services.leave.createType(W.T.tenantId, W.hr, { code: "SLX", name: "Sick leave X", dayCount: "working" })).id;
+    await ctx.services.leave.createPolicy(W.T.tenantId, W.hr, { leaveTypeId: t, name: "Sick X", schedule: "front_loaded", daysPerPeriod: "10", accrueFrom: "2020-01-01", minUseDays: "5", minUseAction: "forfeit", convertMaxDays: "3", convertMode: "on_request" });
+    await ctx.services.leave.runDaily(W.T.tenantId);
+    const p = await open(hrCreds(), "#/leave-admin");
+    await p.waitFor(() => p.text().includes("Leave still to be used") && p.text().includes("Cash conversion requests"), "the two cards");
+    await p.waitFor(() => p.text().includes("use at least 5, forfeit if not"), "the policy's year-end rules");
+    await p.waitFor(() => p.host.querySelectorAll("select option").length > 2, "the employee list");
+    await expectAccessible(p, "Leave setup");
+    await p.choose(p.field("Employee"), W.emp.empId);
+    await p.type(p.field("Days to be paid"), "2");
+    await p.click(p.button("Save request"));
+    await p.waitFor(() => p.text().includes("Sick leave X"), "the request in the list");
+    const year = new Date().getFullYear();
+    expect((await ctx.admin.query(`SELECT days::text FROM leave_conversion_election WHERE employee_id = $1 AND year = $2 AND deleted_at IS NULL`, [W.emp.empId, year])).rows).toEqual([{ days: "2.00" }]);
+  });
+});

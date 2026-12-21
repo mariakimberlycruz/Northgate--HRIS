@@ -35,8 +35,10 @@ export interface HrPolicy {
   probationReminderDays: number;
   minRestHours: string;
   leaveLateAfterDays: number;
+  /** D340: days before 31 December that people with leave still to use (and HR) are reminded; 0 = off. */
+  leaveMinUseReminderDays: number;
 }
-export const DEFAULT_HR_POLICY: HrPolicy = { probationMonths: 6, probationReminderDays: 30, minRestHours: "8.00", leaveLateAfterDays: 0 };
+export const DEFAULT_HR_POLICY: HrPolicy = { probationMonths: 6, probationReminderDays: 30, minRestHours: "8.00", leaveLateAfterDays: 0, leaveMinUseReminderDays: 60 };
 
 const policyInput = z
   .object({
@@ -44,6 +46,7 @@ const policyInput = z
     probationReminderDays: z.number().int().min(0).max(180).optional(),
     minRestHours: z.union([z.number(), z.string()]).optional(),
     leaveLateAfterDays: z.number().int().min(0).max(365).optional(),
+    leaveMinUseReminderDays: z.number().int().min(0).max(365).optional(),
   })
   .strict();
 const ojtInput = z
@@ -63,7 +66,7 @@ const ojtInput = z
 export async function hrPolicyIn(tx: Tx): Promise<HrPolicy> {
   const [s] = await tx.query(`SELECT * FROM hr_policy_setting WHERE deleted_at IS NULL`);
   if (!s) return { ...DEFAULT_HR_POLICY };
-  return { probationMonths: s["probation_months"], probationReminderDays: s["probation_reminder_days"], minRestHours: Number(s["min_rest_hours"]).toFixed(2), leaveLateAfterDays: s["leave_late_after_days"] };
+  return { probationMonths: s["probation_months"], probationReminderDays: s["probation_reminder_days"], minRestHours: Number(s["min_rest_hours"]).toFixed(2), leaveLateAfterDays: s["leave_late_after_days"], leaveMinUseReminderDays: s["leave_min_use_reminder_days"] };
 }
 
 export interface RestWarning {
@@ -113,12 +116,14 @@ export class HrPolicyService {
       const next: HrPolicy = {
         probationMonths: v.probationMonths ?? before.probationMonths, probationReminderDays: v.probationReminderDays ?? before.probationReminderDays,
         minRestHours: rest ?? before.minRestHours, leaveLateAfterDays: v.leaveLateAfterDays ?? before.leaveLateAfterDays,
+        leaveMinUseReminderDays: v.leaveMinUseReminderDays ?? before.leaveMinUseReminderDays,
       };
       await tx.query(
-        `INSERT INTO hr_policy_setting (id, tenant_id, probation_months, probation_reminder_days, min_rest_hours, leave_late_after_days, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)
+        `INSERT INTO hr_policy_setting (id, tenant_id, probation_months, probation_reminder_days, min_rest_hours, leave_late_after_days, leave_min_use_reminder_days, created_by) VALUES ($1,$2,$3,$4,$5,$6,$8,$7)
          ON CONFLICT (tenant_id) DO UPDATE SET probation_months = EXCLUDED.probation_months, probation_reminder_days = EXCLUDED.probation_reminder_days,
-           min_rest_hours = EXCLUDED.min_rest_hours, leave_late_after_days = EXCLUDED.leave_late_after_days, updated_by = $7`,
-        [newId(), tenantId, next.probationMonths, next.probationReminderDays, next.minRestHours, next.leaveLateAfterDays, principal.userId],
+           min_rest_hours = EXCLUDED.min_rest_hours, leave_late_after_days = EXCLUDED.leave_late_after_days,
+           leave_min_use_reminder_days = EXCLUDED.leave_min_use_reminder_days, updated_by = $7`,
+        [newId(), tenantId, next.probationMonths, next.probationReminderDays, next.minRestHours, next.leaveLateAfterDays, principal.userId, next.leaveMinUseReminderDays],
       );
       await recordAudit(tx, { tenantId, action: "hr_policy.update", entity: "hr_policy_setting", entityId: tenantId, actorUserId: principal.userId, before: { ...before }, after: { ...next }, occurredAt: this.d.clock.now() });
       return next;

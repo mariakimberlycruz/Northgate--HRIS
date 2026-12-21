@@ -48,7 +48,7 @@ const notifications = new NotificationService(db, systemClock, outbox, email, { 
 notifications.register(outbox);
 // Escalations climb the real reporting lines (employment records).
 const workflow = new WorkflowService(db, systemClock, outbox, new PgOrgResolver(systemClock));
-const leave = new LeaveService({ db, clock: systemClock, workflow, rules: new RuleService(db, systemClock) });
+const leave = new LeaveService({ db, clock: systemClock, workflow, rules: new RuleService(db, systemClock), outbox });
 // an approved leave request is posted to the ledger when its workflow outcome event arrives
 leave.register(outbox);
 const attendance = new AttendanceService({ db, clock: systemClock, workflow });
@@ -71,7 +71,7 @@ const deps = {
   probation: new HrPolicyService({ db, clock: systemClock, outbox }),
   documents: new DocumentService({ db, clock: systemClock, cipher: null, outbox, storage: null, scanner: null, secret: "unused" }),
   roles: new RoleService(db),
-  reporting: new ReportingService({ db, clock: systemClock, sensitive: new SensitiveReader(db, cipher, systemClock), cipher, storage, loadPrincipal: (t, u) => access.loadPrincipal(t, u) }),
+  reporting: new ReportingService({ db, clock: systemClock, sensitive: new SensitiveReader(db, cipher, systemClock), cipher, storage, loadPrincipal: (t, u) => access.loadPrincipal(t, u), minUse: (tx, y, a) => leave.minUseRowsIn(tx, y, a) }),
   // birthday greetings (D209): announcements posted for people who opted in, e-mailed through the outbox
   portal: new PortalService({ db, clock: systemClock, outbox }),
   // payslip release notices (D285): no key material needed, the notice carries the period and pay date only

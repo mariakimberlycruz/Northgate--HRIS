@@ -25,6 +25,8 @@ export interface ReportingDeps {
   storage: StorageAdapter | null;
   /** Loads a person's current permissions, for running a scheduled report as the person who scheduled it. */
   loadPrincipal(tenantId: string, userId: string): Promise<Principal>;
+  /** Leave still to be used this year per person (D340); the leave service supplies it so reporting does not depend on leave. */
+  minUse?: (tx: Tx, year: number, asOf: string) => Promise<Row[]>;
 }
 
 export interface ReportResult {
@@ -65,7 +67,7 @@ const parse = <T>(schema: z.ZodType<T>, input: unknown): T => {
 /** The small label on a report's cover and above its title (D263). */
 const REPORT_CATEGORY: Record<string, string> = {
   headcount: "People", employee_roster: "People", turnover: "People", attendance_summary: "Time and attendance", late_over_limit: "Time and attendance",
-  leave_summary: "Leave", payroll_cost_by_department: "Payroll", statutory_summary: "Payroll",
+  leave_summary: "Leave", leave_min_use: "Leave", payroll_cost_by_department: "Payroll", statutory_summary: "Payroll", statutory_benefits: "Payroll",
 };
 const isoDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 
@@ -148,7 +150,7 @@ export class ReportingService {
 
   private async context(tx: Tx, tenantId: string, principal: Principal, today: string, params: Record<string, unknown>, selected: Set<string>): Promise<ReportContext> {
     const scope = await loadScope(tx, principal, today);
-    return { tx, principal, tenantId, today, people: await visiblePeople(tx, principal, scope, today), sensitive: this.d.sensitive, selected, params };
+    return { tx, principal, tenantId, today, people: await visiblePeople(tx, principal, scope, today), sensitive: this.d.sensitive, selected, params, ...(this.d.minUse ? { minUse: this.d.minUse } : {}) };
   }
 
   // -------------------------------------------------------------------------------------------------------------------

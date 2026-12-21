@@ -135,8 +135,14 @@ const policyInput = z
     carryOverMaxDays: z.string().regex(/^\d{1,3}(\.\d{1,2})?$/).optional(),
     carryOverExpiryMonths: z.number().int().min(1).max(24).optional(),
     maxNegativeDays: z.string().regex(/^\d{1,3}(\.\d{1,2})?$/).optional(),
+    // D340: days of the year's grant that must be used (and what happens to the unused part at year end), and unused days paid out in cash
+    minUseDays: z.string().regex(/^\d{1,3}(\.\d{1,2})?$/).optional(),
+    minUseAction: z.enum(["remind", "forfeit"]).optional(),
+    convertMaxDays: z.string().regex(/^\d{1,3}(\.\d{1,2})?$/).optional(),
+    convertMode: z.enum(["automatic", "on_request"]).optional(),
   })
   .strict();
+const electionInput = z.object({ employeeId: z.string(), leaveTypeId: z.string(), year: z.number().int().min(2000).max(2200), days: z.string().regex(/^\d{1,3}(\.\d{1,2})?$/) }).strict();
 
 const requestInput = z
   .object({
@@ -287,6 +293,16 @@ export interface LeaveDeps {
   cipher?: FieldCipher | null;
   storage?: StorageAdapter | null;
   scanner?: ScanAdapter | null;
+  /** The daily job raises the "mandatory leave" reminder (D340) through it; without it the reminder is skipped. */
+  outbox?: OutboxService | null;
+}
+
+/** What a payroll run needs to turn unused leave into cash when it closes the year (D340): days in the type's own unit. */
+export interface YearEndConversion {
+  leaveTypeId: string;
+  name: string;
+  unit: "days" | "hours";
+  days: string;
 }
 
 /**
@@ -430,8 +446,8 @@ export class LeaveService {
       const balances = [...new Set(buckets.map((b) => b["employee_id"] as string))];
       // waiting requests are restated with the rest below, so they are decided in the new unit
       for (const p of await tx.query(`SELECT * FROM leave_policy WHERE leave_type_id = $1 AND deleted_at IS NULL`, [id])) {
-        await tx.query(`UPDATE leave_policy SET days_per_period = $2, carry_over_max_days = $3, max_negative_days = $4, updated_by = $5 WHERE id = $1`, [
-          p["id"], conv(p["days_per_period"]), conv(p["carry_over_max_days"]), conv(p["max_negative_days"]), principal.userId]);
+        await tx.query(`UPDATE leave_policy SET days_per_period = $2, carry_over_max_days = $3, max_negative_days = $4, min_use_days = $6, convert_max_days = $7, updated_by = $5 WHERE id = $1`, [
+          p["id"], conv(p["days_per_period"]), conv(p["carry_over_max_days"]), conv(p["max_negative_days"]), principal.userId, conv(p["min_use_days"]), conv(p["convert_max_days"])]);
       }
       await tx.query(`UPDATE leave_request SET days = GREATEST(round(days * $2::numeric, 2), 0.01), updated_by = $3 WHERE leave_type_id = $1`, [id, factor.toString(), principal.userId]);
       await tx.query(`UPDATE leave_type SET unit = $2, attachment_after = CASE WHEN attachment_after IS NULL THEN NULL ELSE GREATEST(round(attachment_after * $4::numeric, 2), 0.01) END, updated_by = $3 WHERE id = $1`, [id, v.unit, principal.userId, factor.toString()]);
@@ -452,6 +468,8 @@ export class LeaveService {
       throw fail(400, "validation_error", "Invalid request: give either daysPerPeriod or daysRuleKey, not both and not neither.");
     }
     if (v.carryOverExpiryMonths !== undefined && v.carryOverMaxDays === undefined) throw fail(400, "validation_error", "Invalid request: carryOverExpiryMonths needs carryOverMaxDays.");
+    if (v.minUseAction === "forfeit" && v.minUseDays === undefined) throw fail(400, "validation_error", "Invalid request: minUseAction forfeit needs minUseDays.");
+    if (v.convertMode === "on_request" && v.convertMaxDays === undefined) throw fail(400, "validation_error", "Invalid request: convertMode on_request needs convertMaxDays.");
     return this.d.db.withTenant(tenantId, async (tx) => {
       const [type] = await tx.query(`SELECT id FROM leave_type WHERE id = $1 AND deleted_at IS NULL`, [v.leaveTypeId]);
       if (!type) throw notFound("Leave type");
@@ -462,12 +480,14 @@ export class LeaveService {
       const id = newId();
       await tx.query(
         `INSERT INTO leave_policy (id, tenant_id, leave_type_id, name, priority, min_tenure_months, employment_types, sexes, schedule, days_per_period, days_rule_key,
-                                   accrue_from, carry_over_max_days, carry_over_expiry_months, max_negative_days, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::date,$13,$14,$15,$16)`,
+                                   accrue_from, carry_over_max_days, carry_over_expiry_months, max_negative_days, created_by,
+                                   min_use_days, min_use_action, convert_max_days, convert_mode)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::date,$13,$14,$15,$16,$17,$18,$19,$20)`,
         [id, tenantId, v.leaveTypeId, v.name, v.priority ?? 0, v.minTenureMonths ?? 0, v.employmentTypes ?? null, v.sexes ?? null, v.schedule, v.daysPerPeriod ?? null, v.daysRuleKey ?? null,
-         v.accrueFrom, v.carryOverMaxDays ?? null, v.carryOverExpiryMonths ?? null, v.maxNegativeDays ?? "0", principal.userId],
+         v.accrueFrom, v.carryOverMaxDays ?? null, v.carryOverExpiryMonths ?? null, v.maxNegativeDays ?? "0", principal.userId,
+         v.minUseDays ?? null, v.minUseAction ?? "remind", v.convertMaxDays ?? null, v.convertMode ?? "automatic"],
       );
-      await recordAudit(tx, { tenantId, action: "leave_policy.create", entity: "leave_policy", entityId: id, actorUserId: principal.userId, after: { name: v.name, schedule: v.schedule }, occurredAt: this.d.clock.now() });
+      await recordAudit(tx, { tenantId, action: "leave_policy.create", entity: "leave_policy", entityId: id, actorUserId: principal.userId, after: { name: v.name, schedule: v.schedule, minUseDays: v.minUseDays ?? null, minUseAction: v.minUseAction ?? "remind", convertMaxDays: v.convertMaxDays ?? null, convertMode: v.convertMode ?? "automatic" }, occurredAt: this.d.clock.now() });
       return { id };
     });
   }
@@ -480,6 +500,7 @@ export class LeaveService {
         id: r["id"], leaveTypeId: r["leave_type_id"], name: r["name"], priority: r["priority"], minTenureMonths: r["min_tenure_months"], employmentTypes: r["employment_types"],
         sexes: r["sexes"], schedule: r["schedule"], daysPerPeriod: r["days_per_period"], daysRuleKey: r["days_rule_key"], accrueFrom: r["from_s"],
         carryOverMaxDays: r["carry_over_max_days"], carryOverExpiryMonths: r["carry_over_expiry_months"], maxNegativeDays: r["max_negative_days"],
+        minUseDays: r["min_use_days"], minUseAction: r["min_use_action"], convertMaxDays: r["convert_max_days"], convertMode: r["convert_mode"],
       })),
     };
   }
@@ -1172,9 +1193,9 @@ export class LeaveService {
   // ---------------------------------------------------------------------------------------------------------------
 
   /** Every active customer tenant; per-tenant failures are collected and thrown at the end so the job is seen to fail. */
-  async sweepAll(): Promise<RunResult & { tenants: number }> {
+  async sweepAll(): Promise<RunResult & { tenants: number; reminders: number }> {
     const tenants = await this.d.db.withWorker((tx) => tx.query(`SELECT id FROM tenant WHERE status = 'active' AND kind = 'customer' AND deleted_at IS NULL ORDER BY id`));
-    const total = { tenants: tenants.length, accrued: 0, expired: 0, carriedExpired: 0, errors: [] as string[] };
+    const total = { tenants: tenants.length, accrued: 0, expired: 0, carriedExpired: 0, reminders: 0, errors: [] as string[] };
     const failures: string[] = [];
     for (const t of tenants) {
       try {
@@ -1182,6 +1203,7 @@ export class LeaveService {
         total.accrued += r.accrued;
         total.expired += r.expired;
         total.carriedExpired += r.carriedExpired;
+        total.reminders += await this.sweepMinUse(t["id"]);
         failures.push(...r.errors.map((e) => `${t["id"]}: ${e}`));
       } catch (e) {
         failures.push(`${t["id"]}: ${e instanceof Error ? e.message : String(e)}`);
@@ -1283,29 +1305,66 @@ export class LeaveService {
     return new Decimal(r!["s"]);
   }
 
-  /** Year end: whatever is above the policy's carry-over cap expires on 1 January. Policies without a cap never expire anything. */
+  /** Days of a type used in a calendar year: approved use less reversals, by the date of the leave (D340). */
+  private async usedInYear(tx: Tx, employeeId: string, typeId: string, year: number): Promise<Decimal> {
+    const [r] = await tx.query(
+      `SELECT COALESCE(SUM(days), 0) AS s FROM leave_ledger WHERE employee_id = $1 AND leave_type_id = $2 AND entry_type IN ('use','reversal') AND effective_date >= $3::date AND effective_date <= $4::date`,
+      [employeeId, typeId, `${year}-01-01`, `${year}-12-31`],
+    );
+    return new Decimal(r!["s"]).neg();
+  }
+
+  /** The days still to be used to meet a policy's requirement, never more than the balance (nobody must use days they do not have). */
+  private shortfall(required: Decimal.Value, used: Decimal, balance: Decimal): Decimal {
+    return Decimal.max(0, Decimal.min(new Decimal(required).minus(used), balance));
+  }
+
+  /**
+   * Year end, on 1 January (D340): first the unused part of the days a policy requires to be used is forfeited (policies set to forfeit, never
+   * more than the balance), then whatever is above the carry-over cap expires. A policy with neither never expires anything. A policy that
+   * pays unused days in cash waits for the payroll run that closes the year to be locked (or 45 days) so the cash conversion is not pre-empted.
+   */
   private async yearEnd(tx: Tx, tenantId: string, day: string, policies: Row[], employees: Row[]): Promise<number> {
     let n = 0;
     for (const p of policies) {
-      if (p["carry_over_max_days"] === null) continue;
-      const cap = new Decimal(p["carry_over_max_days"]);
+      const forfeit = p["min_use_action"] === "forfeit" && p["min_use_days"] !== null;
+      if (p["carry_over_max_days"] === null && !forfeit) continue;
+      const cap = p["carry_over_max_days"] === null ? null : new Decimal(p["carry_over_max_days"]);
       for (let y = parts(p["from_s"])[0]; `${y + 1}-01-01` <= day; y++) {
         const jan1 = `${y + 1}-01-01`;
         if (jan1 <= p["from_s"]) continue;
+        if (p["convert_max_days"] !== null && day < addDays(jan1, 45)) {
+          const [closed] = await tx.query(
+            `SELECT 1 FROM payroll_run WHERE status IN ('locked', 'paid', 'posted') AND deleted_at IS NULL AND period_end >= $1::date AND period_end < $2::date LIMIT 1`,
+            [`${y}-12-31`, addDays(jan1, 31)],
+          );
+          if (!closed) continue;
+        }
         for (const emp of employees) {
           if (emp["hired_s"] > `${y}-12-31` || (emp["sep_s"] && emp["sep_s"] < jan1)) continue;
           const picked = this.winner(policies, { ...emp, __typeId: p["leave_type_id"] }, await this.employmentTypeOn(tx, emp["id"], `${y}-12-31`), `${y}-12-31`);
           if (!picked || picked["id"] !== p["id"]) continue;
-          const bal = await this.balanceAt(tx, emp["id"], p["leave_type_id"], jan1);
-          const excess = bal.minus(cap);
-          if (excess.lte(0)) continue;
-          const rows = await tx.query(
-            `INSERT INTO leave_ledger (id, tenant_id, employee_id, leave_type_id, entry_type, days, ref_type, ref_id, effective_date, period_key)
-             VALUES ($1,$2,$3,$4,'expiry',$5,'leave_policy',$6,$7::date,$8)
-             ON CONFLICT (tenant_id, employee_id, leave_type_id, entry_type, period_key) WHERE period_key IS NOT NULL DO NOTHING RETURNING id`,
-            [newId(), tenantId, emp["id"], p["leave_type_id"], excess.neg().toFixed(2), p["id"], jan1, `ye:${y}`],
-          );
-          n += rows.length;
+          let bal = await this.balanceAt(tx, emp["id"], p["leave_type_id"], jan1);
+          const post = async (amount: Decimal, key: string): Promise<number> =>
+            (
+              await tx.query(
+                `INSERT INTO leave_ledger (id, tenant_id, employee_id, leave_type_id, entry_type, days, ref_type, ref_id, effective_date, period_key)
+                 VALUES ($1,$2,$3,$4,'expiry',$5,'leave_policy',$6,$7::date,$8)
+                 ON CONFLICT (tenant_id, employee_id, leave_type_id, entry_type, period_key) WHERE period_key IS NOT NULL DO NOTHING RETURNING id`,
+                [newId(), tenantId, emp["id"], p["leave_type_id"], amount.neg().toFixed(2), p["id"], jan1, key],
+              )
+            ).length;
+          if (forfeit && bal.gt(0)) {
+            const short = this.shortfall(p["min_use_days"], await this.usedInYear(tx, emp["id"], p["leave_type_id"], y), bal);
+            if (short.gt(0)) {
+              n += await post(short, `mu:${y}`);
+              bal = bal.minus(short);
+            }
+          }
+          if (cap !== null) {
+            const excess = bal.minus(cap);
+            if (excess.gt(0)) n += await post(excess, `ye:${y}`);
+          }
         }
       }
     }
@@ -1349,4 +1408,216 @@ export class LeaveService {
     }
     return n;
   }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Mandatory use of leave and cash conversion at year end (D340)
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /** Everyone a policy with a required number of days applies to, with what they were granted, used and still have to use in the year. */
+  private async minUseRows(tx: Tx, year: number, asOf: string): Promise<MinUseRow[]> {
+    const policies = await this.policyRows(tx);
+    const withRule = policies.filter((p) => p["min_use_days"] !== null);
+    if (withRule.length === 0) return [];
+    const employees = await this.employeeRows(tx, "AND status IN ('active', 'on_leave')");
+    const types = new Map<string, Row>((await tx.query(`SELECT id, name, unit FROM leave_type WHERE deleted_at IS NULL`)).map((t) => [t["id"] as string, t]));
+    const yearEnd = `${year}-12-31`;
+    const upTo = asOf < yearEnd ? asOf : yearEnd;
+    const out: MinUseRow[] = [];
+    for (const p of withRule) {
+      const type = types.get(p["leave_type_id"]);
+      if (!type) continue;
+      for (const emp of employees) {
+        if (emp["hired_s"] > yearEnd || (emp["sep_s"] && emp["sep_s"] < `${year}-01-01`)) continue;
+        const picked = this.winner(policies, { ...emp, __typeId: p["leave_type_id"] }, await this.employmentTypeOn(tx, emp["id"], yearEnd), yearEnd);
+        if (!picked || picked["id"] !== p["id"]) continue;
+        const [g] = await tx.query(
+          `SELECT COALESCE(SUM(days) FILTER (WHERE entry_type = 'accrual' AND effective_date >= $3::date AND effective_date <= $4::date), 0) AS granted,
+                  COALESCE(SUM(days) FILTER (WHERE effective_date <= $5::date), 0) AS bal FROM leave_ledger WHERE employee_id = $1 AND leave_type_id = $2`,
+          [emp["id"], p["leave_type_id"], `${year}-01-01`, yearEnd, upTo],
+        );
+        const used = await this.usedInYear(tx, emp["id"], p["leave_type_id"], year);
+        const balance = new Decimal(g!["bal"]);
+        out.push({
+          employeeId: emp["id"], employeeNo: emp["employee_no"], name: `${emp["first_name"]} ${emp["last_name"]}`, userId: emp["user_id"] ?? null,
+          leaveTypeId: p["leave_type_id"], leaveType: type["name"], unit: type["unit"], policyId: p["id"], policyName: p["name"], action: p["min_use_action"],
+          granted: dec2(g!["granted"]), used: dec2(used), required: dec2(p["min_use_days"]), balance: dec2(balance), shortfall: dec2(this.shortfall(p["min_use_days"], used, balance)), deadline: yearEnd,
+        });
+      }
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name) || a.leaveType.localeCompare(b.leaveType));
+  }
+
+  /** The same list inside a caller's transaction (the report reads it this way). */
+  minUseRowsIn(tx: Tx, year: number, asOf: string): Promise<MinUseRow[]> {
+    return this.minUseRows(tx, year, asOf);
+  }
+
+  /** Who still has to use leave this year to meet their policy's requirement (HR). */
+  async minUseStatus(tenantId: string, principal: Principal, o: { year?: unknown; onlyShort?: unknown; asOf?: unknown } = {}): Promise<{ year: number; deadline: string; items: MinUseRow[] }> {
+    this.manager(principal, tenantId);
+    const today = this.today();
+    const year = o.year === undefined || o.year === "" ? Number(today.slice(0, 4)) : Number(o.year);
+    if (!Number.isInteger(year) || year < 2000 || year > 2200) throw fail(400, "validation_error", "year must be a year like 2030.");
+    const asOf = o.asOf === undefined || o.asOf === "" ? today : o.asOf;
+    if (!isDate(asOf)) throw fail(400, "validation_error", "asOf must be a real date like 2030-03-04.");
+    const items = await this.d.db.withTenant(tenantId, (tx) => this.minUseRows(tx, year, asOf));
+    const onlyShort = o.onlyShort === true || o.onlyShort === "true";
+    return { year, deadline: `${year}-12-31`, items: onlyShort ? items.filter((i) => new Decimal(i.shortfall).gt(0)) : items };
+  }
+
+  /**
+   * Raises "leave to be used" for each person with days still to use, once a year, when the company's number of days before 31 December is
+   * reached (setting, 0 = off). To the person and HR. Idempotent: one message per person, type and year.
+   */
+  async sweepMinUse(tenantId: string): Promise<number> {
+    const outbox = this.d.outbox;
+    if (!outbox) return 0;
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const lead = (await hrPolicyIn(tx)).leaveMinUseReminderDays;
+      if (lead === 0) return 0;
+      const today = this.today();
+      const year = Number(today.slice(0, 4));
+      const daysLeft = Math.round((Date.parse(`${year}-12-31`) - Date.parse(today)) / 86_400_000);
+      if (daysLeft > lead) return 0;
+      let raised = 0;
+      for (const r of await this.minUseRows(tx, year, today)) {
+        if (new Decimal(r.shortfall).lte(0)) continue;
+        const dedupeKey = `minuse:${r.employeeId}:${r.leaveTypeId}:${year}`;
+        if ((await tx.query(`SELECT 1 FROM outbox WHERE dedupe_key = $1`, [dedupeKey])).length > 0) continue;
+        await outbox.enqueue(tx, {
+          tenantId, topic: "leave.min_use_reminder", dedupeKey,
+          payload: { employeeId: r.employeeId, leaveTypeId: r.leaveTypeId, year, required: r.required, used: r.used, shortfall: r.shortfall, deadline: r.deadline, daysLeft, unit: r.unit },
+        });
+        raised++;
+      }
+      return raised;
+    });
+  }
+
+  /** Whoever may record a cash-conversion request for this person: leave managers, or the person for themself. */
+  private async electionActor(tx: Tx, principal: Principal, tenantId: string, employeeId: string): Promise<Row> {
+    if (!isUuid(employeeId)) throw notFound("Employee");
+    const [emp] = await tx.query(`SELECT * FROM employee WHERE id = $1 AND deleted_at IS NULL`, [employeeId]);
+    if (!emp) throw notFound("Employee");
+    const isManager = authorize(principal, "leave.manage", { tenantId }).allowed;
+    if (!isManager && !(emp["user_id"] && emp["user_id"] === principal.userId)) throw forbidden();
+    return emp;
+  }
+
+  /** The cash-conversion requests of a year (convert mode on request): all of them for HR, only their own for anyone else. */
+  async listConversionElections(tenantId: string, principal: Principal, o: { year?: unknown; employeeId?: unknown } = {}): Promise<{ items: Array<Record<string, unknown>> }> {
+    const year = o.year === undefined || o.year === "" ? null : Number(o.year);
+    if (year !== null && (!Number.isInteger(year) || year < 2000 || year > 2200)) throw fail(400, "validation_error", "year must be a year like 2030.");
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      let employeeId: string | null = null;
+      if (o.employeeId !== undefined && o.employeeId !== "") {
+        employeeId = String(o.employeeId);
+        await this.electionActor(tx, principal, tenantId, employeeId);
+      } else this.manager(principal, tenantId);
+      const rows = await tx.query(
+        `SELECT e.*, t.name AS type_name, t.unit AS type_unit, x.employee_no, x.first_name, x.last_name FROM leave_conversion_election e
+           JOIN leave_type t ON t.id = e.leave_type_id JOIN employee x ON x.id = e.employee_id
+          WHERE e.deleted_at IS NULL AND ($1::int IS NULL OR e.year = $1) AND ($2::uuid IS NULL OR e.employee_id = $2) ORDER BY e.year DESC, x.last_name, x.first_name, t.name`,
+        [year, employeeId],
+      );
+      return {
+        items: rows.map((r) => ({
+          id: r["id"], employeeId: r["employee_id"], employeeNo: r["employee_no"], name: `${r["first_name"]} ${r["last_name"]}`, leaveTypeId: r["leave_type_id"], leaveType: r["type_name"],
+          unit: r["type_unit"], year: r["year"], days: dec2(r["days"]),
+        })),
+      };
+    });
+  }
+
+  /** Records (or replaces) how many unused days a person wants paid in cash for a year; 0 withdraws the request. */
+  async saveConversionElection(tenantId: string, principal: Principal, input: unknown): Promise<{ id: string | null; days: string }> {
+    const v = parseWith(electionInput, input);
+    if (!isUuid(v.leaveTypeId)) throw notFound("Leave type");
+    const days = new Decimal(v.days);
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      await this.electionActor(tx, principal, tenantId, v.employeeId);
+      const [type] = await tx.query(`SELECT id FROM leave_type WHERE id = $1 AND deleted_at IS NULL`, [v.leaveTypeId]);
+      if (!type) throw notFound("Leave type");
+      if (days.gt(0)) {
+        const [pol] = await tx.query(`SELECT 1 FROM leave_policy WHERE leave_type_id = $1 AND deleted_at IS NULL AND convert_max_days IS NOT NULL AND convert_mode = 'on_request' LIMIT 1`, [v.leaveTypeId]);
+        if (!pol) throw fail(409, "no_conversion_policy", "No policy of this leave type pays unused days in cash on request.");
+      }
+      const [cur] = await tx.query(
+        `SELECT id FROM leave_conversion_election WHERE employee_id = $1 AND leave_type_id = $2 AND year = $3 AND deleted_at IS NULL FOR UPDATE`, [v.employeeId, v.leaveTypeId, v.year]);
+      let id: string | null = cur ? (cur["id"] as string) : null;
+      if (days.isZero()) {
+        if (cur) await tx.query(`UPDATE leave_conversion_election SET deleted_at = $2, updated_by = $3 WHERE id = $1`, [cur["id"], this.d.clock.now(), principal.userId]);
+        id = null;
+      } else if (cur) await tx.query(`UPDATE leave_conversion_election SET days = $2, updated_by = $3 WHERE id = $1`, [cur["id"], days.toFixed(2), principal.userId]);
+      else {
+        id = newId();
+        await tx.query(`INSERT INTO leave_conversion_election (id, tenant_id, employee_id, leave_type_id, year, days, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [id, tenantId, v.employeeId, v.leaveTypeId, v.year, days.toFixed(2), principal.userId]);
+      }
+      await recordAudit(tx, {
+        tenantId, action: "leave_conversion_election.save", entity: "leave_conversion_election", entityId: id ?? (cur ? (cur["id"] as string) : v.employeeId), actorUserId: principal.userId,
+        after: { employeeId: v.employeeId, leaveTypeId: v.leaveTypeId, year: v.year, days: days.toFixed(2) }, occurredAt: this.d.clock.now(),
+      });
+      return { id, days: days.toFixed(2) };
+    });
+  }
+
+  /**
+   * The unused days of each leave type a payroll run that closes the year should pay in cash for this person (D340): per the policy that applies
+   * to them on `asOf` (the period end), the balance that day less the days they must still use, up to the policy's limit (and, on request,
+   * up to what was asked for that year), never more than the whole ledger balance. The run's own earlier conversion is left out so a recompute
+   * of a locked run gives the same answer.
+   */
+  async yearEndConversions(tx: Tx, _tenantId: string, employeeId: string, asOf: string, runId: string): Promise<YearEndConversion[]> {
+    const policies = await this.policyRows(tx);
+    const typeIds = [...new Set(policies.filter((p) => p["convert_max_days"] !== null).map((p) => p["leave_type_id"] as string))];
+    if (typeIds.length === 0) return [];
+    const [emp] = await tx.query(`SELECT *, to_char(date_hired,'YYYY-MM-DD') AS hired_s, to_char(separated_on,'YYYY-MM-DD') AS sep_s FROM employee WHERE id = $1 AND deleted_at IS NULL`, [employeeId]);
+    if (!emp) return [];
+    const etype = await this.employmentTypeOn(tx, employeeId, asOf);
+    const year = Number(asOf.slice(0, 4));
+    const out: YearEndConversion[] = [];
+    for (const typeId of typeIds) {
+      const p = this.winner(policies, { ...emp, __typeId: typeId }, etype, asOf);
+      if (!p || p["convert_max_days"] === null) continue;
+      const [b] = await tx.query(
+        `SELECT COALESCE(SUM(days) FILTER (WHERE effective_date <= $3::date AND NOT (ref_type = 'payroll_run' AND ref_id = $4::uuid)), 0) AS bal_on,
+                COALESCE(SUM(days) FILTER (WHERE NOT (ref_type = 'payroll_run' AND ref_id = $4::uuid)), 0) AS bal_all
+           FROM leave_ledger WHERE employee_id = $1 AND leave_type_id = $2`,
+        [employeeId, typeId, asOf, runId],
+      );
+      let days = Decimal.min(new Decimal(b!["bal_on"]), new Decimal(b!["bal_all"]), new Decimal(p["convert_max_days"]));
+      if (p["min_use_days"] !== null) {
+        const used = await this.usedInYear(tx, employeeId, typeId, year);
+        days = days.minus(this.shortfall(p["min_use_days"], used, new Decimal(b!["bal_on"])));
+      }
+      if (p["convert_mode"] === "on_request") {
+        const [el] = await tx.query(`SELECT days FROM leave_conversion_election WHERE employee_id = $1 AND leave_type_id = $2 AND year = $3 AND deleted_at IS NULL`, [employeeId, typeId, year]);
+        days = Decimal.min(days, el ? new Decimal(el["days"]) : new Decimal(0));
+      }
+      if (days.lte(0)) continue;
+      const [t] = await tx.query(`SELECT name, unit FROM leave_type WHERE id = $1`, [typeId]);
+      out.push({ leaveTypeId: typeId, name: t!["name"], unit: t!["unit"], days: days.toDecimalPlaces(2, Decimal.ROUND_DOWN).toFixed(2) });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name) || (a.leaveTypeId < b.leaveTypeId ? -1 : 1));
+  }
+}
+
+export interface MinUseRow {
+  employeeId: string;
+  employeeNo: string;
+  name: string;
+  userId: string | null;
+  leaveTypeId: string;
+  leaveType: string;
+  unit: string;
+  policyId: string;
+  policyName: string;
+  action: string;
+  granted: string;
+  used: string;
+  required: string;
+  balance: string;
+  shortfall: string;
+  deadline: string;
 }

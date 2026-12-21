@@ -28,10 +28,10 @@ afterAll(() => ctx.close());
 
 describe("company HR policy settings", () => {
   it("start from working defaults, and HR changes them; an employee cannot", async () => {
-    expect(await H().getPolicy(T(), W.hr)).toEqual({ probationMonths: 6, probationReminderDays: 30, minRestHours: "8.00", leaveLateAfterDays: 0 });
+    expect(await H().getPolicy(T(), W.hr)).toEqual({ probationMonths: 6, probationReminderDays: 30, minRestHours: "8.00", leaveLateAfterDays: 0, leaveMinUseReminderDays: 60 });
     await expect(H().updatePolicy(T(), W.emp.principal, { probationMonths: 5 })).rejects.toMatchObject({ status: 403 });
     await expect(H().updatePolicy(T(), W.hr, { minRestHours: "25" })).rejects.toMatchObject({ status: 400 });
-    expect(await H().updatePolicy(T(), W.hr, { probationReminderDays: 15, minRestHours: "10.5" })).toEqual({ probationMonths: 6, probationReminderDays: 15, minRestHours: "10.50", leaveLateAfterDays: 0 });
+    expect(await H().updatePolicy(T(), W.hr, { probationReminderDays: 15, minRestHours: "10.5" })).toEqual({ probationMonths: 6, probationReminderDays: 15, minRestHours: "10.50", leaveLateAfterDays: 0, leaveMinUseReminderDays: 60 });
     await H().updatePolicy(T(), W.hr, { probationReminderDays: 30, minRestHours: 8 });
   });
 });
