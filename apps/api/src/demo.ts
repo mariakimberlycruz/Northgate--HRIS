@@ -934,7 +934,7 @@ export function parseCleanupArgs(args: string[]): { companyIds: string[] | undef
 
 async function main(): Promise<void> {
   const command = process.argv[2];
-  if (command !== "seed" && command !== "cleanup" && command !== "hr-desk" && command !== "certificates" && command !== "it-user" && command !== "biometric-sample" && command !== "lan-sample") throw new Error("Usage: demo seed | demo cleanup | demo hr-desk | demo certificates | demo it-user | demo biometric-sample < file | demo lan-sample <ipv4>");
+  if (command !== "seed" && command !== "cleanup" && command !== "hr-desk" && command !== "certificates" && command !== "it-user" && command !== "support-user" && command !== "biometric-sample" && command !== "lan-sample") throw new Error("Usage: demo seed | demo cleanup | demo hr-desk | demo certificates | demo it-user | demo support-user | demo biometric-sample < file | demo lan-sample <ipv4>");
   // the container image sets NODE_ENV=production for every role, so the opt-in is explicit: DEMO_ALLOWED=1, given on the command line by the walkthrough
   if (!process.env["DEMO_ALLOWED"]) {
     throw new Error("Refusing to run: the demo creates fake data and, on cleanup, removes rows the application roles cannot. Set DEMO_ALLOWED=1 only on a development or demo machine.");
@@ -1032,6 +1032,25 @@ async function main(): Promise<void> {
       }
       await services.auth.activate({ tenantSlug: DEMO_SLUG, token, password });
       console.log(`  - Marco Dizon (IT / Device Admin) marco.dizon@${DOMAIN}, password ${process.env["DEMO_PASSWORD"] ? "(the shared demo password)" : password}`);
+      return;
+    }
+    if (command === "support-user") {
+      // D345: gives a demo seeded before support access existed the new role and Owner permission, and adds the demo support engineer
+      const tenant = await services.tenants.resolveBySlug(DEMO_SLUG);
+      const platform = await services.tenants.resolveBySlug(DEMO_PLATFORM_SLUG);
+      if (!tenant || !platform) throw new Error("There is no demo company. Seed it first: ROLE=demo node dist/demo.js seed");
+      await services.roles.syncDefaults(tenant.id);
+      await services.roles.syncDefaults(platform.id);
+      const password = process.env["DEMO_PASSWORD"] || newDemoPassword();
+      const email = `support@${DOMAIN}`;
+      const existing = await services.db.withTenant(platform.id, (tx) => tx.query(`SELECT id FROM app_user WHERE lower(email) = lower($1)`, [email]));
+      if (existing.length > 0) {
+        console.log(`  - ${email} already exists; nothing changed.`);
+        return;
+      }
+      const token = (await services.users.inviteDirect(platform.id, { email, displayName: "Demo Support Engineer", roleKeys: ["platform_support"] })).inviteToken;
+      await services.auth.activate({ tenantSlug: DEMO_PLATFORM_SLUG, token, password });
+      console.log(`  - Demo Support Engineer ${email} (company ID ${DEMO_PLATFORM_SLUG}), password ${process.env["DEMO_PASSWORD"] ? "(the shared demo password)" : password}`);
       return;
     }
     if (command === "hr-desk") {

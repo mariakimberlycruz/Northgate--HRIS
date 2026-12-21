@@ -1,0 +1,275 @@
+{
+ "login.png": [
+  "Company ID: the short name of your company (for example acme). Not the long company name.",
+  "Work email: the email address your company gave you.",
+  "Password: type it here. It shows as dots.",
+  "Sign in: click this when the three boxes are filled in."
+ ],
+ "e-home.png": [
+  "Menu: your screens, grouped by area. You only see the screens your role may use. Click one to open it.",
+  "Bell: shows how many messages you have not read yet. Click it to read them.",
+  "Moon: switches between light and dark colours.",
+  "Your name and role. The icon next to it signs you out."
+ ],
+ "home-page.png": [
+  "Time clock: today's time in Manila and the Clock in button.",
+  "File a request: five shortcuts for leave, overtime, offset, a wrong punch and a schedule change.",
+  "Leave left: how many leave days or hours you can still use.",
+  "Time in and time out: one bar for each of the last 14 days. A blue bar is time you worked.",
+  "Time history: the same 14 days as a table. Use the boxes above it to search.",
+  "Payslips: your latest payslips. Click the arrow to download one."
+ ],
+ "e-time.png": [
+  "Clock in: click it when you start work. It changes to Clock out when you finish.",
+  "Requests: start any request from here.",
+  "Counters: how many of your requests are waiting, and how many days need attention.",
+  "Filter: choose the dates you want to look at.",
+  "My attendance: one line per day. It shows your status and your hours.",
+  "My schedule: the shift you are assigned for the coming days."
+ ],
+ "e-requests.png": [
+  "Request leave: the fastest way to ask for leave.",
+  "File a request: choose the kind of request. Leave, overtime, fix a punch, change schedule or offset.",
+  "Balance cards: how much of each leave you still have.",
+  "My requests: everything you filed, with its status.",
+  "Filter buttons: show only one kind of request."
+ ],
+ "e-leaveform.png": [
+  "Type of leave: vacation, sick, and so on. The hours or days you still have are shown in brackets.",
+  "How much: a whole day, or part of a day.",
+  "Reason: tell your approver why. Some leave types require it.",
+  "Send request: sends it to your approver. You can still cancel it later."
+ ],
+ "e-payslips.png": [
+  "Year buttons: show the payslips of one year, or all years.",
+  "Pay date and Period: the day you are paid, and the days the pay covers.",
+  "Download arrow: saves that payslip as a PDF file."
+ ],
+ "e-certs.png": [
+  "Which certificate?: choose the document you need. A short note under it explains what it says.",
+  "What is it for?: for example a bank loan or a visa.",
+  "Tick this only if the certificate must show your monthly salary.",
+  "Send request: HR receives it. It is Pending until HR issues it.",
+  "My requests: your earlier requests. Click the download arrow when one says Issued."
+ ],
+ "e-kpi.png": [
+  "Steps of the review: you, HR, your manager, HR again, then final. The blue one is where you are now.",
+  "Weights: how much each KPI counts. All your KPIs must add up to 100%.",
+  "Target: the result you aim for.",
+  "Actual: type the result you really reached.",
+  "Own score: give yourself 1 to 5 and write a short comment.",
+  "Save draft: keep your work and finish later.",
+  "Submit to HR: send it for checking. You cannot change it after this unless HR returns it."
+ ],
+ "e-directory.png": [
+  "Search box: type part of a name, a position, a department or an email.",
+  "The list: each person's position, department, email and manager. Work details only."
+ ],
+ "e-mydata.png": [
+  "My details: the personal details the company holds about you.",
+  "Show my numbers and pay: your government numbers and pay are hidden until you click this.",
+  "Download my data: get a copy of everything the company holds about you.",
+  "Ask about my data: send a question or a correction request to the data protection officer.",
+  "Why the company holds my data: the reason and the legal basis for each kind of data."
+ ],
+ "bell.png": [
+  "Mark all as read: clears the red number on the bell.",
+  "Mark read: clears just this one message.",
+  "See all notifications: opens the full list."
+ ],
+ "search.png": [
+  "Type here. The list below narrows as you type."
+ ],
+ "m-approvals.png": [
+  "Waiting: requests that need your decision now. The number in brackets is how many.",
+  "Decided by me: your earlier decisions.",
+  "This message shows when nothing is waiting."
+ ],
+ "m-team.png": [
+  "Team time in / time out: who has clocked in today and who has not.",
+  "Previous day: look at an earlier day.",
+  "Team schedule: how many people are scheduled each day, and who is on leave.",
+  "My team's org chart: you and the people who report to you."
+ ],
+ "m-kpi.png": [
+  "Where it is: the step each scorecard is at. Open the ones waiting for you.",
+  "Result: the final result, once HR has finalised it."
+ ],
+ "h-people.png": [
+  "Search: type a name, employee number or work email.",
+  "Status buttons: All, Pre hire, Active, On leave, Inactive.",
+  "Department: show one department only.",
+  "Import from CSV: add many people at once from a spreadsheet.",
+  "Plus button: add one new employee.",
+  "The list: click a name to open that person's file."
+ ],
+ "h-people-new.png": [
+  "Personal details: name, birth date and sex.",
+  "Contact: work email and mobile number. The work email is used for sign-in.",
+  "Job: hire date, employment type, department, position and manager.",
+  "Government numbers: SSS, PhilHealth, Pag-IBIG and TIN. You may add them later.",
+  "Create employee: saves the person."
+ ],
+ "h-probation.png": [
+  "Rule in use: how long probation lasts and when reminders are sent.",
+  "Probation ends: the date probation finishes.",
+  "Days left: how many days remain. Act before it reaches zero."
+ ],
+ "h-org.png": [
+  "Tabs: Org chart, Structure (departments and branches), Positions and Import.",
+  "Chart or List: show the people as a chart or as a list.",
+  "Direction and colour: change how the chart is drawn.",
+  "Download: saves the chart as a picture."
+ ],
+ "h-kpi-review.png": [
+  "Review: choose which review you are looking at.",
+  "To screen: self-evaluations waiting for HR to check.",
+  "Final review: scorecards that managers sent back, waiting to be finalised.",
+  "Export: saves the list as a CSV file.",
+  "Report: how many are final and how the ratings are spread."
+ ],
+ "h-kpi-setup.png": [
+  "New review: start a review period, for example the 2026 annual review.",
+  "Self-evaluation: whether employees rate themselves.",
+  "Next step: the button for what to do next, for example Open assessment."
+ ],
+ "h-leave-admin.png": [
+  "Leave types: the kinds of leave, for example vacation and sick.",
+  "Leave policies: how much leave each type gives, and when.",
+  "Leave still to be used: who still has days to use before the year ends.",
+  "Holidays: the company holidays for the year.",
+  "Rest days: tick the weekdays nobody works, then click Save rest days."
+ ],
+ "h-balances.png": [
+  "Employee: choose a person. Their balance and every entry behind it appear below."
+ ],
+ "h-calendar.png": [
+  "Month: choose which month to show.",
+  "The list: who is on leave, what kind, which dates and whether it is approved."
+ ],
+ "h-shifts.png": [
+  "Rest between shifts: finds people whose next shift starts too soon.",
+  "Add shift: create a new shift with its hours and break.",
+  "Who works which shift: set one person's shift.",
+  "Change a team's schedule: set a whole team's shifts for a month at once."
+ ],
+ "h-attendance.png": [
+  "Time entries: every clock-in and clock-out of one person.",
+  "One day: what everyone did on a day you pick.",
+  "One employee over a period: one person's days, one line each.",
+  "Recompute days: recalculates the days after you fix punches."
+ ],
+ "h-timereq.png": [
+  "Overtime requests: who asked for overtime and how much.",
+  "Punch corrections: people who asked to fix a wrong or missing punch.",
+  "Schedule changes: requests to change a shift or day off."
+ ],
+ "h-devices.png": [
+  "Add device: register a new clock.",
+  "Status, Last contact, Last scan: shows whether each clock is working.",
+  "IDs waiting for a person: scans from a number nobody owns yet. Give each to an employee.",
+  "Who has which ID: the number each person uses on the clock."
+ ],
+ "h-workflows.png": [
+  "Steps: the list of request types and the version in use.",
+  "Approval tree: the chain of approvers drawn as a diagram.",
+  "Approver per employee: who approves for each person.",
+  "Published: the version people are using now."
+ ],
+ "h-payroll.png": [
+  "Warning: the tax and contribution rules are not yet checked by a payroll specialist. Do not pay anyone from these figures.",
+  "Period and Pay date: the days the run covers and the day people are paid.",
+  "Status: Computed, Locked, Paid, Posted or Voided. Locked means it can no longer change.",
+  "Click a period to open that run."
+ ],
+ "h-groups.png": [
+  "Groups: the pay groups. Each has its pay schedule and cut-off dates.",
+  "Cut-offs: the last day included in each pay period.",
+  "Who is in a group: choose a group to see or change its people."
+ ],
+ "h-components.png": [
+  "Add component: create a new line for the payslip.",
+  "Figure from: where the amount comes from, for example a government rule.",
+  "Taxable and Before tax: whether the line is taxed or reduces tax.",
+  "Remitted to: the agency that receives the money, such as SSS."
+ ],
+ "h-loans.png": [
+  "Installments: how many pay periods the loan is paid over.",
+  "First due: the first pay date that takes a payment.",
+  "Status: Active loans are deducted until they are fully paid."
+ ],
+ "h-adjust.png": [
+  "Amount: how much is added or taken off.",
+  "Reason: why. This is kept in the record.",
+  "Status: Applied means a pay run already used it."
+ ],
+ "h-run.png": [
+  "Tabs: Summary and people, Outputs (payslips, files) and Variance (changes since the last run).",
+  "Progress line: Draft, Computed, Reviewed, Approved, Locked, Posted. The blue circle is the current step.",
+  "Totals: gross pay, deductions, and net pay (the amount employees receive).",
+  "Where this run stands: the status, who did each step, and the action buttons for the next step.",
+  "Needs attention: people who could not be calculated, with the reason.",
+  "People in this run: one line per person. Click Lines to see how their pay was worked out."
+ ],
+ "breakdown.png": [
+  "Back to the run: returns to the list of people.",
+  "Component: the payslip line, for example Basic pay or SSS employee.",
+  "Amount: how much. A minus sign means money taken off.",
+  "Rule version: which version of the government rule was used.",
+  "Formula: the exact calculation, so any figure can be explained."
+ ],
+ "h-outputs.png": [
+  "Remittance layouts: the file format each agency (SSS, PhilHealth, Pag-IBIG, BIR) expects.",
+  "Journal accounts: which accounting account each payslip line goes to.",
+  "Bank file layouts: the file your bank wants for paying salaries."
+ ],
+ "h-reports.png": [
+  "Saved reports: reports you saved with your choices.",
+  "Schedules: reports that are emailed to you on a schedule.",
+  "Recent downloads: files you exported earlier.",
+  "Run: shows the report. Each report has its own choices above the button.",
+  "Save: keeps your choices so you can run it again quickly."
+ ],
+ "h-dashboard.png": [
+  "Number tiles: key figures such as active employees and attrition.",
+  "Charts: how the figures are spread, for example pay cost per department."
+ ],
+ "h-announce.png": [
+  "New announcement: write a notice everyone will see on their Home page.",
+  "Published and Expires: when the notice starts and stops showing.",
+  "Bin icon: removes the notice."
+ ],
+ "h-settings.png": [
+  "HR policy: company rules such as probation length and leave reminders.",
+  "Company: the company name and the shortest password allowed.",
+  "How people sign in: email and password, or Microsoft or Google.",
+  "The look of messages: the name, colour and footer on emails.",
+  "Message templates: the wording of every email and notification. Click the pencil to edit."
+ ],
+ "h-users.png": [
+  "Seats: how many sign-in accounts you use out of the number you pay for.",
+  "Accounts for employees: the starting password and automatic account creation.",
+  "Search and filters: find a person by name, status or two-step state.",
+  "Roles: choose what this person may do.",
+  "More: disable, sign out everywhere, reset password or two-step, resend the invitation.",
+  "Roles you made: build your own role from the available permissions."
+ ],
+ "h-rules.png": [
+  "Key: the short code of the rule.",
+  "Kind: what sort of rule it is.",
+  "Comes from: where the rule originates."
+ ],
+ "h-audit.png": [
+  "Is the log intact?: Check the chain proves nobody has altered the record.",
+  "Find entries: filter by action, record type, person and dates.",
+  "Action: what happened. For example auth.login is a sign-in.",
+  "When: the date and time.",
+  "By: who did it."
+ ],
+ "h-privacy.png": [
+  "Needs attention: requests close to or past their due date.",
+  "New privacy request: record a request someone made by letter or in person.",
+  "Due: the date the answer must be sent. Late answers are shown in red.",
+  "Handler: the person looking after the request."
+ ]
+}

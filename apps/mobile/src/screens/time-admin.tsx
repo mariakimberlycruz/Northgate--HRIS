@@ -35,12 +35,24 @@ interface Policy {
   daysPerPeriod: string | null;
   accrueFrom: string;
   carryOverMaxDays: string | null;
+  /** D342, D340 */
+  priority?: number;
+  minTenureMonths?: number;
+  employmentTypes?: string[] | null;
+  sexes?: string[] | null;
+  daysRuleKey?: string | null;
+  maxNegativeDays?: string;
+  minUseDays?: string | null;
+  minUseAction?: "remind" | "forfeit";
+  convertMaxDays?: string | null;
+  convertMode?: "automatic" | "on_request";
 }
 interface Holiday {
   id: string;
   date: string;
   name: string;
   dayType: string;
+  source?: string | null;
 }
 interface LedgerEntry {
   id: string;
@@ -72,6 +84,9 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
   }, [restNow.data]);
   const [dialog, setDialog] = useState<"type" | "policy" | "holiday" | null>(null);
   const [removing, setRemoving] = useState<Holiday | null>(null);
+  const [editingHoliday, setEditingHoliday] = useState<Holiday | null>(null);
+  const [editingPolicy, setEditingPolicy] = useState<Policy | null>(null);
+  const [removingPolicy, setRemovingPolicy] = useState<Policy | null>(null);
   const [converting, setConverting] = useState<LeaveType | null>(null);
   const [view, setView] = useState<"types" | "policies" | "holidays" | "rest">("types");
   const restAct = useAction();
@@ -95,7 +110,7 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
           <LoadState l={policies} what="policies" empty="No policies yet." isEmpty={(d) => d.items.length === 0} />
           <List>
             {policies.data?.items.map((p) => (
-              <Item key={p.id} title={p.name} sub={`${types.data?.items.find((t) => t.id === p.leaveTypeId)?.name ?? ""} · ${SCHEDULES.find((s) => s.value === p.schedule)?.label ?? statusLabel(p.schedule)}`} lines={[`${p.daysPerPeriod !== null ? leaveAmount(p.daysPerPeriod, types.data?.items.find((t) => t.id === p.leaveTypeId)?.unit) : "From a rule"} · from ${fmtDate(p.accrueFrom)} · carry-over ${p.carryOverMaxDays ?? "none set"}`]} />
+              <Item key={p.id} title={p.name} sub={`${types.data?.items.find((t) => t.id === p.leaveTypeId)?.name ?? ""} · ${SCHEDULES.find((s) => s.value === p.schedule)?.label ?? statusLabel(p.schedule)}`} lines={[`${p.daysPerPeriod !== null ? leaveAmount(p.daysPerPeriod, types.data?.items.find((t) => t.id === p.leaveTypeId)?.unit) : "From a rule"} · from ${fmtDate(p.accrueFrom)} · carry-over ${p.carryOverMaxDays ?? "none set"}`, ...(yearEndText(p) ? [yearEndText(p)] : [])]} right={canManage ? <RowWrap><IconButton icon="create-outline" label={`Change ${p.name}`} onPress={() => setEditingPolicy(p)} /><IconButton icon="trash-outline" label={`Remove ${p.name}`} onPress={() => setRemovingPolicy(p)} danger /></RowWrap> : null} />
             ))}
           </List>
         </Card>
@@ -106,7 +121,7 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
           <LoadState l={holidays} what="holidays" empty={`No holidays recorded for ${year}.`} isEmpty={(d) => d.items.length === 0} />
           <List>
             {holidays.data?.items.map((h) => (
-              <Item key={h.id} title={h.name} sub={`${fmtDate(h.date)} · ${DAY_KINDS.find((k) => k.value === h.dayType)?.label ?? h.dayType}`} right={canManage ? <IconButton icon="trash-outline" label={`Remove ${h.name}`} onPress={() => setRemoving(h)} danger /> : null} />
+              <Item key={h.id} title={h.name} sub={`${fmtDate(h.date)} · ${DAY_KINDS.find((k) => k.value === h.dayType)?.label ?? h.dayType}`} right={canManage ? <RowWrap><IconButton icon="create-outline" label={`Change ${h.name}`} onPress={() => setEditingHoliday(h)} /><IconButton icon="trash-outline" label={`Remove ${h.name}`} onPress={() => setRemoving(h)} danger /></RowWrap> : null} />
             ))}
           </List>
         </Card>
@@ -123,7 +138,14 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
       {dialog === "type" ? <TypeSheet onClose={() => setDialog(null)} onSaved={() => { setDialog(null); types.reload(); }} /> : null}
       {converting ? <UnitSheet type={converting} onClose={() => setConverting(null)} onSaved={() => { setConverting(null); types.reload(); policies.reload(); }} /> : null}
       {dialog === "policy" && types.data ? <PolicySheet types={types.data.items} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); policies.reload(); }} /> : null}
+      {editingPolicy && types.data ? <PolicySheet policy={editingPolicy} types={types.data.items} onClose={() => setEditingPolicy(null)} onSaved={() => { setEditingPolicy(null); policies.reload(); }} /> : null}
+      {removingPolicy ? (
+        <Confirm danger title="Remove leave policy?" confirmLabel="Remove policy" busy={removeAct.busy} error={removeAct.error} onCancel={() => setRemovingPolicy(null)} onConfirm={async () => { if (await removeAct.run(() => request("DELETE", `/v1/leave/policies/${removingPolicy.id}`))) { setRemovingPolicy(null); policies.reload(); } }}>
+          {`${removingPolicy.name} will stop applying from now on. Balances and the days already earned stay as they are. People it covered earn nothing more under it unless another policy fits them.`}
+        </Confirm>
+      ) : null}
       {dialog === "holiday" ? <HolidaySheet onClose={() => setDialog(null)} onSaved={() => { setDialog(null); holidays.reload(); }} /> : null}
+      {editingHoliday ? <HolidaySheet holiday={editingHoliday} onClose={() => setEditingHoliday(null)} onSaved={() => { setEditingHoliday(null); holidays.reload(); }} /> : null}
       {removing ? (
         <Confirm danger title="Remove holiday?" confirmLabel="Remove holiday" busy={removeAct.busy} error={removeAct.error} onCancel={() => setRemoving(null)} onConfirm={async () => { if (await removeAct.run(() => request("DELETE", `/v1/leave/holidays/${removing.id}`))) { setRemoving(null); holidays.reload(); } }}>
           {`${removing.name} on ${fmtDate(removing.date)} will no longer count as a holiday for leave or attendance from now on.`}
@@ -134,16 +156,17 @@ export function LeaveSetupScreen({ me }: { me: Me }) {
 }
 
 function TypeSheet({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ code: "", name: "", dayCount: "working", unit: "days", half: false, doc: "off", after: "", offset: false });
+  const [f, setF] = useState({ code: "", name: "", dayCount: "working", unit: "days", half: false, doc: "off", after: "", offset: false, taxable: true });
   const act = useAction();
   return (
-    <FormSheet title="Add leave type" submit="Add leave type" busy={act.busy} error={act.error} disabled={!f.code.trim() || !f.name.trim()} onClose={onClose} onSubmit={async () => { if (await act.run(() => request("POST", "/v1/leave/types", { code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, unit: f.unit, allowHalfDay: f.half, attachment: f.doc, ...(f.doc === "required" && f.after.trim() ? { attachmentAfter: f.after.trim() } : {}), ...(f.offset ? { earnedFromOvertime: true } : {}) }))) onSaved(); }}>
+    <FormSheet title="Add leave type" submit="Add leave type" busy={act.busy} error={act.error} disabled={!f.code.trim() || !f.name.trim()} onClose={onClose} onSubmit={async () => { if (await act.run(() => request("POST", "/v1/leave/types", { code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, unit: f.unit, allowHalfDay: f.half, attachment: f.doc, ...(f.doc === "required" && f.after.trim() ? { attachmentAfter: f.after.trim() } : {}), ...(f.offset ? { earnedFromOvertime: true } : {}), ...(f.taxable ? {} : { convertTaxable: false }) }))) onSaved(); }}>
       <TextField label="Code" hint="Capital letters and digits, like VL" value={f.code} onChange={(v) => setF({ ...f, code: v })} autoCapitalize="characters" />
       <TextField label="Name" value={f.name} onChange={(v) => setF({ ...f, name: v })} />
       <SelectField label="Counted in" value={f.unit} onChange={(v) => setF({ ...f, unit: v })} options={[{ value: "days", label: "Days" }, { value: "hours", label: "Hours (can be filed for part of a day)" }]} />
       <SelectField label="Count days as" value={f.dayCount} onChange={(v) => setF({ ...f, dayCount: v })} options={[{ value: "working", label: "Working days" }, { value: "calendar", label: "Calendar days" }]} />
       <Check label="Allow half days" value={f.half} onChange={(v) => setF({ ...f, half: v })} />
       <Check label="Offset: earned from approved overtime" value={f.offset} onChange={(v) => setF({ ...f, offset: v, ...(v ? { unit: "hours" } : {}) })} />
+      <Check label="Leave paid in cash is taxable income" value={f.taxable} onChange={(v) => setF({ ...f, taxable: v })} />
       <SelectField label="Attachment when filing" hint="For a medical certificate or other proof. The manager and HR can open the files." value={f.doc} onChange={(v) => setF({ ...f, doc: v })} options={[{ value: "off", label: "Not taken" }, { value: "optional", label: "Optional" }, { value: "required", label: "Required" }]} />
       {f.doc === "required" ? <TextField label={`Only when longer than (${f.unit === "hours" ? "hours" : "days"})`} hint="Leave empty to ask for a file on every request. For example 2: 3 days or more needs a file." value={f.after} onChange={(v) => setF({ ...f, after: v })} /> : null}
     </FormSheet>
@@ -164,36 +187,86 @@ function UnitSheet({ type, onClose, onSaved }: { type: LeaveType; onClose: () =>
   );
 }
 
-function PolicySheet({ types, onClose, onSaved }: { types: LeaveType[]; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ leaveTypeId: types[0]?.id ?? "", name: "", schedule: "monthly", days: "", from: `${todayIso().slice(0, 4)}-01-01`, tenure: "", carry: "", negative: "" });
+const EMPLOYMENT_TYPES = [{ value: "regular", label: "Regular" }, { value: "probationary", label: "Probationary" }, { value: "project", label: "Project-based" }, { value: "casual", label: "Casual" }, { value: "contractual", label: "Contractual" }, { value: "ojt", label: "OJT trainee" }];
+
+/** What a policy does at year end: days that must be used and cash paid for unused days (D340). */
+const yearEndText = (p: Policy): string => {
+  const parts: string[] = [];
+  if (p.minUseDays) parts.push(`use at least ${Number(p.minUseDays)}${p.minUseAction === "forfeit" ? ", forfeit if not" : ", reminder only"}`);
+  if (p.convertMaxDays) parts.push(`cash up to ${Number(p.convertMaxDays)}${p.convertMode === "on_request" ? " on request" : ""}`);
+  return parts.join(" · ");
+};
+
+/** Adds a leave policy, or changes one (D342): the leave type stays; an emptied optional box is cleared. */
+function PolicySheet({ types, policy, onClose, onSaved }: { types: LeaveType[]; policy?: Policy; onClose: () => void; onSaved: () => void }) {
+  const editing = policy !== undefined;
+  const [f, setF] = useState({
+    leaveTypeId: policy?.leaveTypeId ?? types[0]?.id ?? "", name: policy?.name ?? "", schedule: policy?.schedule ?? "monthly", days: policy?.daysPerPeriod ?? "",
+    from: policy?.accrueFrom ?? `${todayIso().slice(0, 4)}-01-01`, tenure: policy?.minTenureMonths ? String(policy.minTenureMonths) : "", carry: policy?.carryOverMaxDays ?? "",
+    negative: policy && Number(policy.maxNegativeDays ?? 0) !== 0 ? policy.maxNegativeDays ?? "" : "", priority: policy?.priority ? String(policy.priority) : "",
+    minUse: policy?.minUseDays ?? "", minAction: policy?.minUseAction ?? "remind", convMax: policy?.convertMaxDays ?? "", convMode: policy?.convertMode ?? "automatic",
+  });
+  const [empTypes, setEmpTypes] = useState<string[]>(policy?.employmentTypes ?? []);
+  const [sexes, setSexes] = useState<string[]>(policy?.sexes ?? []);
+  const fromRule = Boolean(policy?.daysRuleKey);
   const act = useAction();
   const set = (k: keyof typeof f) => (v: string) => setF((s) => ({ ...s, [k]: v }));
   async function save() {
-    const body: Record<string, unknown> = { leaveTypeId: f.leaveTypeId, name: f.name.trim(), schedule: f.schedule, daysPerPeriod: f.days.trim(), accrueFrom: f.from };
-    if (f.tenure.trim()) body["minTenureMonths"] = Number(f.tenure);
-    if (f.carry.trim()) body["carryOverMaxDays"] = f.carry.trim();
-    if (f.negative.trim()) body["maxNegativeDays"] = f.negative.trim();
-    if (await act.run(() => request("POST", "/v1/leave/policies", body))) onSaved();
+    const body: Record<string, unknown> = { name: f.name.trim(), schedule: f.schedule, accrueFrom: f.from };
+    if (!editing) body["leaveTypeId"] = f.leaveTypeId;
+    if (!fromRule) body["daysPerPeriod"] = f.days.trim();
+    // changing: an emptied optional box is sent as null so it is cleared; adding: it is left out
+    const put = (k: string, v: unknown, whenEmpty: unknown) => { if (v !== null && v !== "") body[k] = v; else if (editing) body[k] = whenEmpty; };
+    put("minTenureMonths", f.tenure.trim() ? Number(f.tenure) : null, 0);
+    put("priority", f.priority.trim() ? Number(f.priority) : null, 0);
+    put("employmentTypes", empTypes.length > 0 ? empTypes : null, null);
+    put("sexes", sexes.length > 0 ? sexes : null, null);
+    put("carryOverMaxDays", f.carry.trim() || null, null);
+    if (!f.carry.trim() && editing) body["carryOverExpiryMonths"] = null;
+    put("maxNegativeDays", f.negative.trim() || null, "0");
+    put("minUseDays", f.minUse.trim() || null, null);
+    put("convertMaxDays", f.convMax.trim() || null, null);
+    if (f.minUse.trim()) body["minUseAction"] = f.minAction; else if (editing) body["minUseAction"] = "remind";
+    if (f.convMax.trim()) body["convertMode"] = f.convMode; else if (editing) body["convertMode"] = "automatic";
+    if (await act.run(() => request(editing ? "PATCH" : "POST", editing ? `/v1/leave/policies/${policy.id}` : "/v1/leave/policies", body))) onSaved();
   }
+  const unit = types.find((t) => t.id === f.leaveTypeId)?.unit;
+  const title = editing ? "Change leave policy" : "Add leave policy";
   return (
-    <FormSheet title="Add leave policy" submit="Add policy" busy={act.busy} error={act.error} disabled={!f.name.trim() || !f.days.trim()} onClose={onClose} onSubmit={() => void save()}>
-      <SelectField label="Leave type" value={f.leaveTypeId} onChange={set("leaveTypeId")} options={types.map((t) => ({ value: t.id, label: `${t.name} (${t.code})` }))} />
+    <FormSheet title={title} submit={editing ? "Save changes" : "Add policy"} busy={act.busy} error={act.error} disabled={!f.name.trim() || (!fromRule && !f.days.trim())} onClose={onClose} onSubmit={() => void save()}>
+      {editing ? (
+        <T v="muted">{`Leave type: ${types.find((t) => t.id === f.leaveTypeId)?.name ?? ""}. Days already earned stay as they are; the changes apply to the periods not yet earned.`}</T>
+      ) : (
+        <SelectField label="Leave type" value={f.leaveTypeId} onChange={set("leaveTypeId")} options={types.map((t) => ({ value: t.id, label: `${t.name} (${t.code})` }))} />
+      )}
       <TextField label="Policy name" value={f.name} onChange={set("name")} />
       <SelectField label="Schedule" value={f.schedule} onChange={set("schedule")} options={SCHEDULES} />
-      <TextField label={types.find((t) => t.id === f.leaveTypeId)?.unit === "hours" ? "Hours per period" : "Days per period"} hint={types.find((t) => t.id === f.leaveTypeId)?.unit === "hours" ? "This type is counted in hours: for example 40 for the whole year" : "For example 1.25 a month, or 15 for the whole year"} value={f.days} onChange={set("days")} keyboard="decimal-pad" />
+      {fromRule ? (
+        <T v="muted">{`The amount comes from the rule "${policy?.daysRuleKey}".`}</T>
+      ) : (
+        <TextField label={unit === "hours" ? "Hours per period" : "Days per period"} hint={unit === "hours" ? "This type is counted in hours: for example 40 for the whole year" : "For example 1.25 a month, or 15 for the whole year"} value={f.days} onChange={set("days")} keyboard="decimal-pad" />
+      )}
       <DateField label="Accrue from" value={f.from} onChange={set("from")} />
       <TextField label="Minimum months of service (optional)" value={f.tenure} onChange={set("tenure")} keyboard="number-pad" />
+      <MultiCheck legend="Applies to employment types (none ticked: everyone)" options={EMPLOYMENT_TYPES} values={empTypes} onChange={setEmpTypes} />
+      <MultiCheck legend="Applies to (none ticked: everyone)" options={[{ value: "F", label: "Women" }, { value: "M", label: "Men" }]} values={sexes} onChange={setSexes} />
+      <TextField label="Priority (optional)" hint="Where several policies fit one person, the highest number wins." value={f.priority} onChange={set("priority")} keyboard="number-pad" />
       <TextField label="Carry-over limit in days (optional)" value={f.carry} onChange={set("carry")} keyboard="decimal-pad" />
       <TextField label="Largest negative balance in days (optional)" value={f.negative} onChange={set("negative")} keyboard="decimal-pad" />
+      <TextField label="Days that must be used in the year (optional)" hint="For example 5 of a 10-day grant. HR and the person are reminded before the year ends." value={f.minUse} onChange={set("minUse")} keyboard="decimal-pad" />
+      {f.minUse.trim() ? <SelectField label="If those days are not used" value={f.minAction} onChange={(v) => setF({ ...f, minAction: v as "remind" | "forfeit" })} options={[{ value: "remind", label: "Only report and remind" }, { value: "forfeit", label: "Forfeit the unused part on 1 January" }]} /> : null}
+      <TextField label="Unused days that may be paid in cash at year end (optional)" hint="The most that is paid out in the payroll run that closes the year." value={f.convMax} onChange={set("convMax")} keyboard="decimal-pad" />
+      {f.convMax.trim() ? <SelectField label="Cash is paid" value={f.convMode} onChange={(v) => setF({ ...f, convMode: v as "automatic" | "on_request" })} options={[{ value: "automatic", label: "Automatically, up to the limit" }, { value: "on_request", label: "Only for the days the person asks for" }]} /> : null}
     </FormSheet>
   );
 }
 
-function HolidaySheet({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ date: todayIso(), name: "", dayType: "regular_holiday", source: "" });
+function HolidaySheet({ holiday, onClose, onSaved }: { holiday?: Holiday; onClose: () => void; onSaved: () => void }) {
+  const editing = holiday !== undefined;
+  const [f, setF] = useState({ date: holiday?.date ?? todayIso(), name: holiday?.name ?? "", dayType: holiday?.dayType ?? "regular_holiday", source: holiday?.source ?? "" });
   const act = useAction();
   return (
-    <FormSheet title="Add holiday" submit="Add holiday" busy={act.busy} error={act.error} disabled={!f.date || !f.name.trim()} onClose={onClose} onSubmit={async () => { if (await act.run(() => request("POST", "/v1/leave/holidays", { date: f.date, name: f.name.trim(), dayType: f.dayType, ...(f.source.trim() ? { source: f.source.trim() } : {}) }))) onSaved(); }}>
+    <FormSheet title={editing ? "Change holiday" : "Add holiday"} submit={editing ? "Save changes" : "Add holiday"} busy={act.busy} error={act.error} disabled={!f.date || !f.name.trim()} onClose={onClose} onSubmit={async () => { if (await act.run(() => (editing ? request("PATCH", `/v1/leave/holidays/${holiday.id}`, { date: f.date, name: f.name.trim(), dayType: f.dayType, source: f.source.trim() || null }) : request("POST", "/v1/leave/holidays", { date: f.date, name: f.name.trim(), dayType: f.dayType, ...(f.source.trim() ? { source: f.source.trim() } : {}) })))) onSaved(); }}>
       <DateField label="Date" value={f.date} onChange={(v) => setF({ ...f, date: v })} />
       <TextField label="Name" value={f.name} onChange={(v) => setF({ ...f, name: v })} />
       <SelectField label="Kind" value={f.dayType} onChange={(v) => setF({ ...f, dayType: v })} options={DAY_KINDS} />
