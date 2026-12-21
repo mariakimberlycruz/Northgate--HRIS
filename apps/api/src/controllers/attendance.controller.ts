@@ -151,6 +151,14 @@ export class AttendanceController {
     return this.s.attendance.listDays(principal.tenantId, principal, id, { from, to });
   }
 
+  /** HR adds or removes punches on someone's time card with a reason (D343). The punches themselves are never edited or deleted. */
+  @Post("employees/:id/punch-fix")
+  @HttpCode(200)
+  async fixPunches(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.attendance.fixPunches(principal.tenantId, principal, id, body);
+  }
+
   @Post("employees/:id/recompute")
   @HttpCode(200)
   async recompute(@Param("id") id: string, @Body() body: Obj, @Req() req: HttpRequest) {

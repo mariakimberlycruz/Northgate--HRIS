@@ -922,3 +922,23 @@ Owner pasted the client's 12 requirements; the check found two missing (weekend 
 - NOT looked at: the printed OJT time card (demo has no OJT trainee and its employment history cannot be edited directly; an attempt to bypass that guard in SQL was refused and not repeated), the pay run "Period from the pay calendar" picker (the demo owner cannot prepare runs), the Cash conversion requests card (shows only when a policy pays on request). All three have passing e2e or integration tests.
 - apps/web/e2e/payroll.test.tsx: the D329 "time clocks on the run screen" test still times out (one of the 6 run-screen failures that predate D336).
 - OJT time card looked at (demo only): added the fake trainee Tina Villareal (EMP-000017, OJT, 480 hours) through the app's own API (employee import, `PUT /v1/hr/ojt`, punch import; 65 punches 2 Nov to 18 Dec 2026, one late-ish pattern, one missing time out on 19 Nov), called from the signed-in demo owner's page. List, the From/To dialog and the sheet looked right (shots in outputs/ui-upgrade/d339f to d339j). Hours rendered on the list read 0.00 until her days are computed (nightly job 01:45 Manila, or recompute); after recompute it showed 281.68, equal to the card total. Days with no scheduled shift and no punches (11 Nov) are not listed. Not looked at: the paper or PDF output of Print (browser print dialog).
+
+
+## 2026-12-21: leave policies can be changed (D342)
+- Added `updatePolicy` and `removePolicy` (leave service), `PATCH` and `DELETE /v1/leave/policies/:id`, and a Change and Remove action on each row of Leave setup > Leave policies. The dialog also sets priority, employment types and sex now. Past accruals stay; changes apply to periods not yet earned.
+- Tests: `tests/integration/leave-policy-edit.test.ts` (5), one new web e2e in `apps/web/e2e/time.test.tsx` (15 pass), AC-01 isolation target added for the new path. Typecheck clean for leave and web. The AC-01 coverage test still fails on the two paths from other sessions (sso start, time-entries).
+- Not committed yet.
+
+## 2026-12-21: OJT corrections to HR, and HR fixes a time card directly (D343)
+- Migration 0047: `time_log.source` accepts `manual`; new append-only `time_log_void`; `hr_policy_setting.correction_hr_types` (default `{ojt}`), `hr_punch_entry` (default on), `hr_punch_max_days_back` (default 62). All three are company settings on the HR policy card.
+- Attendance service: `correctionKey` chooses `attendance_correction` or `attendance_correction_hr` by the requester's current employment type (the HR approval is created on first use); `fixPunches` and `POST /v1/attendance/employees/:id/punch-fix`; voided punches are skipped by every punch reader.
+- Web: Fix button and dialog on Time entries; HR policy card gets the type ticks, the direct-entry switch and the days-back limit; workflow editor lists "Punch correction (HR route)".
+- Tests: `tests/integration/hr-punch-fix-d343.test.ts` (4), `apps/web/e2e/punch-fix.test.tsx` (2); d338 and attendance-workflows expectations updated; AC-01 isolation targets added for `/punch-fix` and `/time-entries`. Passing with test Postgres `hris-main-test-pg` (:55460): the new tests, hr-policy-d338, attendance and ac20 suites, web e2e time/admin/ojt-timecard.
+- Not green, not from this change as far as I can tell (not re-run at HEAD): AC-01 coverage still lists `/v1/auth/sso/{provider}/start`; kms-cloud tests need the local-kms mock; demo-seed.test.ts (expects 14 people and 101 files, gets 15 and 93); web e2e custom-roles (IT / Device Admin menu has no "Time and leave", reads "Biometric setup").
+- The demo containers (:3100) still run the old build; rebuild to get migration 0047 there. Not committed.
+
+
+## 2026-12-21: three leave settings made dynamic (D344)
+- Leave cash taxable or not (per leave type, copied onto the run), the wait before the year-end leave expiry (HR policy, default 45), and Change on holidays. Migration 0048. Tests: `tests/integration/leave-cash-settings.test.ts` (6), one more web e2e in `time.test.tsx`; `hr-policy-d338` now expects `leaveCashWaitDays: 45`.
+- Full run of tests, platform and packages: only the known failures remain (Pag-IBIG golden provenance, kms-cloud x4, demo-seed x3 expects 14 people got 15, AC-01 for sso start and time-entries, sensitive-decrypt for the leave attachment decrypt that was already there). `demo-cleanup-safeguards` times out when the whole suite runs together and passes alone.
+- Found but left as they are: leave year is fixed to the calendar year, only monthly and twice-monthly pay, cut-off moves use company rest days not shifts.

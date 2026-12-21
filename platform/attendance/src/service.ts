@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
-import { accessLevel, businessDate, CsvError, CURRENT_EMPLOYMENT, loadScope, parseCsv, type HrScope } from "@northgate/platform-hr";
+import { accessLevel, businessDate, CsvError, CURRENT_EMPLOYMENT, hrPolicyIn, loadScope, parseCsv, type HrScope } from "@northgate/platform-hr";
 import { authorize, type Principal } from "@northgate/platform-identity";
 import type { OutboxMessage, OutboxService } from "@northgate/platform-jobs";
 import type { WorkflowService } from "@northgate/platform-workflow";
@@ -86,6 +86,13 @@ const otInput = z
   .strict();
 const corrInput = z
   .object({ workDate: z.string(), direction: z.enum(["in", "out"]), correctedAt: z.string(), reason: z.string().trim().min(1).max(500) })
+  .strict();
+const fixInput = z
+  .object({
+    reason: z.string().trim().min(3, "give a reason").max(500),
+    add: z.array(z.object({ direction: z.enum(["in", "out"]), punchedAt: z.string() }).strict()).max(6).optional(),
+    void: z.array(z.string()).max(10).optional(),
+  })
   .strict();
 const settingsInput = z.object({ ndStart: z.string().regex(HM, "a time like 22:00"), ndEnd: z.string().regex(HM, "a time like 06:00") }).strict();
 const scheduleReason = z.string().trim().min(1, "give a reason").max(500);
@@ -361,6 +368,13 @@ const DEFAULT_WORKFLOWS: Record<string, unknown> = {
     on_approve: "add_corrected_punch",
     on_reject: "notify_requester",
   },
+  // D343: the approval used for the employment types the company routes to HR (OJT trainees by default); HR can change the steps in the workflow editor.
+  attendance_correction_hr: {
+    key: "attendance_correction_hr",
+    steps: [{ id: "hr", approver: { type: "role", role: "hr_admin" }, sla_hours: 48, on_timeout: "escalate" }],
+    on_approve: "add_corrected_punch",
+    on_reject: "notify_requester",
+  },
   // D225: the person's manager (or named approver), then HR. HR can change the steps in the workflow editor.
   schedule_change: {
     key: "schedule_change",
@@ -373,6 +387,9 @@ const DEFAULT_WORKFLOWS: Record<string, unknown> = {
   },
 };
 const OUTCOME_TOPICS = ["workflow.approved", "workflow.rejected", "workflow.cancelled", "workflow.expired"] as const;
+const CORRECTION_HR_KEY = "attendance_correction_hr";
+/** A punch not yet voided (D343): HR takes a wrong punch out of the hours with a void row; the punch itself stays. */
+const LIVE = (alias: string): string => `NOT EXISTS (SELECT 1 FROM time_log_void v WHERE v.time_log_id = ${alias}.id)`;
 const ENTITIES = ["overtime_request", "attendance_correction", "schedule_change_request"];
 type RequestTable = "overtime_request" | "attendance_correction" | "schedule_change_request";
 
@@ -836,7 +853,7 @@ export class AttendanceService {
       const v = parseWith(punchInput, input);
       await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 41))`, [`punch:${emp["id"]}`]);
       const now = new Date(Math.floor(this.d.clock.now().getTime() / 1000) * 1000);
-      const [last] = await tx.query(`SELECT id, direction, source, punched_at FROM time_log WHERE employee_id = $1 ORDER BY punched_at DESC, created_at DESC LIMIT 1`, [emp["id"]]);
+      const [last] = await tx.query(`SELECT id, direction, source, punched_at FROM time_log WHERE employee_id = $1 AND ${LIVE("time_log")} ORDER BY punched_at DESC, created_at DESC LIMIT 1`, [emp["id"]]);
       if (last && last["source"] === "web" && Math.abs(now.getTime() - (last["punched_at"] as Date).getTime()) < DUPLICATE_CLICK_SECONDS * 1000) {
         return { id: last["id"], direction: last["direction"], punchedAt: (last["punched_at"] as Date).toISOString(), duplicate: true };
       }
@@ -915,10 +932,10 @@ export class AttendanceService {
     return this.d.db.withTenant(tenantId, async (tx) => {
       await this.employeeFor(tx, employeeId, principal, "attendance.read");
       const { from, to } = this.range(o.from, o.to);
-      const rows = await tx.query(`SELECT id, direction, source, device_id, punched_at FROM time_log WHERE employee_id = $1 AND punched_at >= $2 AND punched_at < $3 ORDER BY punched_at, created_at`, [
+      const rows = await tx.query(`SELECT l.id, l.direction, l.source, l.device_id, l.punched_at, v.reason AS void_reason FROM time_log l LEFT JOIN time_log_void v ON v.time_log_id = l.id WHERE l.employee_id = $1 AND l.punched_at >= $2 AND l.punched_at < $3 ORDER BY l.punched_at, l.created_at`, [
         employeeId, fromAbs(absMinute(from, 0)), fromAbs(absMinute(addDaysTo(to, 1), 0)),
       ]);
-      return { punches: rows.map((r) => ({ id: r["id"], direction: r["direction"], source: r["source"], deviceId: r["device_id"], punchedAt: (r["punched_at"] as Date).toISOString() })) };
+      return { punches: rows.map((r) => ({ id: r["id"], direction: r["direction"], source: r["source"], deviceId: r["device_id"], punchedAt: (r["punched_at"] as Date).toISOString(), voided: r["void_reason"] !== null, voidReason: r["void_reason"] ?? null })) };
     });
   }
 
@@ -940,7 +957,7 @@ export class AttendanceService {
         return s ? absMinute(date, s["start_min"]) : null;
       };
       const names = new Map((await tx.query(`SELECT serial_no, name FROM biometric_device`)).map((r) => [r["serial_no"] as string, r["name"] as string]));
-      const rows = await tx.query(`SELECT id, direction, source, device_id, punched_at FROM time_log WHERE employee_id = $1 AND punched_at >= $2 AND punched_at < $3`, [
+      const rows = await tx.query(`SELECT id, direction, source, device_id, punched_at FROM time_log WHERE employee_id = $1 AND punched_at >= $2 AND punched_at < $3 AND ${LIVE("time_log")}`, [
         employeeId, fromAbs(absMinute(lo, 0)), fromAbs(absMinute(addDaysTo(hi, 1), 0)),
       ]);
       const raw = rows.map((r) => ({ id: r["id"] as string, atAbs: toAbs(r["punched_at"] as Date), direction: r["direction"] as "in" | "out", source: r["source"] as string, deviceId: (r["device_id"] as string | null) ?? null }));
@@ -1088,7 +1105,7 @@ export class AttendanceService {
       [emp["id"], from, to],
     );
     const punches = (
-      await tx.query(`SELECT punched_at, direction, source FROM time_log WHERE employee_id = $1 AND punched_at >= $2 AND punched_at < $3`, [emp["id"], fromAbs(absMinute(lo, 0)), fromAbs(absMinute(addDaysTo(hi, 1), 0))])
+      await tx.query(`SELECT punched_at, direction, source FROM time_log WHERE employee_id = $1 AND punched_at >= $2 AND punched_at < $3 AND ${LIVE("time_log")}`, [emp["id"], fromAbs(absMinute(lo, 0)), fromAbs(absMinute(addDaysTo(hi, 1), 0))])
     ).map((r) => ({ atAbs: toAbs(r["punched_at"] as Date), direction: r["direction"] as "in" | "out", source: r["source"] as string }));
     const paired = pairPunches(punches);
 
@@ -1150,6 +1167,77 @@ export class AttendanceService {
       result.changed++;
     }
     return result;
+  }
+
+  /**
+   * HR fixes a person's time card directly (D343): adds the missing or right in and out, and takes wrong punches out of the hours, in one
+   * step with a reason. Nothing is edited or deleted: an added punch is a new punch with source "manual", a removed one gets a void row saying who
+   * and why. It is the same for everyone, but the company can switch it off or limit how far back it reaches (Company settings > HR policy), and
+   * a day payroll has locked is refused. The audit record keeps the reason, so HR is answerable for every change.
+   */
+  async fixPunches(tenantId: string, principal: Principal, employeeId: string, input: unknown): Promise<{ added: string[]; voided: string[]; recompute: RecomputeResult }> {
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const { emp } = await this.employeeFor(tx, employeeId, principal, "attendance.manage", true);
+      const v = parseWith(fixInput, input);
+      const adds = v.add ?? [];
+      const voids = [...new Set(v.void ?? [])];
+      if (adds.length === 0 && voids.length === 0) throw fail(400, "validation_error", "Invalid request: add a punch or choose one to remove.");
+      const policy = await hrPolicyIn(tx);
+      if (!policy.hrPunchEntry) throw fail(409, "hr_entry_off", "Entering punches directly is turned off for this company (Company settings > HR policy).");
+      if (emp["status"] === "pre_hire") throw fail(409, "not_employed", "That employee has not started yet.");
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 41))`, [`punch:${emp["id"]}`]);
+      const now = this.d.clock.now();
+      const today = this.today();
+      const touched: Array<{ date: string; early: boolean }> = [];
+      const note = (at: Date) => {
+        const abs = toAbs(at);
+        touched.push({ date: localDate(abs), early: ((abs % 1440) + 1440) % 1440 < 720 });
+      };
+      const added: string[] = [];
+      const seen = new Set<string>();
+      for (const a of adds) {
+        const at = parseInstant(a.punchedAt);
+        if (!at) throw fail(400, "validation_error", "Invalid request: punchedAt must be a date and time with a zone, like 2025-03-03T08:00:00+08:00.");
+        if (at.getTime() > now.getTime() + 60_000) throw fail(400, "validation_error", "Invalid request: a punch cannot be in the future.");
+        if (localDate(toAbs(at)) < emp["hired_s"]) throw fail(400, "validation_error", "Invalid request: the punch is before the hire date.");
+        const sec = Math.floor(at.getTime() / 1000);
+        const key = `${sec}|${a.direction}`;
+        const [dup] = await tx.query(`SELECT 1 FROM time_log l WHERE l.employee_id = $1 AND l.punched_at = $2 AND l.direction = $3 AND ${LIVE("l")}`, [emp["id"], new Date(sec * 1000), a.direction]);
+        if (seen.has(key) || dup) throw fail(409, "duplicate_punch", `There is already ${a.direction === "in" ? "an in" : "an out"} punch at that time.`);
+        seen.add(key);
+        const id = newId();
+        await tx.query(
+          `INSERT INTO time_log (id, tenant_id, employee_id, punched_at, direction, source, source_hash, created_by) VALUES ($1,$2,$3,$4,$5,'manual',$6,$7)`,
+          [id, tenantId, emp["id"], new Date(sec * 1000), a.direction, sha(`manual|${id}`), principal.userId],
+        );
+        added.push(id);
+        note(at);
+      }
+      for (const id of voids) {
+        if (!isUuid(id)) throw notFound("Punch");
+        const [row] = await tx.query(`SELECT l.punched_at, ${LIVE("l")} AS live FROM time_log l WHERE l.id = $1 AND l.employee_id = $2`, [id, emp["id"]]);
+        if (!row) throw notFound("Punch");
+        if (!row["live"]) throw fail(409, "already_removed", "That punch has already been removed.");
+        await tx.query(`INSERT INTO time_log_void (id, tenant_id, time_log_id, employee_id, reason, created_by) VALUES ($1,$2,$3,$4,$5,$6)`, [newId(), tenantId, id, emp["id"], v.reason, principal.userId]);
+        note(row["punched_at"] as Date);
+      }
+      const oldest = addDaysTo(today, -policy.hrPunchMaxDaysBack);
+      for (const t of touched) {
+        if (t.date < oldest) throw fail(409, "too_old", `HR can fix a day up to ${policy.hrPunchMaxDaysBack} days back. Change the limit in Company settings > HR policy.`);
+      }
+      // a punch in the morning may belong to the night shift that began the day before
+      const dates = [...new Set(touched.flatMap((t) => (t.early ? [t.date, addDaysTo(t.date, -1)] : [t.date])))];
+      const locked = await tx.query(`SELECT to_char(work_date,'YYYY-MM-DD') AS d FROM attendance_day WHERE employee_id = $1 AND work_date = ANY($2::date[]) AND locked_at IS NOT NULL`, [emp["id"], dates]);
+      const lockedOwn = locked.filter((r) => touched.some((t) => r["d"] === t.date || (t.early && r["d"] === addDaysTo(t.date, -1))));
+      if (lockedOwn.length > 0) throw fail(409, "day_locked", `Payroll has locked ${lockedOwn.map((r) => r["d"]).join(", ")}, so its punches cannot change.`);
+      const sorted = touched.map((t) => t.date).sort();
+      const recompute = await this.computeRange(tx, tenantId, emp, addDaysTo(sorted[0]!, -1), addDaysTo(sorted[sorted.length - 1]!, 1), today);
+      await recordAudit(tx, {
+        tenantId, action: "time_log.hr_fix", entity: "employee", entityId: employeeId, actorUserId: principal.userId,
+        after: { reason: v.reason, added: added.length, voided: voids.length, days: dates }, occurredAt: now,
+      });
+      return { added, voided: voids, recompute };
+    });
   }
 
   async recompute(tenantId: string, principal: Principal, employeeId: string, o: { from?: unknown; to?: unknown }): Promise<RecomputeResult> {
@@ -1256,7 +1344,7 @@ export class AttendanceService {
           WHERE e.deleted_at IS NULL AND e.status IN ('active','on_leave') AND (
                 EXISTS (SELECT 1 FROM shift_assignment a WHERE a.employee_id = e.id AND a.deleted_at IS NULL AND daterange(a.effective_from, a.effective_to, '[]') && daterange($1::date, $2::date, '[]'))
              OR EXISTS (SELECT 1 FROM roster_entry r WHERE r.employee_id = e.id AND r.deleted_at IS NULL AND r.work_date BETWEEN $1::date AND $2::date)
-             OR EXISTS (SELECT 1 FROM time_log t WHERE t.employee_id = e.id AND t.punched_at >= $3 AND t.punched_at < $4))
+             OR EXISTS (SELECT 1 FROM time_log t WHERE t.employee_id = e.id AND t.punched_at >= $3 AND t.punched_at < $4 AND ${LIVE("t")}))
           ORDER BY e.id`,
         [yesterday, today, fromAbs(absMinute(addDaysTo(yesterday, -1), 0)), fromAbs(absMinute(addDaysTo(today, 2), 0))],
       );
@@ -1314,8 +1402,32 @@ export class AttendanceService {
     });
   }
 
+  /**
+   * Which approval a person's punch correction follows (D343): the usual one, or the HR one when the company routes their employment type to HR
+   * (OJT trainees by default, set in Company settings > HR policy). The HR approval is created on first use when the company has none yet, so
+   * the setting works without anyone setting up a workflow first; HR can then edit its steps like any other.
+   */
+  private async correctionKey(tenantId: string, principal: Principal): Promise<string> {
+    const viaHr = await this.d.db.withTenant(tenantId, async (tx) => {
+      const policy = await hrPolicyIn(tx);
+      if (policy.correctionHrTypes.length === 0) return false;
+      const [m] = await tx.query(
+        `SELECT m.employment_type FROM employee e JOIN employment m ON m.employee_id = e.id AND ${CURRENT_EMPLOYMENT("m", "$2")} WHERE e.user_id = $1 AND e.deleted_at IS NULL`,
+        [principal.userId, this.today()],
+      );
+      return m !== undefined && policy.correctionHrTypes.includes(m["employment_type"]);
+    });
+    if (!viaHr) return "attendance_correction";
+    if (!(await this.d.workflow.listDefinitions(tenantId, CORRECTION_HR_KEY)).some((x) => x.status === "published")) {
+      const draft = await this.d.workflow.createDefinition(tenantId, principal.userId, DEFAULT_WORKFLOWS[CORRECTION_HR_KEY]);
+      await this.d.workflow.publish(tenantId, principal.userId, draft.id);
+    }
+    return CORRECTION_HR_KEY;
+  }
+
   async requestCorrection(tenantId: string, principal: Principal, input: unknown): Promise<CorrectionView> {
     this.anyone(principal, tenantId);
+    const flowKey = await this.correctionKey(tenantId, principal);
     return this.d.db.withTenant(tenantId, async (tx) => {
       const emp = await this.ownEmployee(tx, principal, "attendance.request");
       const v = parseWith(corrInput, input);
@@ -1325,12 +1437,12 @@ export class AttendanceService {
       if (Math.abs(daysBetween(v.workDate, localDate(toAbs(at)))) > 1) throw fail(400, "validation_error", "Invalid request: the corrected time must be on the work date or the day either side of it.");
       if (at.getTime() > this.d.clock.now().getTime() + 60_000) throw fail(400, "validation_error", "Invalid request: the corrected time is in the future.");
       if (v.workDate < emp["hired_s"]) throw fail(400, "validation_error", "Invalid request: the date is before the hire date.");
-      await this.needWorkflow(tx, "attendance_correction");
+      await this.needWorkflow(tx, flowKey);
       const id = newId();
       await tx.query(`INSERT INTO attendance_correction (id, tenant_id, employee_id, work_date, direction, corrected_at, reason, created_by) VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8)`, [id, tenantId, emp["id"], v.workDate, v.direction, at, v.reason, principal.userId]);
-      const inst = await this.d.workflow.submit(tx, { tenantId, definitionKey: "attendance_correction", entityType: "attendance_correction", entityId: id, requesterUserId: principal.userId, payload: { workDate: v.workDate, direction: v.direction, employeeId: emp["id"] } });
+      const inst = await this.d.workflow.submit(tx, { tenantId, definitionKey: flowKey, entityType: "attendance_correction", entityId: id, requesterUserId: principal.userId, payload: { workDate: v.workDate, direction: v.direction, employeeId: emp["id"] } });
       await tx.query(`UPDATE attendance_correction SET workflow_instance_id = $2 WHERE id = $1`, [id, inst.id]);
-      await recordAudit(tx, { tenantId, action: "attendance_correction.create", entity: "attendance_correction", entityId: id, actorUserId: principal.userId, after: { workDate: v.workDate, direction: v.direction }, occurredAt: this.d.clock.now() });
+      await recordAudit(tx, { tenantId, action: "attendance_correction.create", entity: "attendance_correction", entityId: id, actorUserId: principal.userId, after: { workDate: v.workDate, direction: v.direction, approval: flowKey }, occurredAt: this.d.clock.now() });
       return corrView((await tx.query(`${CORR_SQL} WHERE c.id = $1`, [id]))[0]!);
     });
   }

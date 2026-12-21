@@ -24,6 +24,8 @@ interface LeaveType {
   earnedFromOvertime?: boolean;
   /** D336: the unused balance is paid out in final pay. */
   convertOnSeparation?: boolean;
+  /** D344 */
+  convertTaxable?: boolean;
   /** D338: late filing threshold and limit, in days after the leave began; null = company default / no limit. */
   lateAfterDays?: number | null;
   lateMaxDays?: number | null;
@@ -37,6 +39,11 @@ interface Policy {
   daysPerPeriod: string | null;
   accrueFrom: string;
   minTenureMonths: number;
+  /** D342 */
+  priority?: number;
+  employmentTypes?: string[] | null;
+  sexes?: string[] | null;
+  daysRuleKey?: string | null;
   carryOverMaxDays: string | null;
   maxNegativeDays: string;
   /** D340 */
@@ -80,6 +87,7 @@ interface Holiday {
   date: string;
   name: string;
   dayType: string;
+  source?: string | null;
 }
 interface Balance {
   leaveTypeId: string;
@@ -137,6 +145,9 @@ export function LeaveSetupPage({ me }: { me: Me }) {
   const [dialog, setDialog] = useState<"type" | "policy" | "holiday" | null>(null);
   const [editing, setEditing] = useState<LeaveType | null>(null);
   const [removing, setRemoving] = useState<Holiday | null>(null);
+  const [editingPolicy, setEditingPolicy] = useState<Policy | null>(null);
+  const [editingHoliday, setEditingHoliday] = useState<Holiday | null>(null);
+  const [removingPolicy, setRemovingPolicy] = useState<Policy | null>(null);
   const restNow = useLoad(() => request<{ restDays: number[]; isDefault: boolean }>("GET", "/v1/leave/rest-days"), []);
   const [rest, setRest] = useState<number[]>([0, 6]);
   useEffect(() => {
@@ -215,12 +226,13 @@ export function LeaveSetupPage({ me }: { me: Me }) {
                 <th scope="col">From</th>
                 <th scope="col">Carry-over limit</th>
                 <th scope="col">Use it / cash it</th>
+                {canManage ? <th scope="col">Actions</th> : null}
               </tr>
             </thead>
             <tbody>
               {policies.data.items.length === 0 ? (
                 <tr>
-                  <td colSpan={7}>No policies yet.</td>
+                  <td colSpan={canManage ? 8 : 7}>No policies yet.</td>
                 </tr>
               ) : (
                 policies.data.items.map((p) => (
@@ -232,6 +244,12 @@ export function LeaveSetupPage({ me }: { me: Me }) {
                     <td>{fmtDate(p.accrueFrom)}</td>
                     <td>{p.carryOverMaxDays ?? "None set"}</td>
                     <td>{yearEndText(p) || "None set"}</td>
+                    {canManage ? (
+                      <td>
+                        <IconAction icon="edit" tip="Change" label={`Change ${p.name}`} onClick={() => setEditingPolicy(p)} />
+                        <IconAction icon="trash" tip="Remove" label={`Remove ${p.name}`} onClick={() => setRemovingPolicy(p)} danger />
+                      </td>
+                    ) : null}
                   </tr>
                 ))
               )}
@@ -269,6 +287,7 @@ export function LeaveSetupPage({ me }: { me: Me }) {
                     <td>{DAY_KINDS.find((k) => k.value === h.dayType)?.label ?? h.dayType}</td>
                     {canManage ? (
                       <td>
+                        <IconAction icon="edit" tip="Change" label={`Change ${h.name}`} onClick={() => setEditingHoliday(h)} />
                         <IconAction icon="trash" tip="Remove" label={`Remove ${h.name}`} onClick={() => setRemoving(h)} danger />
                       </td>
                     ) : null}
@@ -312,7 +331,32 @@ export function LeaveSetupPage({ me }: { me: Me }) {
         />
       ) : null}
       {dialog === "policy" && types.data ? <PolicyDialog types={types.data.items} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); policies.reload(); }} /> : null}
+      {editingPolicy && types.data ? <PolicyDialog policy={editingPolicy} types={types.data.items} onClose={() => setEditingPolicy(null)} onSaved={() => { setEditingPolicy(null); policies.reload(); }} /> : null}
+      {removingPolicy ? (
+        <Confirm
+          title="Remove leave policy?"
+          confirmLabel="Remove policy"
+          busy={removeAct.busy}
+          error={removeAct.error}
+          onCancel={() => setRemovingPolicy(null)}
+          onConfirm={async () => {
+            const ok = await removeAct.run(async () => {
+              await request("DELETE", `/v1/leave/policies/${removingPolicy.id}`);
+              return true;
+            });
+            if (ok) {
+              setRemovingPolicy(null);
+              policies.reload();
+            }
+          }}
+        >
+          <p>
+            {removingPolicy.name} will stop applying from now on. Balances and the days already earned stay as they are. People it covered earn nothing more under it unless another policy fits them.
+          </p>
+        </Confirm>
+      ) : null}
       {dialog === "holiday" ? <HolidayDialog onClose={() => setDialog(null)} onSaved={() => { setDialog(null); holidays.reload(); }} /> : null}
+      {editingHoliday ? <HolidayDialog holiday={editingHoliday} onClose={() => setEditingHoliday(null)} onSaved={() => { setEditingHoliday(null); holidays.reload(); }} /> : null}
       {removing ? (
         <Confirm
           title="Remove holiday?"
@@ -355,12 +399,12 @@ const UNITS = [
 ];
 
 function TypeDialog({ hasOffset, onClose, onSaved }: { hasOffset: boolean; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ code: "", name: "", dayCount: "working", unit: "days", half: false, doc: "off", after: "", offset: false, cash: false, lateAfter: "", lateMax: "" });
+  const [f, setF] = useState({ code: "", name: "", dayCount: "working", unit: "days", half: false, doc: "off", after: "", offset: false, cash: false, taxable: true, lateAfter: "", lateMax: "" });
   const act = useAction();
   async function save() {
     const r = await act.run(() =>
       request("POST", "/v1/leave/types", {
-        code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, unit: f.unit, allowHalfDay: f.half, attachment: f.doc, ...(f.doc === "required" && f.after.trim() ? { attachmentAfter: f.after.trim() } : {}), ...(f.offset ? { earnedFromOvertime: true } : {}), ...(f.cash ? { convertOnSeparation: true } : {}),
+        code: f.code.trim().toUpperCase(), name: f.name.trim(), dayCount: f.dayCount, unit: f.unit, allowHalfDay: f.half, attachment: f.doc, ...(f.doc === "required" && f.after.trim() ? { attachmentAfter: f.after.trim() } : {}), ...(f.offset ? { earnedFromOvertime: true } : {}), ...(f.cash ? { convertOnSeparation: true } : {}), ...(f.taxable ? {} : { convertTaxable: false }),
         ...(f.lateAfter.trim() ? { lateAfterDays: Number(f.lateAfter) } : {}), ...(f.lateMax.trim() ? { lateMaxDays: Number(f.lateMax) } : {}),
       }),
     );
@@ -388,6 +432,11 @@ function TypeDialog({ hasOffset, onClose, onSaved }: { hasOffset: boolean; onClo
           Pay out the unused balance when the person leaves
         </label>
         <p className="hint">In final pay, what is left of this leave is paid at the person's daily rate (hourly for leave counted in hours). Service incentive leave must be; others follow your policy.</p>
+        <label className="check">
+          <input type="checkbox" checked={f.taxable} onChange={(e) => setF({ ...f, taxable: e.target.checked })} />
+          Leave paid in cash is taxable income
+        </label>
+        <p className="hint">Applies to cash paid at separation and at year end. Ticked until your payroll specialist says otherwise; a run already computed keeps the setting it was computed with.</p>
         <TextField label="Counts as filed late after (days)" value={f.lateAfter} onChange={(v) => setF({ ...f, lateAfter: v })} inputMode="numeric" hint="Days after the leave began. Empty: the company default in HR policy. Late requests are marked for the approver." />
         <TextField label="Refuse late filing after (days)" value={f.lateMax} onChange={(v) => setF({ ...f, lateMax: v })} inputMode="numeric" hint="Empty: late filing is always allowed, with approval." />
         <ErrorNote error={act.error} />
@@ -406,7 +455,7 @@ function TypeDialog({ hasOffset, onClose, onSaved }: { hasOffset: boolean; onClo
 
 /** Change a type's name and switches, and switch it between days and hours with every balance converted (D270). */
 function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveType; otherOffset: LeaveType | null; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ name: type.name, half: type.allowHalfDay, doc: modeOf(type) as string, after: type.attachmentAfter ? String(Number(type.attachmentAfter)) : "", active: type.active !== false, offset: type.earnedFromOvertime === true, cash: type.convertOnSeparation === true, lateAfter: type.lateAfterDays == null ? "" : String(type.lateAfterDays), lateMax: type.lateMaxDays == null ? "" : String(type.lateMaxDays) });
+  const [f, setF] = useState({ name: type.name, half: type.allowHalfDay, doc: modeOf(type) as string, after: type.attachmentAfter ? String(Number(type.attachmentAfter)) : "", active: type.active !== false, offset: type.earnedFromOvertime === true, cash: type.convertOnSeparation === true, taxable: type.convertTaxable !== false, lateAfter: type.lateAfterDays == null ? "" : String(type.lateAfterDays), lateMax: type.lateMaxDays == null ? "" : String(type.lateMaxDays) });
   const [conv, setConv] = useState({ hoursPerDay: "8", reason: "" });
   const act = useAction();
   const unitAct = useAction();
@@ -422,6 +471,7 @@ function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveTy
     if (f.active !== (type.active !== false)) body["active"] = f.active;
     if (f.offset !== (type.earnedFromOvertime === true)) body["earnedFromOvertime"] = f.offset;
     if (f.cash !== (type.convertOnSeparation === true)) body["convertOnSeparation"] = f.cash;
+    if (f.taxable !== (type.convertTaxable !== false)) body["convertTaxable"] = f.taxable;
     const lateNow = f.lateAfter.trim() ? Number(f.lateAfter) : null;
     if (lateNow !== (type.lateAfterDays ?? null)) body["lateAfterDays"] = lateNow;
     const maxNow = f.lateMax.trim() ? Number(f.lateMax) : null;
@@ -457,6 +507,11 @@ function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveTy
           Pay out the unused balance when the person leaves
         </label>
         <p className="hint">In final pay, what is left of this leave is paid at the person's daily rate (hourly for leave counted in hours). Service incentive leave must be; others follow your policy.</p>
+        <label className="check">
+          <input type="checkbox" checked={f.taxable} onChange={(e) => setF({ ...f, taxable: e.target.checked })} />
+          Leave paid in cash is taxable income
+        </label>
+        <p className="hint">Applies to cash paid at separation and at year end. Ticked until your payroll specialist says otherwise; a run already computed keeps the setting it was computed with.</p>
         <TextField label="Counts as filed late after (days)" value={f.lateAfter} onChange={(v) => setF({ ...f, lateAfter: v })} inputMode="numeric" hint="Days after the leave began. Empty: the company default in HR policy. Late requests are marked for the approver." />
         <TextField label="Refuse late filing after (days)" value={f.lateMax} onChange={(v) => setF({ ...f, lateMax: v })} inputMode="numeric" hint="Empty: late filing is always allowed, with approval." />
         <ErrorNote error={act.error} />
@@ -486,39 +541,87 @@ function EditTypeDialog({ type, otherOffset, onClose, onSaved }: { type: LeaveTy
   );
 }
 
-function PolicyDialog({ types, onClose, onSaved }: { types: LeaveType[]; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ leaveTypeId: types[0]?.id ?? "", name: "", schedule: "monthly", days: "", from: todayIso().slice(0, 4) + "-01-01", tenure: "", carry: "", negative: "", minUse: "", minAction: "remind", convMax: "", convMode: "automatic" });
+const EMPLOYMENT_TYPES = ["regular", "probationary", "project", "casual", "contractual", "ojt"];
+const SEX_OPTIONS = [{ v: "F", label: "Women" }, { v: "M", label: "Men" }];
+
+/** Adds a leave policy, or changes one (D342): the leave type stays; every other setting can change and an emptied optional one is cleared. */
+function PolicyDialog({ types, policy, onClose, onSaved }: { types: LeaveType[]; policy?: Policy; onClose: () => void; onSaved: () => void }) {
+  const editing = policy !== undefined;
+  const [f, setF] = useState({
+    leaveTypeId: policy?.leaveTypeId ?? types[0]?.id ?? "", name: policy?.name ?? "", schedule: policy?.schedule ?? "monthly", days: policy?.daysPerPeriod ?? "",
+    from: policy?.accrueFrom ?? todayIso().slice(0, 4) + "-01-01", tenure: policy?.minTenureMonths ? String(policy.minTenureMonths) : "", carry: policy?.carryOverMaxDays ?? "",
+    negative: policy && Number(policy.maxNegativeDays) !== 0 ? policy.maxNegativeDays : "", minUse: policy?.minUseDays ?? "", minAction: policy?.minUseAction ?? "remind",
+    convMax: policy?.convertMaxDays ?? "", convMode: policy?.convertMode ?? "automatic", priority: policy?.priority ? String(policy.priority) : "",
+  });
+  const [empTypes, setEmpTypes] = useState<string[]>(policy?.employmentTypes ?? []);
+  const [sexes, setSexes] = useState<string[]>(policy?.sexes ?? []);
+  const fromRule = Boolean(policy?.daysRuleKey);
   const act = useAction();
   const set = (k: keyof typeof f) => (v: string) => setF((s) => ({ ...s, [k]: v }));
+  const toggle = (list: string[], setList: (l: string[]) => void, v: string) => setList(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   async function save() {
-    const body: Record<string, unknown> = { leaveTypeId: f.leaveTypeId, name: f.name.trim(), schedule: f.schedule, daysPerPeriod: f.days.trim(), accrueFrom: f.from };
-    if (f.tenure.trim()) body["minTenureMonths"] = Number(f.tenure);
-    if (f.carry.trim()) body["carryOverMaxDays"] = f.carry.trim();
-    if (f.negative.trim()) body["maxNegativeDays"] = f.negative.trim();
-    if (f.minUse.trim()) {
-      body["minUseDays"] = f.minUse.trim();
-      body["minUseAction"] = f.minAction;
-    }
-    if (f.convMax.trim()) {
-      body["convertMaxDays"] = f.convMax.trim();
-      body["convertMode"] = f.convMode;
-    }
-    const r = await act.run(() => request("POST", "/v1/leave/policies", body));
+    // when editing, an emptied optional box is sent as null so the setting is cleared; when adding it is left out
+    const opt = <T,>(v: T | null): T | null | undefined => (v === null && !editing ? undefined : v);
+    const body: Record<string, unknown> = { name: f.name.trim(), schedule: f.schedule, accrueFrom: f.from };
+    if (!editing) body["leaveTypeId"] = f.leaveTypeId;
+    if (!fromRule) body["daysPerPeriod"] = f.days.trim();
+    const put = (k: string, v: unknown) => { const o = opt(v as never); if (o !== undefined) body[k] = o; };
+    put("minTenureMonths", f.tenure.trim() ? Number(f.tenure) : editing ? 0 : undefined);
+    put("priority", f.priority.trim() ? Number(f.priority) : editing ? 0 : undefined);
+    put("employmentTypes", empTypes.length > 0 ? empTypes : null);
+    put("sexes", sexes.length > 0 ? sexes : null);
+    put("carryOverMaxDays", f.carry.trim() || null);
+    if (!f.carry.trim() && editing) body["carryOverExpiryMonths"] = null;
+    put("maxNegativeDays", f.negative.trim() || (editing ? "0" : null));
+    put("minUseDays", f.minUse.trim() || null);
+    put("convertMaxDays", f.convMax.trim() || null);
+    if (f.minUse.trim()) body["minUseAction"] = f.minAction; else if (editing) body["minUseAction"] = "remind";
+    if (f.convMax.trim()) body["convertMode"] = f.convMode; else if (editing) body["convertMode"] = "automatic";
+    const r = await act.run(() => request(editing ? "PATCH" : "POST", editing ? `/v1/leave/policies/${policy.id}` : "/v1/leave/policies", body));
     if (r !== undefined) onSaved();
   }
+  const unit = types.find((t) => t.id === f.leaveTypeId)?.unit;
+  const title = editing ? "Change leave policy" : "Add leave policy";
   return (
-    <Dialog title="Add leave policy" onClose={onClose}>
-      <Form label="Add leave policy" onSubmit={save}>
-        <SelectField label="Leave type" value={f.leaveTypeId} onChange={set("leaveTypeId")} options={types.map((t) => ({ value: t.id, label: `${t.name} (${t.code})` }))} />
+    <Dialog title={title} onClose={onClose}>
+      <Form label={title} onSubmit={save}>
+        {editing ? (
+          <p className="muted">Leave type: {types.find((t) => t.id === f.leaveTypeId)?.name ?? ""}. Days already earned stay as they are; the changes apply to the periods not yet earned.</p>
+        ) : (
+          <SelectField label="Leave type" value={f.leaveTypeId} onChange={set("leaveTypeId")} options={types.map((t) => ({ value: t.id, label: `${t.name} (${t.code})` }))} />
+        )}
         <TextField label="Policy name" value={f.name} onChange={set("name")} required autoComplete="off" />
         <SelectField label="Schedule" value={f.schedule} onChange={set("schedule")} options={SCHEDULES} />
-        <TextField
-          label={types.find((t) => t.id === f.leaveTypeId)?.unit === "hours" ? "Hours per period" : "Days per period"}
-          value={f.days} onChange={set("days")} inputMode="decimal" required
-          hint={types.find((t) => t.id === f.leaveTypeId)?.unit === "hours" ? "This type is counted in hours: for example 40 for the whole year" : "For example 1.25 a month, or 15 for the whole year"}
-        />
+        {fromRule ? (
+          <p className="muted">The amount comes from the rule "{policy?.daysRuleKey}".</p>
+        ) : (
+          <TextField
+            label={unit === "hours" ? "Hours per period" : "Days per period"}
+            value={f.days} onChange={set("days")} inputMode="decimal" required
+            hint={unit === "hours" ? "This type is counted in hours: for example 40 for the whole year" : "For example 1.25 a month, or 15 for the whole year"}
+          />
+        )}
         <TextField label="Accrue from" type="date" value={f.from} onChange={set("from")} required />
         <TextField label="Minimum months of service (optional)" value={f.tenure} onChange={set("tenure")} inputMode="numeric" />
+        <fieldset>
+          <legend>Applies to employment types (none ticked: everyone)</legend>
+          {EMPLOYMENT_TYPES.map((t) => (
+            <label key={t} className="check">
+              <input type="checkbox" checked={empTypes.includes(t)} onChange={() => toggle(empTypes, setEmpTypes, t)} />
+              {statusLabel(t)}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset>
+          <legend>Applies to (none ticked: everyone)</legend>
+          {SEX_OPTIONS.map((o) => (
+            <label key={o.v} className="check">
+              <input type="checkbox" checked={sexes.includes(o.v)} onChange={() => toggle(sexes, setSexes, o.v)} />
+              {o.label}
+            </label>
+          ))}
+        </fieldset>
+        <TextField label="Priority (optional)" value={f.priority} onChange={set("priority")} inputMode="numeric" hint="Where several policies fit one person, the highest number wins." />
         <TextField label="Carry-over limit in days (optional)" value={f.carry} onChange={set("carry")} inputMode="decimal" />
         <TextField label="Largest negative balance in days (optional)" value={f.negative} onChange={set("negative")} inputMode="decimal" />
         <TextField label="Days that must be used in the year (optional)" value={f.minUse} onChange={set("minUse")} inputMode="decimal" hint="For example 5 of a 10-day grant. HR and the person are reminded before the year ends." />
@@ -531,8 +634,8 @@ function PolicyDialog({ types, onClose, onSaved }: { types: LeaveType[]; onClose
         ) : null}
         <ErrorNote error={act.error} />
         <div className="row">
-          <button type="submit" className="primary" disabled={act.busy || !f.name.trim() || !f.days.trim()}>
-            {act.busy ? "Saving…" : "Add policy"}
+          <button type="submit" className="primary" disabled={act.busy || !f.name.trim() || (!fromRule && !f.days.trim())}>
+            {act.busy ? "Saving…" : editing ? "Save changes" : "Add policy"}
           </button>
           <button type="button" onClick={onClose}>
             Cancel
@@ -655,16 +758,20 @@ function ElectionCard({ types, policies }: { types: LeaveType[]; policies: Polic
   );
 }
 
-function HolidayDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ date: "", name: "", dayType: "regular_holiday", source: "" });
+function HolidayDialog({ holiday, onClose, onSaved }: { holiday?: Holiday; onClose: () => void; onSaved: () => void }) {
+  const editing = holiday !== undefined;
+  const [f, setF] = useState({ date: holiday?.date ?? "", name: holiday?.name ?? "", dayType: holiday?.dayType ?? "regular_holiday", source: holiday?.source ?? "" });
   const act = useAction();
   async function save() {
-    const r = await act.run(() => request("POST", "/v1/leave/holidays", { date: f.date, name: f.name.trim(), dayType: f.dayType, ...(f.source.trim() ? { source: f.source.trim() } : {}) }));
+    // when changing, an emptied source is sent as null so it is cleared
+    const r = await act.run(() => editing
+      ? request("PATCH", `/v1/leave/holidays/${holiday.id}`, { date: f.date, name: f.name.trim(), dayType: f.dayType, source: f.source.trim() || null })
+      : request("POST", "/v1/leave/holidays", { date: f.date, name: f.name.trim(), dayType: f.dayType, ...(f.source.trim() ? { source: f.source.trim() } : {}) }));
     if (r !== undefined) onSaved();
   }
   return (
-    <Dialog title="Add holiday" onClose={onClose}>
-      <Form label="Add holiday" onSubmit={save}>
+    <Dialog title={editing ? "Change holiday" : "Add holiday"} onClose={onClose}>
+      <Form label={editing ? "Change holiday" : "Add holiday"} onSubmit={save}>
         <TextField label="Date" type="date" value={f.date} onChange={(v) => setF({ ...f, date: v })} required />
         <TextField label="Name" value={f.name} onChange={(v) => setF({ ...f, name: v })} required autoComplete="off" />
         <SelectField label="Kind" value={f.dayType} onChange={(v) => setF({ ...f, dayType: v })} options={DAY_KINDS} />
@@ -672,7 +779,7 @@ function HolidayDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
         <ErrorNote error={act.error} />
         <div className="row">
           <button type="submit" className="primary" disabled={act.busy || !f.date || !f.name.trim()}>
-            {act.busy ? "Saving…" : "Add holiday"}
+            {act.busy ? "Saving…" : editing ? "Save changes" : "Add holiday"}
           </button>
           <button type="button" onClick={onClose}>
             Cancel

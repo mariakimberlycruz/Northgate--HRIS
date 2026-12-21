@@ -54,6 +54,7 @@ const FLOW: Record<string, { label: string; field?: { name: string; unit: string
   leave_request: { label: "Leave", field: { name: "days", unit: "days" } },
   overtime_request: { label: "Overtime", field: { name: "minutes", unit: "minutes" } },
   attendance_correction: { label: "Punch correction" },
+  attendance_correction_hr: { label: "Punch correction (HR route)" },
   // D225: "days" is how many particular days are asked for (0 for a regular shift change)
   schedule_change: { label: "Schedule change", field: { name: "days", unit: "days" } },
 };

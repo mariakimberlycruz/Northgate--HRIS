@@ -14,20 +14,33 @@ interface Policy {
   minRestHours: string;
   leaveLateAfterDays: number;
   leaveMinUseReminderDays?: number;
+  leaveCashWaitDays?: number;
+  /** D343 */
+  correctionHrTypes?: string[];
+  hrPunchEntry?: boolean;
+  hrPunchMaxDaysBack?: number;
 }
+const TYPES: Array<{ value: string; label: string }> = [
+  { value: "regular", label: "Regular" },
+  { value: "probationary", label: "Probationary" },
+  { value: "project", label: "Project-based" },
+  { value: "casual", label: "Casual" },
+  { value: "contractual", label: "Contractual" },
+  { value: "ojt", label: "OJT trainee" },
+];
 
 /** The settings card (Company settings). HR changes it; others read it. */
 export function HrPolicyCard({ me }: { me: Me }) {
   const canManage = me.permissions.includes("employee.manage");
   const data = useLoad(() => request<Policy>("GET", "/v1/hr/policy"), []);
-  const [f, setF] = useState<{ months: string; days: string; rest: string; late: string; minUse: string } | null>(null);
+  const [f, setF] = useState<{ months: string; days: string; rest: string; late: string; minUse: string; cashWait: string; hrTypes: string[]; entry: boolean; back: string } | null>(null);
   const act = useAction();
   useEffect(() => {
-    if (data.data) setF({ months: String(data.data.probationMonths), days: String(data.data.probationReminderDays), rest: String(Number(data.data.minRestHours)), late: String(data.data.leaveLateAfterDays), minUse: String(data.data.leaveMinUseReminderDays ?? 60) });
+    if (data.data) setF({ months: String(data.data.probationMonths), days: String(data.data.probationReminderDays), rest: String(Number(data.data.minRestHours)), late: String(data.data.leaveLateAfterDays), minUse: String(data.data.leaveMinUseReminderDays ?? 60), cashWait: String(data.data.leaveCashWaitDays ?? 45), hrTypes: data.data.correctionHrTypes ?? ["ojt"], entry: data.data.hrPunchEntry ?? true, back: String(data.data.hrPunchMaxDaysBack ?? 62) });
   }, [data.data]);
   async function save() {
     if (!f) return;
-    const r = await act.run(() => request<Policy>("PUT", "/v1/hr/policy", { probationMonths: Number(f.months), probationReminderDays: Number(f.days), minRestHours: f.rest.trim(), leaveLateAfterDays: Number(f.late), leaveMinUseReminderDays: Number(f.minUse) }), "Saved.");
+    const r = await act.run(() => request<Policy>("PUT", "/v1/hr/policy", { probationMonths: Number(f.months), probationReminderDays: Number(f.days), minRestHours: f.rest.trim(), leaveLateAfterDays: Number(f.late), leaveMinUseReminderDays: Number(f.minUse), leaveCashWaitDays: Number(f.cashWait), correctionHrTypes: f.hrTypes, hrPunchEntry: f.entry, hrPunchMaxDaysBack: Number(f.back) }), "Saved.");
     if (r) data.reload();
   }
   return (
@@ -40,6 +53,20 @@ export function HrPolicyCard({ me }: { me: Me }) {
           <TextField label="Minimum rest between shifts (hours)" value={f.rest} onChange={(v) => setF({ ...f, rest: v })} inputMode="decimal" hint="The schedule warns when a person's next shift starts sooner, or overlaps. 0 switches it off." />
           <TextField label="Leave counts as filed late after (days)" value={f.late} onChange={(v) => setF({ ...f, late: v })} inputMode="numeric" hint="Days after the leave began. 0: anything filed after it began. Each leave type can set its own." />
           <TextField label="Remind about leave still to be used (days before 31 December)" value={f.minUse} onChange={(v) => setF({ ...f, minUse: v })} inputMode="numeric" hint="For leave policies that require days to be used: the person and HR are told once, this many days before the year ends. 0 switches it off." />
+          <TextField label="Leave expiry waits for the year-closing payroll (days after 1 January)" value={f.cashWait} onChange={(v) => setF({ ...f, cashWait: v })} inputMode="numeric" hint="For leave that is paid in cash at year end: unused days are not forfeited or expired until the payroll run that closes the year is locked, or this many days have passed. 0 does not wait." />
+          <fieldset>
+            <legend>Punch corrections that go to HR</legend>
+            <p className="hint">People of these employment types send their punch corrections to HR instead of their manager (OJT trainees by default). Leave all unticked to use the usual approval for everyone. HR can edit the steps under Workflows, as "Punch correction (HR route)".</p>
+            {TYPES.map((t) => (
+              <label key={t.value}>
+                <input type="checkbox" checked={f.hrTypes.includes(t.value)} disabled={!canManage} onChange={(e) => setF({ ...f, hrTypes: e.target.checked ? [...f.hrTypes, t.value] : f.hrTypes.filter((x) => x !== t.value) })} /> {t.label}
+              </label>
+            ))}
+          </fieldset>
+          <label>
+            <input type="checkbox" checked={f.entry} disabled={!canManage} onChange={(e) => setF({ ...f, entry: e.target.checked })} /> HR can enter and remove punches directly on a time card
+          </label>
+          <TextField label="How far back HR can fix a day (days)" value={f.back} onChange={(v) => setF({ ...f, back: v })} inputMode="numeric" hint="From 1 to 366. A day payroll has locked can never be changed." />
           <ErrorNote error={act.error} />
           {act.done ? <p role="status">{act.done}</p> : null}
           {canManage ? (

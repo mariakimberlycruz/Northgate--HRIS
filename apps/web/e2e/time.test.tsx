@@ -72,6 +72,26 @@ describe("HR: leave setup", () => {
     await expectAccessible(p, "Leave setup");
   });
 
+  it("a holiday can be changed, and a leave type's cash tax setting is saved (D344)", async () => {
+    await p.click(p.button("Change Christmas Day"));
+    expect(p.host.querySelector("[role='dialog']")?.textContent).toContain("Change holiday");
+    expect(await p.axe()).toEqual([]);
+    await p.type(p.field("Name"), "Christmas Day (moved)");
+    await p.click(p.button("Save changes"));
+    await p.waitFor(() => p.text().includes("Christmas Day (moved)"), "the new name");
+    await p.click(p.button("Change Christmas Day (moved)"));
+    await p.type(p.field("Name"), "Christmas Day");
+    await p.click(p.button("Save changes"));
+    await p.waitFor(() => !p.text().includes("(moved)"), "the name to go back");
+
+    await p.click(p.button("Change Vacation leave"));
+    expect(await p.axe()).toEqual([]);
+    await p.click(p.field("Leave paid in cash is taxable income"));
+    await p.click(p.button("Save changes"));
+    await p.waitFor(() => !p.host.querySelector("[role='dialog']"), "the dialog to close");
+    expect((await ctx.admin.query(`SELECT convert_taxable FROM leave_type WHERE tenant_id = $1 AND code = 'VL'`, [W.T.tenantId])).rows[0].convert_taxable).toBe(false);
+  });
+
   it("removing a holiday asks first", async () => {
     await p.click(p.button("Remove Christmas Day"));
     expect(p.host.querySelector("[role='dialog']")?.textContent).toContain("Remove holiday");
@@ -81,6 +101,25 @@ describe("HR: leave setup", () => {
     await p.click(p.button("Remove Christmas Day"));
     await p.click(p.button("Remove holiday"));
     await p.waitFor(() => !p.text().includes("Christmas Day"), "the holiday to go");
+  });
+
+  it("a policy can be changed, and the change shows in the list and is saved (D342)", async () => {
+    await p.click(p.button("Change Vacation, everyone"));
+    expect(p.host.querySelector("[role='dialog']")?.textContent).toContain("Change leave policy");
+    expect(await p.axe()).toEqual([]);
+    expect(p.host.querySelector("[role='dialog']")?.textContent).not.toContain("Add policy");
+    await p.type(p.field("Policy name"), "Vacation, all staff");
+    await p.type(p.field("Carry-over limit in days (optional)"), "5");
+    await p.click(p.button("Save changes"));
+    await p.waitFor(() => p.text().includes("Vacation, all staff"), "the new name");
+    const row = (await ctx.admin.query(`SELECT name, carry_over_max_days::text AS c FROM leave_policy WHERE tenant_id = $1`, [W.T.tenantId])).rows[0];
+    expect(row).toMatchObject({ name: "Vacation, all staff", c: "5.00" });
+    // emptying an optional box clears it
+    await p.click(p.button("Change Vacation, all staff"));
+    await p.type(p.field("Carry-over limit in days (optional)"), "");
+    await p.click(p.button("Save changes"));
+    await p.waitFor(() => !p.host.querySelector("[role='dialog']"), "the dialog to close");
+    expect((await ctx.admin.query(`SELECT carry_over_max_days FROM leave_policy WHERE tenant_id = $1`, [W.T.tenantId])).rows[0].carry_over_max_days).toBeNull();
   });
 });
 

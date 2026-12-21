@@ -65,6 +65,20 @@ export class LeaveController {
     return this.s.leave.createPolicy(principal.tenantId, principal, body);
   }
 
+  /** Edits a policy: any setting but the leave type; null clears an optional one (D342). */
+  @Patch("policies/:id")
+  async updatePolicy(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.updatePolicy(principal.tenantId, principal, id, body);
+  }
+
+  /** Retires a policy; the ledger and past accruals stay (D342). */
+  @Delete("policies/:id")
+  async removePolicy(@Param("id") id: string, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.removePolicy(principal.tenantId, principal, id);
+  }
+
   /** Who still has leave to use before the year ends, per the policies that require some (D340). HR. */
   @Get("min-use")
   async minUse(@Query("year") year: string | undefined, @Query("onlyShort") onlyShort: string | undefined, @Query("asOf") asOf: string | undefined, @Req() req: HttpRequest) {
@@ -97,6 +111,13 @@ export class LeaveController {
   async addHoliday(@Body() body: unknown, @Req() req: HttpRequest) {
     const { principal } = authOf(req);
     return this.s.leave.addHoliday(principal.tenantId, principal, body);
+  }
+
+  /** Changes a holiday's date, name, kind or source (D344). */
+  @Patch("holidays/:id")
+  async updateHoliday(@Param("id") id: string, @Body() body: unknown, @Req() req: HttpRequest) {
+    const { principal } = authOf(req);
+    return this.s.leave.updateHoliday(principal.tenantId, principal, id, body);
   }
 
   @Delete("holidays/:id")

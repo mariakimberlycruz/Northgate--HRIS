@@ -896,7 +896,7 @@ export class BiometricDeviceService {
       // forgotten punch-out one evening does not turn the next morning's arrival into an out.
       const since = new Date(at.getTime() - ALTERNATE_WINDOW_MIN * 60_000);
       const [prev] = await tx.query(
-        `SELECT direction FROM time_log WHERE employee_id = $1 AND source = 'device' AND punched_at < $2 AND punched_at >= $3 ORDER BY punched_at DESC, created_at DESC LIMIT 1`,
+        `SELECT direction FROM time_log WHERE employee_id = $1 AND source = 'device' AND NOT EXISTS (SELECT 1 FROM time_log_void v WHERE v.time_log_id = time_log.id) AND punched_at < $2 AND punched_at >= $3 ORDER BY punched_at DESC, created_at DESC LIMIT 1`,
         [employeeId, at, since],
       );
       direction = prev && prev["direction"] === "in" ? "out" : "in";

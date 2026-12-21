@@ -74,6 +74,8 @@ interface LeaveConversion {
   name: string;
   unit: "days" | "hours";
   balance: string;
+  /** D344: whether the cash is taxable income (a setting of the leave type). */
+  taxable: boolean;
 }
 
 /** The days deductions are taken from, and whether they are taken in this run at all (D339). */
@@ -905,7 +907,8 @@ export class PayrollService {
       const cal = await this.calendarOf(tx, await this.groupRow(tx, run["pay_group_id"]), run["ps"], run["pe"]);
       await tx.query(
         `UPDATE payroll_run SET rule_snapshot = $2, country_pack_version = $3, computed_by = $4, updated_by = $4, period_month = $5, month_last = $6, month_start = $7::date,
-                deduction_timing = (SELECT deduction_timing FROM pay_group WHERE id = payroll_run.pay_group_id) WHERE id = $1`,
+                deduction_timing = (SELECT deduction_timing FROM pay_group WHERE id = payroll_run.pay_group_id),
+                conv_taxable = (SELECT COALESCE(jsonb_object_agg(id::text, false), '{}'::jsonb) FROM leave_type WHERE NOT convert_taxable AND deleted_at IS NULL) WHERE id = $1`,
         [runId, JSON.stringify(snapshot), packs.length > 0 ? packs.join(",") : null, principal.userId, cal.periodMonth, cal.monthLast, cal.monthStart],
       );
       const allowanceComps = (await tx.query(`SELECT code, name, taxable, sort_order, employment_types FROM pay_component WHERE active AND source = 'allowance' AND deleted_at IS NULL ORDER BY sort_order, code`)).map(
@@ -1323,7 +1326,7 @@ export class PayrollService {
         const rate = c.unit === "hours" ? wp.hourlyRate : wp.dailyRate;
         earn({
           code: "LEAVECONV", description: `Unused ${c.name} converted to cash (${qty.toFixed(2)} ${c.unit})`, kind: "earning", amount: round2(rate.times(qty)), quantity: qty, rate,
-          taxable: true, preTax: false, refType: "leave_type", refId: c.leaveTypeId,
+          taxable: c.taxable, preTax: false, refType: "leave_type", refId: c.leaveTypeId,
         });
       }
       if (separates) flags.push({ type: "final_pay", separatedOn: emp["sep_s"], message: "Final pay: every remaining loan installment, the 13th month balance, convertible leave and the year-end tax adjustment are in this run. Check before approving." });
@@ -1491,17 +1494,20 @@ export class PayrollService {
 
   /** Leave to pay in cash in this run: types converted at separation (D336), and per policy the unused days at year end (D340); a type in both is paid once, at separation. */
   private async allConversions(tx: Tx, tenantId: string, run: Row, emp: Row, employeeId: string, to: string, runId: string): Promise<LeaveConversion[]> {
-    const out = separatesIn(emp, run["ps"], run["pe"]) ? await this.leaveConversions(tx, employeeId, to, runId) : [];
+    // D344: whether the cash is taxable is a setting of the leave type, copied onto the run when it is computed (older runs: all taxable)
+    const notTaxable = (run["conv_taxable"] ?? {}) as Record<string, boolean>;
+    const taxable = (id: string): boolean => notTaxable[id] !== false;
+    const out = separatesIn(emp, run["ps"], run["pe"]) ? (await this.leaveConversions(tx, employeeId, to, runId)).map((c) => ({ ...c, taxable: taxable(c.leaveTypeId) })) : [];
     if (this.d.leave && this.yearClosing(run)) {
       const taken = new Set(out.map((c) => c.leaveTypeId));
       for (const c of await this.d.leave.yearEndConversions(tx, tenantId, employeeId, to, runId)) {
-        if (!taken.has(c.leaveTypeId)) out.push({ leaveTypeId: c.leaveTypeId, name: c.name, unit: c.unit, balance: c.days });
+        if (!taken.has(c.leaveTypeId)) out.push({ leaveTypeId: c.leaveTypeId, name: c.name, unit: c.unit, balance: c.days, taxable: taxable(c.leaveTypeId) });
       }
     }
     return out;
   }
 
-  private async leaveConversions(tx: Tx, employeeId: string, lastEmployed: string, runId: string): Promise<LeaveConversion[]> {
+  private async leaveConversions(tx: Tx, employeeId: string, lastEmployed: string, runId: string): Promise<Array<Omit<LeaveConversion, "taxable">>> {
     const rows = await tx.query(
       `SELECT t.id, t.name, t.unit, SUM(l.days) AS bal FROM leave_type t
          JOIN leave_ledger l ON l.leave_type_id = t.id AND l.employee_id = $1 AND l.effective_date <= $2::date AND NOT (l.ref_type = 'payroll_run' AND l.ref_id = $3::uuid)

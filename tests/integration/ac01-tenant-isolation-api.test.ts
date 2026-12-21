@@ -75,7 +75,7 @@ beforeAll(async () => {
   const bLeaveEmp = (await ctx.services.employees.create(B.tenantId, bOwnerP, employeeInput({ userId: bUser.userId }))).id as string;
   await ctx.services.leave.setupWorkflow(B.tenantId, bOwnerP);
   const bType = await ctx.services.leave.createType(B.tenantId, bOwnerP, { code: "VL", name: "Vacation", dayCount: "working", attachment: "optional" });
-  await ctx.services.leave.createPolicy(B.tenantId, bOwnerP, { leaveTypeId: bType.id, name: "p", schedule: "front_loaded", daysPerPeriod: "10", accrueFrom: "2030-01-01" });
+  const bPolicy = await ctx.services.leave.createPolicy(B.tenantId, bOwnerP, { leaveTypeId: bType.id, name: "p", schedule: "front_loaded", daysPerPeriod: "10", accrueFrom: "2030-01-01" });
   await ctx.services.leave.runDaily(B.tenantId, "2030-01-02");
   const bHoliday = await ctx.services.leave.addHoliday(B.tenantId, bOwnerP, { date: "2030-12-25", name: "B holiday", dayType: "regular_holiday" });
   const bUserP = await principalOf(ctx, B, bUser.userId);
@@ -85,6 +85,7 @@ beforeAll(async () => {
   targets["/v1/leave/holidays/{id}"] = bHoliday.id;
   targets["/v1/leave/files/{id}"] = bLeave.attachments[0]!.id;
   for (const p of ["", "/change-unit"]) targets[`/v1/leave/types/{id}${p}`] = bType.id;
+  targets["/v1/leave/policies/{id}"] = bPolicy.id;
   for (const p of ["", "/cancel", "/change-decision"]) targets[`/v1/leave/requests/{id}${p}`] = bLeave.id;
   for (const p of ["/balance", "/ledger", "/adjustments"]) targets[`/v1/leave/employees/{id}${p}`] = bLeaveEmp;
   // attendance objects that belong to tenant B: a shift assignment, an overtime request and a correction
@@ -93,7 +94,7 @@ beforeAll(async () => {
   await ctx.services.attendance.assignShift(B.tenantId, bOwnerP, bLeaveEmp, { shiftId: bShift.id, effectiveFrom: "2025-01-01" });
   const bOt = await ctx.services.attendance.requestOvertime(B.tenantId, bUserP, { workDate: "2025-03-03", minutes: 60 });
   const bCorr = await ctx.services.attendance.requestCorrection(B.tenantId, bUserP, { workDate: "2025-03-03", direction: "in", correctedAt: "2025-03-03T08:00:00+08:00", reason: "B" });
-  for (const p of ["/assignments", "/roster", "/punches", "/days", "/recompute"]) targets[`/v1/attendance/employees/{id}${p}`] = bLeaveEmp;
+  for (const p of ["/assignments", "/roster", "/punches", "/days", "/recompute", "/punch-fix", "/time-entries"]) targets[`/v1/attendance/employees/{id}${p}`] = bLeaveEmp;
   for (const p of ["/cancel", "/change-decision"]) targets[`/v1/attendance/overtime/{id}${p}`] = bOt.id;
   targets["/v1/attendance/corrections/{id}/cancel"] = bCorr.id;
   // a schedule change request of tenant B (D225), and the schedule of its employee

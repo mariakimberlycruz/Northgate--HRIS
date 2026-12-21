@@ -89,6 +89,8 @@ const typeInput = z
     earnedFromOvertime: z.boolean().optional(),
     /** D336: the unused balance is paid out in final pay when the person separates. */
     convertOnSeparation: z.boolean().optional(),
+    /** D344: whether leave paid out in cash counts as taxable income (default yes; the payroll specialist sets it). */
+    convertTaxable: z.boolean().optional(),
     /** D338: filed more than this many days after the leave began counts as late (empty: the company default); past the limit it is refused. */
     lateAfterDays: z.number().int().min(0).max(365).nullable().optional(),
     lateMaxDays: z.number().int().min(0).max(365).nullable().optional(),
@@ -104,6 +106,7 @@ const typeUpdateInput = z
     active: z.boolean().optional(),
     earnedFromOvertime: z.boolean().optional(),
     convertOnSeparation: z.boolean().optional(),
+    convertTaxable: z.boolean().optional(),
     lateAfterDays: z.number().int().min(0).max(365).nullable().optional(),
     lateMaxDays: z.number().int().min(0).max(365).nullable().optional(),
   })
@@ -142,6 +145,35 @@ const policyInput = z
     convertMode: z.enum(["automatic", "on_request"]).optional(),
   })
   .strict();
+const decStr = z.string().regex(/^\d{1,3}(\.\d{1,2})?$/);
+/** Editing a policy (D342): any setting except the leave type; a null clears an optional one. */
+const policyUpdateInput = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    priority: z.number().int().min(-1000).max(1000),
+    minTenureMonths: z.number().int().min(0).max(600),
+    employmentTypes: z.array(z.enum(["regular", "probationary", "project", "casual", "contractual", "ojt"])).min(1).nullable(),
+    sexes: z.array(z.enum(["M", "F"])).min(1).nullable(),
+    schedule: z.enum(["monthly", "anniversary", "front_loaded"]),
+    daysPerPeriod: positiveDays.nullable(),
+    daysRuleKey: z.string().max(80).nullable(),
+    accrueFrom: z.string(),
+    carryOverMaxDays: decStr.nullable(),
+    carryOverExpiryMonths: z.number().int().min(1).max(24).nullable(),
+    maxNegativeDays: decStr,
+    minUseDays: decStr.nullable(),
+    minUseAction: z.enum(["remind", "forfeit"]),
+    convertMaxDays: decStr.nullable(),
+    convertMode: z.enum(["automatic", "on_request"]),
+  })
+  .partial()
+  .strict();
+const POLICY_COLS: Record<string, string> = {
+  name: "name", priority: "priority", minTenureMonths: "min_tenure_months", employmentTypes: "employment_types", sexes: "sexes", schedule: "schedule",
+  daysPerPeriod: "days_per_period", daysRuleKey: "days_rule_key", accrueFrom: "accrue_from", carryOverMaxDays: "carry_over_max_days",
+  carryOverExpiryMonths: "carry_over_expiry_months", maxNegativeDays: "max_negative_days", minUseDays: "min_use_days", minUseAction: "min_use_action",
+  convertMaxDays: "convert_max_days", convertMode: "convert_mode",
+};
 const electionInput = z.object({ employeeId: z.string(), leaveTypeId: z.string(), year: z.number().int().min(2000).max(2200), days: z.string().regex(/^\d{1,3}(\.\d{1,2})?$/) }).strict();
 
 const requestInput = z
@@ -162,6 +194,10 @@ const requestInput = z
 
 const holidayInput = z
   .object({ date: z.string(), name: z.string().trim().min(1).max(100), dayType: z.enum(["regular_holiday", "special_nonworking", "special_working"]), source: z.string().trim().max(300).optional() })
+  .strict();
+const holidayUpdateInput = z
+  .object({ date: z.string(), name: z.string().trim().min(1).max(100), dayType: z.enum(["regular_holiday", "special_nonworking", "special_working"]), source: z.string().trim().max(300).nullable() })
+  .partial()
   .strict();
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -344,8 +380,8 @@ export class LeaveService {
       const attachment = modeAsked(v, "off") ?? "off";
       if (v.attachmentAfter != null && attachment !== "required") throw fail(400, "validation_error", "Invalid request: attachmentAfter only goes with a required attachment.");
       await tx.query(
-        `INSERT INTO leave_type (id, tenant_id, code, name, day_count, allow_half_day, requires_document, attachment, attachment_after, unit, earned_from_overtime, convert_on_separation, late_after_days, late_max_days, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-        [id, tenantId, v.code, v.name, v.dayCount, v.allowHalfDay ?? false, attachment === "required", attachment, v.attachmentAfter ?? null, unit, v.earnedFromOvertime ?? false, v.convertOnSeparation ?? false, v.lateAfterDays ?? null, v.lateMaxDays ?? null, principal.userId],
+        `INSERT INTO leave_type (id, tenant_id, code, name, day_count, allow_half_day, requires_document, attachment, attachment_after, unit, earned_from_overtime, convert_on_separation, late_after_days, late_max_days, created_by, convert_taxable) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        [id, tenantId, v.code, v.name, v.dayCount, v.allowHalfDay ?? false, attachment === "required", attachment, v.attachmentAfter ?? null, unit, v.earnedFromOvertime ?? false, v.convertOnSeparation ?? false, v.lateAfterDays ?? null, v.lateMaxDays ?? null, principal.userId, v.convertTaxable ?? true],
       );
       await recordAudit(tx, { tenantId, action: "leave_type.create", entity: "leave_type", entityId: id, actorUserId: principal.userId, after: { code: v.code, unit, attachment, attachmentAfter: v.attachmentAfter ?? null, earnedFromOvertime: v.earnedFromOvertime ?? false, convertOnSeparation: v.convertOnSeparation ?? false }, occurredAt: this.d.clock.now() });
       return { id, code: v.code, name: v.name };
@@ -363,7 +399,7 @@ export class LeaveService {
     return {
       items: rows.map((r) => ({
         id: r["id"], code: r["code"], name: r["name"], dayCount: r["day_count"], unit: r["unit"], allowHalfDay: r["allow_half_day"], requiresDocument: r["requires_document"], attachment: r["attachment"], attachmentAfter: r["attachment_after"] === null ? null : dec2(r["attachment_after"]),
-        earnedFromOvertime: r["earned_from_overtime"], convertOnSeparation: r["convert_on_separation"], lateAfterDays: r["late_after_days"] ?? null, lateMaxDays: r["late_max_days"] ?? null, active: r["active"],
+        earnedFromOvertime: r["earned_from_overtime"], convertOnSeparation: r["convert_on_separation"], convertTaxable: r["convert_taxable"], lateAfterDays: r["late_after_days"] ?? null, lateMaxDays: r["late_max_days"] ?? null, active: r["active"],
       })),
     };
   }
@@ -390,7 +426,7 @@ export class LeaveService {
         if (v.attachmentAfter != null) throw fail(400, "validation_error", "Invalid request: attachmentAfter only goes with a required attachment.");
         if (type["attachment_after"] !== null) changes["attachmentAfter"] = null;
       }
-      const cols: Record<string, string> = { name: "name", allowHalfDay: "allow_half_day", requiresDocument: "requires_document", attachment: "attachment", attachmentAfter: "attachment_after", active: "active", earnedFromOvertime: "earned_from_overtime", convertOnSeparation: "convert_on_separation", lateAfterDays: "late_after_days", lateMaxDays: "late_max_days" };
+      const cols: Record<string, string> = { name: "name", allowHalfDay: "allow_half_day", requiresDocument: "requires_document", attachment: "attachment", attachmentAfter: "attachment_after", active: "active", earnedFromOvertime: "earned_from_overtime", convertOnSeparation: "convert_on_separation", convertTaxable: "convert_taxable", lateAfterDays: "late_after_days", lateMaxDays: "late_max_days" };
       const vals: unknown[] = [id, principal.userId];
       const sets = Object.entries(changes).map(([k, val]) => (vals.push(val), `${cols[k]} = $${vals.length}`));
       await tx.query(`UPDATE leave_type SET ${sets.join(", ")}, updated_by = $2 WHERE id = $1`, vals);
@@ -399,7 +435,7 @@ export class LeaveService {
       const [r] = await tx.query(`SELECT * FROM leave_type WHERE id = $1`, [id]); // in this transaction, so the reply shows the change
       return {
         id: r!["id"], code: r!["code"], name: r!["name"], dayCount: r!["day_count"], unit: r!["unit"], allowHalfDay: r!["allow_half_day"], requiresDocument: r!["requires_document"], attachment: r!["attachment"], attachmentAfter: r!["attachment_after"] === null ? null : dec2(r!["attachment_after"]),
-        earnedFromOvertime: r!["earned_from_overtime"], convertOnSeparation: r!["convert_on_separation"], lateAfterDays: r!["late_after_days"] ?? null, lateMaxDays: r!["late_max_days"] ?? null, active: r!["active"],
+        earnedFromOvertime: r!["earned_from_overtime"], convertOnSeparation: r!["convert_on_separation"], convertTaxable: r!["convert_taxable"], lateAfterDays: r!["late_after_days"] ?? null, lateMaxDays: r!["late_max_days"] ?? null, active: r!["active"],
       };
     });
   }
@@ -492,6 +528,56 @@ export class LeaveService {
     });
   }
 
+  /**
+   * Edits a policy (D342). The rules are the same as when it is created, judged on the policy as it will be after the change.
+   * Accruals already posted stay as they are (one per person and period); the new amounts and dates apply to the periods not yet posted.
+   */
+  async updatePolicy(tenantId: string, principal: Principal, id: string, input: unknown): Promise<Record<string, unknown>> {
+    if (!isUuid(id)) throw notFound("Leave policy");
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const [cur] = await tx.query(`SELECT *, to_char(accrue_from,'YYYY-MM-DD') AS from_s FROM leave_policy WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+      if (!cur) throw notFound("Leave policy");
+      this.manager(principal, tenantId);
+      const v = parseWith(policyUpdateInput, input);
+      if (Object.keys(v).length === 0) throw fail(400, "validation_error", "Invalid request: nothing to change.");
+      if (v.accrueFrom !== undefined && !isDate(v.accrueFrom)) throw fail(400, "validation_error", "Invalid request: accrueFrom must be a real date like 2030-01-01.");
+      // giving the amount one way clears the other, so switching between a fixed amount and a rule is one edit
+      const changes: Record<string, unknown> = { ...v };
+      if (v.daysPerPeriod != null && v.daysRuleKey === undefined) changes["daysRuleKey"] = null;
+      if (v.daysRuleKey != null && v.daysPerPeriod === undefined) changes["daysPerPeriod"] = null;
+      const after = (k: string, col: string): unknown => (k in changes ? changes[k] : cur[col]);
+      if ((after("daysPerPeriod", "days_per_period") === null) === (after("daysRuleKey", "days_rule_key") === null)) {
+        throw fail(400, "validation_error", "Invalid request: give either daysPerPeriod or daysRuleKey, not both and not neither.");
+      }
+      if (after("carryOverExpiryMonths", "carry_over_expiry_months") !== null && after("carryOverMaxDays", "carry_over_max_days") === null) throw fail(400, "validation_error", "Invalid request: carryOverExpiryMonths needs carryOverMaxDays.");
+      if (after("minUseAction", "min_use_action") === "forfeit" && after("minUseDays", "min_use_days") === null) throw fail(400, "validation_error", "Invalid request: minUseAction forfeit needs minUseDays.");
+      if (after("convertMode", "convert_mode") === "on_request" && after("convertMaxDays", "convert_max_days") === null) throw fail(400, "validation_error", "Invalid request: convertMode on_request needs convertMaxDays.");
+      if (typeof changes["daysRuleKey"] === "string") {
+        const [set] = await tx.query(`SELECT id FROM rule_set WHERE key = $1 AND deleted_at IS NULL`, [changes["daysRuleKey"]]);
+        if (!set) throw fail(400, "invalid_rule_key", `There is no rule "${changes["daysRuleKey"]}" to take the entitlement from.`);
+      }
+      const vals: unknown[] = [id, principal.userId];
+      const sets = Object.entries(changes).map(([k, val]) => (vals.push(val), `${POLICY_COLS[k]} = $${vals.length}${k === "accrueFrom" ? "::date" : ""}`));
+      await tx.query(`UPDATE leave_policy SET ${sets.join(", ")}, updated_by = $2 WHERE id = $1`, vals);
+      const before = Object.fromEntries(Object.keys(changes).map((k) => [k, k === "accrueFrom" ? cur["from_s"] : cur[POLICY_COLS[k]!]]));
+      await recordAudit(tx, { tenantId, action: "leave_policy.update", entity: "leave_policy", entityId: id, actorUserId: principal.userId, before, after: changes, occurredAt: this.d.clock.now() });
+      return { id };
+    });
+  }
+
+  /** Retires a policy (D342): people it covered stop earning under it; their ledger and past accruals stay. */
+  async removePolicy(tenantId: string, principal: Principal, id: string): Promise<{ id: string }> {
+    if (!isUuid(id)) throw notFound("Leave policy");
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const [cur] = await tx.query(`SELECT name FROM leave_policy WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+      if (!cur) throw notFound("Leave policy");
+      this.manager(principal, tenantId);
+      await tx.query(`UPDATE leave_policy SET deleted_at = now(), updated_by = $2 WHERE id = $1`, [id, principal.userId]);
+      await recordAudit(tx, { tenantId, action: "leave_policy.remove", entity: "leave_policy", entityId: id, actorUserId: principal.userId, before: { name: cur["name"] }, occurredAt: this.d.clock.now() });
+      return { id };
+    });
+  }
+
   async listPolicies(tenantId: string, principal: Principal): Promise<{ items: Array<Record<string, unknown>> }> {
     this.manager(principal, tenantId);
     const rows = await this.d.db.withTenant(tenantId, (tx) => tx.query(`SELECT *, to_char(accrue_from,'YYYY-MM-DD') AS from_s FROM leave_policy WHERE deleted_at IS NULL ORDER BY created_at`));
@@ -539,6 +625,29 @@ export class LeaveService {
       ),
     );
     return { items: rows.map((r) => ({ id: r["id"], date: r["d"], name: r["name"], dayType: r["day_type"], source: r["source"] })) };
+  }
+
+  /** Changes a holiday's date, name, kind or source (D344). A date already taken by another holiday is refused. */
+  async updateHoliday(tenantId: string, principal: Principal, id: string, input: unknown): Promise<{ id: string }> {
+    if (!isUuid(id)) throw notFound("Holiday");
+    return this.d.db.withTenant(tenantId, async (tx) => {
+      const [h] = await tx.query(`SELECT *, to_char(holiday_date,'YYYY-MM-DD') AS date_s FROM holiday WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+      if (!h) throw notFound("Holiday");
+      this.manager(principal, tenantId);
+      const v = parseWith(holidayUpdateInput, input);
+      if (Object.keys(v).length === 0) throw fail(400, "validation_error", "Invalid request: nothing to change.");
+      if (v.date !== undefined) {
+        if (!isDate(v.date)) throw fail(400, "validation_error", "Invalid request: date must be a real date like 2030-12-25.");
+        if ((await tx.query(`SELECT 1 FROM holiday WHERE holiday_date = $1::date AND id <> $2 AND deleted_at IS NULL`, [v.date, id])).length > 0) throw fail(409, "duplicate_holiday", "There is already a holiday on that date.");
+      }
+      const cols: Record<string, string> = { date: "holiday_date", name: "name", dayType: "day_type", source: "source" };
+      const vals: unknown[] = [id, principal.userId];
+      const sets = Object.entries(v).map(([k, val]) => (vals.push(val), `${cols[k]} = $${vals.length}${k === "date" ? "::date" : ""}`));
+      await tx.query(`UPDATE holiday SET ${sets.join(", ")}, updated_by = $2 WHERE id = $1`, vals);
+      const before = Object.fromEntries(Object.keys(v).map((k) => [k, k === "date" ? h["date_s"] : h[cols[k]!]]));
+      await recordAudit(tx, { tenantId, action: "holiday.update", entity: "holiday", entityId: id, actorUserId: principal.userId, before, after: v, occurredAt: this.d.clock.now() });
+      return { id };
+    });
   }
 
   async removeHoliday(tenantId: string, principal: Principal, id: string): Promise<void> {
@@ -1322,10 +1431,12 @@ export class LeaveService {
   /**
    * Year end, on 1 January (D340): first the unused part of the days a policy requires to be used is forfeited (policies set to forfeit, never
    * more than the balance), then whatever is above the carry-over cap expires. A policy with neither never expires anything. A policy that
-   * pays unused days in cash waits for the payroll run that closes the year to be locked (or 45 days) so the cash conversion is not pre-empted.
+   * pays unused days in cash waits for the payroll run that closes the year to be locked (or the company's wait, 45 days unless changed in HR
+   * policy, D344) so the cash conversion is not pre-empted.
    */
   private async yearEnd(tx: Tx, tenantId: string, day: string, policies: Row[], employees: Row[]): Promise<number> {
     let n = 0;
+    const wait = (await hrPolicyIn(tx)).leaveCashWaitDays;
     for (const p of policies) {
       const forfeit = p["min_use_action"] === "forfeit" && p["min_use_days"] !== null;
       if (p["carry_over_max_days"] === null && !forfeit) continue;
@@ -1333,10 +1444,10 @@ export class LeaveService {
       for (let y = parts(p["from_s"])[0]; `${y + 1}-01-01` <= day; y++) {
         const jan1 = `${y + 1}-01-01`;
         if (jan1 <= p["from_s"]) continue;
-        if (p["convert_max_days"] !== null && day < addDays(jan1, 45)) {
+        if (p["convert_max_days"] !== null && day < addDays(jan1, wait)) {
           const [closed] = await tx.query(
             `SELECT 1 FROM payroll_run WHERE status IN ('locked', 'paid', 'posted') AND deleted_at IS NULL AND period_end >= $1::date AND period_end < $2::date LIMIT 1`,
-            [`${y}-12-31`, addDays(jan1, 31)],
+            [`${y}-12-31`, addDays(jan1, Math.max(wait, 31))],
           );
           if (!closed) continue;
         }
