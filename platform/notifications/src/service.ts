@@ -105,6 +105,16 @@ const EVENTS: Record<string, EventSpec> = {
   "workflow.rejected": { recipients: toRequester },
   "workflow.cancelled": { recipients: toRequester },
   "workflow.expired": { recipients: toRequester },
+  // D345: the company's Owners are told a support engineer asked for access; the request is on their Support access page
+  "support.access_requested": {
+    recipients: (_p, tx) => holdersOf(tx, "owner"),
+    vars: async (p) => ({
+      requesterName: stripLineBreaks(String(p["requesterName"] ?? "A support engineer")),
+      ticketRef: stripLineBreaks(String(p["ticketRef"] ?? "")),
+      levelText: p["level"] === "records" ? "settings, people, roles, employee records, leave and attendance; never pay or salary" : "settings, people accounts, roles and rules; no employee records",
+      minutes: String(p["minutes"] ?? ""),
+    }),
+  },
   // D338: HR Admins and the person's manager are told before probation ends (the company sets how early), and on the last day
   "employee.probation_ending": {
     recipients: async (p, tx) => {

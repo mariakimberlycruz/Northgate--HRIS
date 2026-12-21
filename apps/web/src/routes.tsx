@@ -41,7 +41,7 @@ export const isStaff = (m: Me): boolean => m.roles.some(isStaffRole);
  * A built-in staff role is judged by its permission names, as always. IT / Device Admin and roles the company made are judged by what they hold over
  * the whole company, because everyone holds "read" permissions for their own record and that must not open an admin tab (D327).
  */
-const BUILT_IN_STAFF = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "auditor", "payroll_specialist", "platform_super_admin", "data_protection_officer"];
+const BUILT_IN_STAFF = ["owner", "hr_admin", "payroll_officer", "payroll_approver", "auditor", "payroll_specialist", "platform_super_admin", "platform_support", "data_protection_officer"];
 export const staffCan = (...perms: string[]) => (m: Me) =>
   m.roles.some((r) => BUILT_IN_STAFF.includes(r))
     ? perms.some((p) => m.permissions.includes(p))

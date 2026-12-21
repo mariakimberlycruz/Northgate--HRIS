@@ -27,6 +27,10 @@ beforeAll(async () => {
   targets["/v1/roles/{id}"] = bRoles.body.roles[0].id;
   targets["/v1/sessions/{id}"] = bSessions.body.sessions[0].id;
   targets["/v1/platform/tenants/{id}"] = B.tenantId;
+  // D345: support access requests; a request or company of tenant B is nothing to tenant A's owner
+  for (const p of ["approve", "deny", "revoke"]) targets[`/v1/support/requests/{id}/${p}`] = B.tenantId;
+  for (const p of ["session", "end"]) targets[`/v1/platform/support/requests/{id}/${p}`] = B.tenantId;
+  targets["/v1/platform/support/companies/{id}/requests"] = B.tenantId;
 
   // workflow objects that belong to tenant B
   const wf = newWorkflow(ctx);

@@ -151,7 +151,7 @@ export async function seedDemo(services: Services, o: { manifest: unknown; passw
   const plat = await services.provisioning.bootstrapPlatform({ slug: DEMO_PLATFORM_SLUG, adminEmail: `root1@${DOMAIN}`, adminName: "Demo Platform Admin One", demo: true });
   await activate(DEMO_PLATFORM_SLUG, plat.inviteToken);
   const extra: DemoAccount[] = [{ role: "platform_super_admin", name: "Demo Platform Admin One", email: `root1@${DOMAIN}` }];
-  for (const [prefix, role, name] of [["root2", "platform_super_admin", "Demo Platform Admin Two"], ["specialist", "payroll_specialist", "Demo Payroll Specialist"]] as const) {
+  for (const [prefix, role, name] of [["root2", "platform_super_admin", "Demo Platform Admin Two"], ["specialist", "payroll_specialist", "Demo Payroll Specialist"], ["support", "platform_support", "Demo Support Engineer"]] as const) {
     const inv = await services.users.inviteDirect(plat.tenantId, { email: `${prefix}@${DOMAIN}`, displayName: name, roleKeys: [role] });
     await activate(DEMO_PLATFORM_SLUG, inv.inviteToken);
     extra.push({ role, name, email: `${prefix}@${DOMAIN}` });

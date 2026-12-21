@@ -11,7 +11,7 @@ import {
 import { HttpException } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { DomainError, forbidden } from "@northgate/validation";
-import { authorize, type AccessClaims, type Principal, type Resource, type SessionScope } from "@northgate/platform-identity";
+import { authorize, supportMayRead, type AccessClaims, type Principal, type Resource, type SessionScope } from "@northgate/platform-identity";
 import type { Services } from "./compose.js";
 
 export const SERVICES = Symbol("SERVICES");
@@ -93,6 +93,16 @@ export class AuthGuard implements CanActivate {
       if (!this.reflector.getAllAndOverride<boolean>(ALLOW_PASSWORD_CHANGE, targets)) throw new DomainError(403, "password_change_required", "Choose your own password before using the system.");
     } else if (access.scope !== "full" && !this.reflector.getAllAndOverride<boolean>(ALLOW_ENROLLMENT, targets)) {
       throw new DomainError(403, "mfa_enrollment_required", "Enroll in multi-factor authentication before using the system.");
+    }
+    if (claims.sup) {
+      // a support session (D345) only ever reads, and every request is written to the company's own audit log before it is answered
+      const r = req as HttpRequest & { method?: string; path?: string; originalUrl?: string };
+      const method = (r.method ?? "GET").toUpperCase();
+      if (method !== "GET") throw new DomainError(403, "support_read_only", "A support session is read-only.");
+      const path = (r.path ?? r.originalUrl ?? "").split("?")[0]!;
+      await this.s.support.recordUse(claims.tid!, claims.sid!, claims.sub, method, path, req.ip ?? null);
+      // only what a support session is meant to read (the allow-list), whatever the permissions say; the attempt is logged either way
+      if (!supportMayRead(path, access.principal.grants.some((g) => g.permission === "employee.read") ? "records" : "config")) throw new DomainError(403, "support_scope", "A support session cannot open that.");
     }
     req.auth = { claims, principal: access.principal, sessionId: access.sessionId, scope: access.scope };
     return true;

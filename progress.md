@@ -942,3 +942,26 @@ Owner pasted the client's 12 requirements; the check found two missing (weekend 
 - Leave cash taxable or not (per leave type, copied onto the run), the wait before the year-end leave expiry (HR policy, default 45), and Change on holidays. Migration 0048. Tests: `tests/integration/leave-cash-settings.test.ts` (6), one more web e2e in `time.test.tsx`; `hr-policy-d338` now expects `leaveCashWaitDays: 45`.
 - Full run of tests, platform and packages: only the known failures remain (Pag-IBIG golden provenance, kms-cloud x4, demo-seed x3 expects 14 people got 15, AC-01 for sso start and time-entries, sensitive-decrypt for the leave attachment decrypt that was already there). `demo-cleanup-safeguards` times out when the whole suite runs together and passes alone.
 - Found but left as they are: leave year is fixed to the calendar year, only monthly and twice-monthly pay, cut-off moves use company rest days not shifts.
+
+
+## 2026-12-21: payroll deployment draft
+- Read-only review of access areas, built-in roles and multi-role support (a user can hold several roles; access is the union). The all-modules batching draft was written and then removed at the owner's request. No code changed, nothing sent to a client.
+- Payroll-only consolidation: `outputs/payroll-deployment-DRAFT.md` (screens, run flow, roles, rules, checklist, gaps). Correction to the note above: payroll does enforce separation of duties (preparer or computer cannot approve or lock the same run, `sodDenied` in `platform/payroll/src/service.ts`).
+
+## 2026-12-21: containers rebuilt, phone app brought in line, one-pager updated
+- Rebuilt the hris-desktop stack (api, worker, scheduler, migrate): migrations 0047 and 0048 applied, API healthy on :3100. The separate hris-mobile stack on :3001 is built from `Documents\HRIS-mobile`, not this repo, and was left alone.
+- Phone app (`apps/mobile/src/screens/time-admin.tsx`): Leave setup now has change and remove for policies (with the required-use and cash fields, employment types, sex, priority), change for holidays, and the cash-tax box when adding a leave type. Typecheck clean, lib tests 15 of 15, `expo export --platform web` builds. The native screens were not looked at (the screenshot tool only signs in to the web app); the web app was looked at at phone width (outputs/ui-upgrade/d344m).
+- Gaps on the phone: no screen to change an existing leave type, and none for the cash-conversion requests. Not committed.
+
+
+## 2026-12-21: user manual PDF (draft, not in the system yet)
+- Wrote `outputs/user-manual/`: `Northgate-HRIS-User-Manual.pdf` (42 pages: cover, how to use, contents, 7 parts, 32 chapters, glossary, back-of-book index, clickable bookmarks and links, searchable text, 46 screenshots). Source: `content.py` (text), `shots/` (demo screenshots), `build.py` (`python build.py` rebuilds the PDF).
+- Screenshots taken from the demo stack (web :5181) as the demo employee, manager and owner with `scripts/ui-shots.mjs` (UI_SHOTS_ROUTES) plus Playwright for sign-in, search and bell. Raw shots in `outputs/ui-upgrade/manual/`. Demo data only; people list and users list were cropped.
+- NOT done, waiting for the owner's review of the PDF: the in-app Help tab/button with the same content (searchable, book-style), and screens not captured (new-employee save, CSV import dialog, payslip PDF, mobile app).
+
+
+## 2026-12-21: break-glass support access (D345)
+- Built the support access flow for the vendor's developers: role `platform_support`, request with ticket, Owner approval (less, never more), read-only time-boxed session, every request in the company's own audit log. Migration 0049. Screens: Admin > Support access (Owner), Support desk (engineer), Support engineers (Super Admin). Demo seed adds `support@acme-demo.test`.
+- Tests: `tests/integration/support-access-d345.test.ts` (24), `platform/identity/src/support.test.ts` (5); AC-01 targets added. Found while testing: the audit log is readable by anyone with `user.read`, so a path allow-list was added at the edge as a second lock.
+- Full run: only failures that were already there (kms-cloud x4, Pag-IBIG golden provenance, demo-seed, custom-roles e2e, payroll e2e x6 (same with my change stashed), csp devices.tsx, sensitive-decrypt, AC-01 sso start).
+- Not done: the company opening access by itself, phone app screens, a grant limit per month.

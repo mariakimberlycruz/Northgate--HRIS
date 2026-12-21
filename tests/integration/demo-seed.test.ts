@@ -57,7 +57,7 @@ describe("the demo company", () => {
     const T = (await q(`SELECT id FROM tenant WHERE slug = $1`, [DEMO_SLUG]))[0].id as string;
     expect((await q(`SELECT count(*)::int AS n FROM employee WHERE tenant_id = $1`, [T]))[0].n).toBe(14);
     for (const a of summary.accounts) {
-      const slug = a.role === "platform_super_admin" || a.role === "payroll_specialist" ? DEMO_PLATFORM_SLUG : DEMO_SLUG;
+      const slug = a.role === "platform_super_admin" || a.role === "payroll_specialist" || a.role === "platform_support" ? DEMO_PLATFORM_SLUG : DEMO_SLUG;
       const r = await s.auth.login({ tenantSlug: slug, email: a.email, password: PASSWORD });
       expect(r, a.email).toBeTruthy();
     }

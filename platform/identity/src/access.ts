@@ -18,6 +18,8 @@ export class AccessService {
   constructor(
     private readonly db: Db,
     private readonly clock: Clock,
+    /** Checks a support session (D345): its grant is read on every request, so ending the grant ends the session at once. */
+    private readonly support?: { resolveSession(claims: AccessClaims): Promise<Access> },
   ) {}
 
   /** The principal for a user as the API would resolve it (roles, grants, field rules from the database). For services and tests. */
@@ -54,6 +56,10 @@ export class AccessService {
   async resolve(claims: AccessClaims): Promise<Access> {
     if (!claims.tid || !claims.sid) {
       throw new DomainError(403, "tenant_context_missing", "The token carries no tenant context.");
+    }
+    if (claims.sup) {
+      if (!this.support) throw new DomainError(401, "invalid_session", "The support access has ended.");
+      return this.support.resolveSession(claims);
     }
     const tenantId = claims.tid;
     const sessionId = claims.sid;

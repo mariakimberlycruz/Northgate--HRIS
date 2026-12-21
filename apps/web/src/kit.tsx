@@ -206,10 +206,10 @@ export const statusLabel = (s: string): string => LABEL_WORDS[s] ?? s.replace(/_
 
 const TONES: Record<string, "ok" | "warn" | "err" | "info" | "muted"> = {
   approved: "ok", active: "ok", paid: "ok", posted: "ok", locked: "ok", present: "ok", published: "ok", verified: "ok", completed: "ok", sent: "ok", delivered: "ok", done: "ok", succeeded: "ok", applied: "ok", deducted: "ok",
-  pending: "warn", draft: "warn", computed: "warn", reviewed: "warn", incomplete: "warn", in_progress: "warn", invited: "warn", scheduled: "warn", retrying: "warn", queued: "warn", running: "warn", unverified: "warn", open: "warn",
-  rejected: "err", failed: "err", absent: "err", voided: "err", suspended: "err", error: "err", expired: "err", dead: "err", disabled: "err", separated: "err", breached: "err", overdue: "err",
+  pending: "warn", requested: "warn", draft: "warn", computed: "warn", reviewed: "warn", incomplete: "warn", in_progress: "warn", invited: "warn", scheduled: "warn", retrying: "warn", queued: "warn", running: "warn", unverified: "warn", open: "warn",
+  rejected: "err", denied: "err", failed: "err", absent: "err", voided: "err", suspended: "err", error: "err", expired: "err", dead: "err", disabled: "err", separated: "err", breached: "err", overdue: "err",
   leave: "info", on_leave: "info", holiday: "info", restday: "info", computing: "info",
-  cancelled: "muted", inactive: "muted", archived: "muted", superseded: "muted", skipped: "muted", excluded: "muted", withdrawn: "muted",
+  cancelled: "muted", revoked: "muted", inactive: "muted", archived: "muted", superseded: "muted", skipped: "muted", excluded: "muted", withdrawn: "muted",
 };
 /** A status as a coloured pill (green done, amber waiting, red refused or failed, blue leave, grey cancelled). The words are statusLabel's. */
 export function StatusPill({ status }: { status: string }) {

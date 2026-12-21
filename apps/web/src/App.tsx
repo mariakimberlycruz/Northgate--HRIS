@@ -53,7 +53,7 @@ const GROUPS: Array<{ label: string; sections: Section[] }> = [
   { label: "Payroll", sections: ["payroll"] },
   { label: "Admin", sections: ["admin"] },
 ];
-const ROLE_LABEL: Record<string, string> = { owner: "Owner", hr_admin: "HR admin", payroll_officer: "Payroll officer", payroll_approver: "Payroll approver", auditor: "Auditor", data_protection_officer: "Privacy officer", payroll_specialist: "Payroll specialist", platform_super_admin: "Platform admin", manager: "Manager", employee: "Employee", it_device_admin: "IT / Device Admin", payroll_rule_signoff: "Payroll rules sign-off" };
+const ROLE_LABEL: Record<string, string> = { owner: "Owner", hr_admin: "HR admin", payroll_officer: "Payroll officer", payroll_approver: "Payroll approver", auditor: "Auditor", data_protection_officer: "Privacy officer", payroll_specialist: "Payroll specialist", platform_super_admin: "Platform admin", platform_support: "Support engineer", manager: "Manager", employee: "Employee", it_device_admin: "IT / Device Admin", payroll_rule_signoff: "Payroll rules sign-off" };
 const initialsOf = (s: string) => s.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
 
 export function App() {

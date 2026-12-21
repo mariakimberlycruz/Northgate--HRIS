@@ -23,6 +23,7 @@ import { PortalController } from "./controllers/portal.controller.js";
 import { IntegrationController } from "./controllers/integration.controller.js";
 import { PlatformRulesController, RulesController } from "./controllers/rules.controller.js";
 import { HrPolicyController } from "./controllers/hr-policy.controller.js";
+import { SupportEngineerController, SupportEngineersController, SupportOwnerController, SupportSessionController } from "./controllers/support.controller.js";
 import { EmployeesController } from "./controllers/employees.controller.js";
 import { NotificationsController } from "./controllers/notifications.controller.js";
 import { OrgController } from "./controllers/org.controller.js";
@@ -49,6 +50,10 @@ export class AppModule {
         AuditController,
         PlatformTenantsController,
         PlatformCompaniesController,
+        SupportOwnerController,
+        SupportSessionController,
+        SupportEngineerController,
+        SupportEngineersController,
         WorkflowController,
         NotificationsController,
         EmployeesController,

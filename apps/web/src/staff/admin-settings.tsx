@@ -53,6 +53,7 @@ const TEMPLATE_NAME: Record<string, string> = {
   "announcement.published": "New announcement",
   "employee.probation_ending": "Probation ending",
   "leave.min_use_reminder": "Leave still to be used",
+  "support.access_requested": "Support access requested",
 };
 
 export function SettingsPage({ me }: { me: Me }) {

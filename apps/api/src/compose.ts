@@ -11,7 +11,7 @@ import { PortalService } from "@northgate/platform-portal";
 import { ReportingService } from "@northgate/platform-reporting";
 import { CountryPackService, RuleService } from "@northgate/platform-rules";
 import { EmployeeImportService, EmployeeService, ErasureLedger, HrPolicyService, OrgImportService, OrgService, PgOrgResolver, PrivacyServices, PrivacySweeper, pgActiveSeatCounter } from "@northgate/platform-hr";
-import { AccessService, AuthService, EmployeeAccountService, InvitationMailer, ProvisioningService, RoleService, SessionService, SsoService, TokenService, UserService, type SsoConfig } from "@northgate/platform-identity";
+import { AccessService, AuthService, EmployeeAccountService, InvitationMailer, ProvisioningService, RoleService, SessionService, SsoService, SupportAccessService, TokenService, UserService, type SsoConfig } from "@northgate/platform-identity";
 import { OutboxService } from "@northgate/platform-jobs";
 import { MailSettingsService, NotificationService } from "@northgate/platform-notifications";
 import { WorkflowService, type OrgResolver } from "@northgate/platform-workflow";
@@ -112,6 +112,8 @@ export interface Services {
   auth: AuthService;
   sso: SsoService;
   access: AccessService;
+  /** Break-glass support access (D345). */
+  support: SupportAccessService;
   users: UserService;
   accounts: EmployeeAccountService;
   roles: RoleService;
@@ -144,7 +146,9 @@ export function buildServices(o: ServicesOptions): Services {
   const attendance = new AttendanceService({ db, clock, workflow });
   const accounts = new EmployeeAccountService(db, clock);
   const employees = new EmployeeService({ db, clock, cipher, outbox, seats, sensitive, accounts });
-  const access = new AccessService(db, clock);
+  // D345: the Owners hear of a request through the outbox, in the same transaction as the request
+  const support = new SupportAccessService(db, clock, { requested: (tx, tenantId, g) => outbox.enqueue(tx, { tenantId, topic: "support.access_requested", dedupeKey: `support-request:${g.id}`, payload: { grantId: g.id, ticketRef: g.ticketRef, requesterName: g.requesterName, level: g.level, minutes: g.minutes } }) });
+  const access = new AccessService(db, clock, support);
   const privacy = new PrivacyServices({ db, clock, employees, storage: o.storage ?? null });
   const payrollOutputs = new PayrollOutputsService({ db, clock, sensitive, cipher, storage: o.storage ?? null });
   // payroll asks leave what to pay in cash at year end (D340), so the one leave service is made first
@@ -192,6 +196,7 @@ export function buildServices(o: ServicesOptions): Services {
     auth: new AuthService(db, tenants, tokens, cipher, clock),
     sso: new SsoService(o.jwtSecret, clock, o.sso ?? null),
     access,
+    support,
     users,
     accounts,
     roles: new RoleService(db, clock),

@@ -1,6 +1,7 @@
 import { auditRoles, staffCan, type RouteDef } from "../routes";
 import { AccessLogPage, AuditPage } from "./admin-logs";
 import { DashboardPage, ReportsPage } from "./admin-reports";
+import { SupportAccessPage, SupportDeskPage, SupportEngineersPage } from "./support-access";
 import { PlatformPackPage, RulesPage, RuleSetPage } from "./admin-rules";
 import { AnnouncementsPage, SettingsPage } from "./admin-settings";
 import { ApiKeysPage, WebhooksPage } from "./integration";
@@ -91,6 +92,10 @@ const admin: RouteDef[] = [
   { pattern: "/admin/rules", label: "Rules and Country Pack", section: "admin", menu: true, gate: staffCan("rules.read"), render: () => <RulesPage /> },
   { pattern: "/admin/rules/:id", label: "Rule", section: "admin", gate: staffCan("rules.read"), render: ({ me, params }) => <RuleSetPage me={me} id={params["id"]!} /> },
   { pattern: "/admin/country-pack", label: "Country Pack (platform)", section: "admin", menu: true, gate: platformStaff, render: () => <PlatformPackPage /> },
+  // D345: break-glass support access: the Owner decides, the engineer asks and looks (read-only), the vendor's admin names the engineers
+  { pattern: "/admin/support-access", label: "Support access", section: "admin", menu: true, gate: staffCan("support.grant"), render: () => <SupportAccessPage /> },
+  { pattern: "/support", label: "Support desk", section: "admin", menu: true, gate: staffCan("support.request"), render: () => <SupportDeskPage /> },
+  { pattern: "/admin/support-engineers", label: "Support engineers", section: "admin", menu: true, gate: (m) => m.roles.includes("platform_super_admin"), render: () => <SupportEngineersPage /> },
   { pattern: "/admin/integrations", label: "Integrations", section: "admin", menu: true, gate: staffCan("integration.manage"), render: () => <ApiKeysPage /> },
   { pattern: "/admin/integrations/webhooks", label: "Webhooks", section: "admin", gate: staffCan("integration.manage"), render: () => <WebhooksPage /> },
   { pattern: "/admin/audit", label: "Audit log", section: "admin", menu: true, gate: auditRoles, render: () => <AuditPage /> },

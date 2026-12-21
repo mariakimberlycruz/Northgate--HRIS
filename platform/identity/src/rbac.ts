@@ -42,6 +42,9 @@ export const PERMISSIONS = [
   "tenant.read",
   "tenant.manage",
   "platform.tenant.manage",
+  // break-glass support access (D345): the vendor's support engineer asks (platform); the company's Owner approves and ends it (tenant)
+  "support.request",
+  "support.grant",
   "workflow.manage",
   "employee.read",
   "employee.manage",
@@ -90,7 +93,7 @@ export const PERMISSIONS = [
 ] as const;
 const KNOWN = new Set<string>(PERMISSIONS);
 // rules.verify belongs to the platform: the vendor's payroll specialist verifies statutory rules for every tenant
-const PLATFORM_PERMISSIONS = new Set(["platform.tenant.manage", "rules.verify"]);
+const PLATFORM_PERMISSIONS = new Set(["platform.tenant.manage", "rules.verify", "support.request"]);
 
 /** Fields hidden unless explicitly granted (BRS section 4). */
 export const SENSITIVE_FIELDS = new Set([
@@ -153,6 +156,7 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
       { permission: "device.manage", scope: "tenant" },
       { permission: "tenant.read", scope: "tenant" },
       { permission: "tenant.manage", scope: "tenant" },
+      { permission: "support.grant", scope: "tenant" },
       { permission: "workflow.manage", scope: "tenant" },
       { permission: "employee.read", scope: "tenant" },
       { permission: "employee.manage", scope: "tenant" },
@@ -398,7 +402,37 @@ export const DEFAULT_ROLE_DEFINITIONS: Record<string, RoleDefinition> = {
     platformOnly: true,
     grants: [{ permission: "platform.tenant.manage", scope: "platform" }],
   },
+  platform_support: {
+    name: "Platform Support Engineer",
+    privileged: true,
+    platformOnly: true,
+    // No standing access to any company: this only lets them ask a company's Owner for time-boxed, read-only access (D345).
+    grants: [{ permission: "support.request", scope: "platform" }],
+  },
 };
+
+/** What a company's Owner can open to a support engineer (D345). Read-only; the HTTP edge also refuses anything but GET in a support session. */
+export type SupportLevel = "config" | "records";
+export const SUPPORT_LEVELS: readonly SupportLevel[] = ["config", "records"];
+/** Role key carried in a support session's token. It is not a database role: the grants below are fixed in code, so no company can widen them. */
+export const SUPPORT_SESSION_ROLE = "support_session";
+const SUPPORT_CONFIG: readonly Grant[] = [
+  { permission: "user.read", scope: "tenant" },
+  { permission: "role.read", scope: "tenant" },
+  { permission: "tenant.read", scope: "tenant" },
+  { permission: "org.read", scope: "tenant" },
+  { permission: "rules.read", scope: "tenant" },
+  { permission: "directory.read", scope: "tenant" },
+];
+/**
+ * `config`: company settings, people accounts, roles, the structure and the statutory rules in force.
+ * `records`: also employee records, leave and attendance. Never: pay runs, payslips, pay components, privacy requests, integration keys or
+ * time-clock setup; and the sensitive fields (salary, bank, government IDs) stay hidden because a support session carries no field rules.
+ */
+export const supportGrants = (level: SupportLevel): Grant[] =>
+  level === "records"
+    ? [...SUPPORT_CONFIG, { permission: "employee.read", scope: "tenant" }, { permission: "leave.read", scope: "tenant" }, { permission: "attendance.read", scope: "tenant" }]
+    : [...SUPPORT_CONFIG];
 
 export const MFA_REQUIRED_ROLES = new Set(
   Object.entries(DEFAULT_ROLE_DEFINITIONS).filter(([, d]) => d.privileged).map(([k]) => k),

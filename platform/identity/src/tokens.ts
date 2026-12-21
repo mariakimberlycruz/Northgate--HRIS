@@ -14,6 +14,11 @@ export interface AccessClaims {
   roles: string[];
   scope: SessionScope;
   tk: "customer" | "platform";
+  /** Set only on a support session (D345): the sid is then the support grant, not an auth_session. */
+  sup?: boolean;
+  /** Support session only: the engineer's own platform tenant and sign-in session, so ending or disabling that sign-in ends this at once. */
+  pt?: string;
+  ps?: string;
   iat: number;
   exp: number;
 }
@@ -43,17 +48,20 @@ export class TokenService {
     roles: string[];
     scope: SessionScope;
     tenantKind: "customer" | "platform";
+    /** A support session (D345): ends no later than `ttlSeconds` from now, which the caller keeps inside the grant. */
+    support?: { ttlSeconds: number; platformTenantId: string; platformSessionId: string };
   }): Promise<{ token: string; expiresIn: number }> {
     const iat = Math.floor(this.clock.now().getTime() / 1000);
-    const token = await new SignJWT({ tid: c.tenantId, sid: c.sessionId, roles: c.roles, scope: c.scope, tk: c.tenantKind })
+    const ttl = c.support ? Math.max(1, Math.min(this.accessTtlSeconds, Math.floor(c.support.ttlSeconds))) : this.accessTtlSeconds;
+    const token = await new SignJWT({ tid: c.tenantId, sid: c.sessionId, roles: c.roles, scope: c.scope, tk: c.tenantKind, ...(c.support ? { sup: true, pt: c.support.platformTenantId, ps: c.support.platformSessionId } : {}) })
       .setProtectedHeader({ alg: "HS256" })
       .setSubject(c.userId)
       .setIssuer(ISSUER)
       .setAudience(AUDIENCE)
       .setIssuedAt(iat)
-      .setExpirationTime(iat + this.accessTtlSeconds)
+      .setExpirationTime(iat + ttl)
       .sign(this.key);
-    return { token, expiresIn: this.accessTtlSeconds };
+    return { token, expiresIn: ttl };
   }
 
   async verifyAccess(token: string): Promise<AccessClaims> {
@@ -74,6 +82,7 @@ export class TokenService {
         roles: Array.isArray(payload["roles"]) ? (payload["roles"] as unknown[]).map(String) : [],
         scope,
         tk: payload["tk"] === "platform" ? "platform" : "customer",
+        ...(payload["sup"] === true && typeof payload["pt"] === "string" && typeof payload["ps"] === "string" ? { sup: true, pt: payload["pt"], ps: payload["ps"] } : {}),
         iat: payload.iat ?? 0,
         exp: payload.exp ?? 0,
       };

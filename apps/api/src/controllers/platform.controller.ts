@@ -56,8 +56,8 @@ export class PlatformTenantsController {
 }
 
 /**
- * The read-only company list for the payroll specialist (who verifies statutory rules but may not manage companies) and platform
- * administrators: id and name only, customer companies only, each read logged. Every other role is refused before anything is read.
+ * The read-only company list for the payroll specialist (who verifies statutory rules but may not manage companies), support engineers (to
+ * pick the company to ask access for, D345) and platform administrators: id and name only, customer companies only, each read logged. Every other role is refused before anything is read.
  */
 @Controller("v1/platform/companies")
 export class PlatformCompaniesController {
@@ -67,7 +67,7 @@ export class PlatformCompaniesController {
   async list(@Req() req: HttpRequest) {
     const { principal } = authOf(req);
     const resource = { tenantId: principal.tenantId };
-    if (!authorize(principal, "rules.verify", resource).allowed && !authorize(principal, "platform.tenant.manage", resource).allowed) requirePermission(principal, "rules.verify", resource);
+    if (!authorize(principal, "rules.verify", resource).allowed && !authorize(principal, "platform.tenant.manage", resource).allowed && !authorize(principal, "support.request", resource).allowed) requirePermission(principal, "rules.verify", resource);
     return { companies: await this.s.tenants.listCompanies({ userId: principal.userId, tenantId: principal.tenantId }) };
   }
 }
