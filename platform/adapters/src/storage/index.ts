@@ -135,12 +135,22 @@ export async function createStorageFromSettings(s: StorageSettings, secret: (nam
     if (!s.azureAccount) throw new Error("STORAGE_AZURE_ACCOUNT is required when STORAGE_PROVIDER=azure");
     return createStorage("azure", { ...(s.bucket ? { bucket: s.bucket } : {}), ...(s.endpoint ? { endpoint: s.endpoint } : {}), azureAccount: s.azureAccount, azureKey: await secret("STORAGE_AZURE_ACCOUNT_KEY") });
   }
+  // RB-29 / RB-30: on AWS the task's IAM role is the credential (no long-lived access keys). Keys are used only when both are set
+  // (S3-compatible stores such as the local SeaweedFS); otherwise the SDK's default chain picks up the role.
+  const optional = async (n: string): Promise<string | undefined> => {
+    try {
+      return (await secret(n)) || undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const accessKeyId = await optional("STORAGE_ACCESS_KEY_ID");
+  const secretAccessKey = await optional("STORAGE_SECRET_ACCESS_KEY");
   return createStorage("s3", {
     ...(s.bucket ? { bucket: s.bucket } : {}),
     ...(s.endpoint ? { endpoint: s.endpoint } : {}),
     region: s.region,
-    accessKeyId: await secret("STORAGE_ACCESS_KEY_ID"),
-    secretAccessKey: await secret("STORAGE_SECRET_ACCESS_KEY"),
+    ...(accessKeyId && secretAccessKey ? { accessKeyId, secretAccessKey } : {}),
   });
 }
 
