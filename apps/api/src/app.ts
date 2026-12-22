@@ -98,7 +98,7 @@ export async function createApp(services: Services, http: HttpOptions = {}): Pro
   app.set("trust proxy", http.trustProxyHops ?? 0);
   app.use(securityHeaders);
   app.use(bodyLimits);
-  if (http.authRateLimit) app.use(authRateLimiter(http.authRateLimit, services.clock));
+  if (http.authRateLimit) app.use(authRateLimiter(http.authRateLimit, services.clock, http.rateCounter));
   // JSON bodies carry CSV imports and base64 documents (10 MB of file is about 14 MB of text); bodyLimits keeps the big ones to a few routes
   // biometric devices (ADMS, D317) post plain text attendance logs to /iclock, whatever content type they send; a small limit (bodyLimits)
   app.useBodyParser("text", { type: (req: { url?: string }) => (req.url ?? "").startsWith("/iclock/"), limit: "1mb" });
