@@ -42,6 +42,9 @@
   },
   "private": true,
   "overrides": {
-    "cross-spawn": "^7.1.1"
+    "cross-spawn": "^7.1.1",
+    "node-forge": "^1.4.5",
+    "terser@^5": "^5.51.4",
+    "minimatch@>=7.0.0 <11.0.8": "^11.0.8"
   }
 }
