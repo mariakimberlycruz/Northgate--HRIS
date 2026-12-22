@@ -5,7 +5,7 @@
   "dependencies": {
     "@expo/metro-runtime": "~58.0.17",
     "@expo/vector-icons": "^15.0.2",
-    "expo": "~58.0.26",
+    "expo": "~58.1.4",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
     "expo-document-picker": "~58.0.5",
