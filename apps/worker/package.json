@@ -27,7 +27,7 @@
     "@northgate/platform-performance": "workspace:*",
     "@northgate/platform-workflow": "workspace:*",
     "@northgate/validation": "workspace:*",
-    "bullmq": "^6.7.2",
-    "ioredis": "^6.0.0"
+    "bullmq": "^6.7.16",
+    "ioredis": "^6.2.0"
   }
 }

@@ -19,7 +19,7 @@
     "@northgate/platform-db": "workspace:*",
     "@northgate/platform-tenant": "workspace:*",
     "@northgate/validation": "workspace:*",
-    "jose": "^6.2.16",
+    "jose": "^6.3.1",
     "otpauth": "^9.6.0"
   }
 }
