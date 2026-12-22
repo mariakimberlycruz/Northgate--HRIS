@@ -23,6 +23,60 @@ export interface HttpOptions {
   authRateLimit?: AuthRateLimits;
   /** How many reverse proxies sit in front, so the client address is read from X-Forwarded-For correctly. 0 = none. */
   trustProxyHops?: number;
+  /** Where the rate-limit counts live. Default: this process's memory. Production with several API replicas: Redis (RB-07, RB-16). */
+  rateCounter?: RateCounter;
+}
+
+/** Counts hits on a key within a window; returns the count after this hit. Shared by every API replica when backed by Redis. */
+export interface RateCounter {
+  hit(key: string, windowMs: number, now: number): Promise<number>;
+}
+
+/** One process only: with two replicas an attacker gets twice the limit. Used in development and as the fallback when Redis is down. */
+export class MemoryRateCounter implements RateCounter {
+  private windows = new Map<string, { start: number; count: number }>();
+  async hit(key: string, windowMs: number, now: number): Promise<number> {
+    const start = now - (now % windowMs);
+    const w = this.windows.get(key);
+    if (this.windows.size > 20_000) for (const [k, v] of this.windows) if (v.start !== start) this.windows.delete(k);
+    if (!w || w.start !== start) {
+      this.windows.set(key, { start, count: 1 });
+      return 1;
+    }
+    return ++w.count;
+  }
+}
+
+/** The part of an ioredis client this needs (kept small so the API does not depend on a Redis SDK type here). */
+export interface RedisMulti {
+  incr(k: string): RedisMulti;
+  pexpire(k: string, ms: number): RedisMulti;
+  exec(): Promise<Array<[Error | null, unknown]> | null>;
+}
+export interface RedisLike {
+  multi(): RedisMulti;
+}
+
+/**
+ * Shared across replicas (RB-07 step on rate limits, RB-16 throttling): INCR on a key named after the window, which expires with it.
+ * If Redis cannot be reached the count falls back to this process's memory, so sign-in keeps working and is still limited per replica.
+ */
+export class RedisRateCounter implements RateCounter {
+  private fallback = new MemoryRateCounter();
+  constructor(private readonly redis: RedisLike, private readonly prefix = "rl:auth:", private readonly onError: (e: unknown) => void = () => {}) {}
+  async hit(key: string, windowMs: number, now: number): Promise<number> {
+    const start = now - (now % windowMs);
+    const k = `${this.prefix}${key}|${start}`;
+    try {
+      const r = await this.redis.multi().incr(k).pexpire(k, windowMs + 1000).exec();
+      const n = Number(r?.[0]?.[1]);
+      if (r?.[0]?.[0] || !Number.isFinite(n)) throw r?.[0]?.[0] ?? new Error("bad redis reply");
+      return n;
+    } catch (e) {
+      this.onError(e);
+      return this.fallback.hit(key, windowMs, now);
+    }
+  }
 }
 
 export const securityHeaders = (_req: Req, res: Res, next: Next): void => {
@@ -71,8 +125,7 @@ const GROUPS: Array<[RegExp, keyof Omit<AuthRateLimits, "windowSeconds">]> = [
 ];
 
 /** A fixed window per address and endpoint group. In memory: with several API replicas each counts for itself. */
-export function authRateLimiter(limits: AuthRateLimits, clock: Clock): (req: Req, res: Res, next: Next) => void {
-  const windows = new Map<string, { start: number; count: number }>();
+export function authRateLimiter(limits: AuthRateLimits, clock: Clock, counter: RateCounter = new MemoryRateCounter()): (req: Req, res: Res, next: Next) => void {
   return (req, res, next) => {
     if (req.method !== "POST") return next();
     const group = GROUPS.find(([re]) => re.test(req.path))?.[1];
@@ -81,15 +134,14 @@ export function authRateLimiter(limits: AuthRateLimits, clock: Clock): (req: Req
     const span = limits.windowSeconds * 1000;
     const start = now - (now % span);
     const key = `${group}|${req.ip ?? "unknown"}`;
-    const w = windows.get(key);
-    if (!w || w.start !== start) windows.set(key, { start, count: 1 });
-    else if (++w.count > limits[group]) {
-      res.setHeader("Retry-After", Math.max(1, Math.ceil((start + span - now) / 1000)));
-      res.status(429).json({ code: "rate_limited", message: "Too many attempts. Please wait a moment and try again." });
-      return;
-    }
-    if (windows.size > 20_000) for (const [k, v] of windows) if (v.start !== start) windows.delete(k);
-    next();
+    void counter.hit(key, span, now).then((count) => {
+      if (count > limits[group]) {
+        res.setHeader("Retry-After", Math.max(1, Math.ceil((start + span - now) / 1000)));
+        res.status(429).json({ code: "rate_limited", message: "Too many attempts. Please wait a moment and try again." });
+        return;
+      }
+      next();
+    });
   };
 }
 

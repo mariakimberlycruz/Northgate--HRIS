@@ -11,6 +11,7 @@ import {
 import { HttpException } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { DomainError, forbidden } from "@northgate/validation";
+import { logLine } from "@northgate/platform-audit";
 import { authorize, supportMayRead, type AccessClaims, type Principal, type Resource, type SessionScope } from "@northgate/platform-identity";
 import type { Services } from "./compose.js";
 
@@ -84,7 +85,7 @@ export class AuthGuard implements CanActivate {
     } catch (err) {
       if (err instanceof DomainError && err.code === "tenant_context_missing") {
         // No tenant means no tenant-scoped audit row is possible, so this goes to the operational log.
-        console.warn(JSON.stringify({ level: "warn", event: "security.tenant_context_missing", subject: claims.sub }));
+        console.warn(logLine({ level: "warn", event: "security.tenant_context_missing", subject: claims.sub }));
       }
       throw err;
     }
@@ -119,7 +120,8 @@ export class ErrorFilter implements ExceptionFilter {
       res.status(exception.getStatus()).json({ code: "http_error", message: exception.message });
     } else {
       // Never echo internals to the client; log the message only (no request bodies, no tokens).
-      console.error(JSON.stringify({ level: "error", msg: exception instanceof Error ? exception.message : "unknown" }));
+      // RB-18: the message is redacted (a database error can quote the row: e-mail, government numbers)
+      console.error(logLine({ level: "error", msg: exception instanceof Error ? exception.message : "unknown" }));
       res.status(500).json({ code: "internal_error", message: "Internal server error." });
     }
   }

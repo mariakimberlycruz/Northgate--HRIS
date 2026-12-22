@@ -21,7 +21,8 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "ph.northgate.hris"
+      "package": "ph.northgate.hris",
+      "allowBackup": false
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -46,7 +47,7 @@
     ],
     "scheme": "northgate",
     "extra": {
-      "apiUrl": "http://192.168.1.8:3100"
+      "apiUrl": ""
     },
     "experiments": {
       "typedRoutes": false

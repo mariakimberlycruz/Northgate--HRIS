@@ -9,6 +9,7 @@ import * as Sharing from "expo-sharing";
 import { File, Paths } from "expo-file-system";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
+import { checkServerUrl, defaultServer } from "./server-url";
 
 const WEB = Platform.OS === "web";
 
@@ -65,15 +66,23 @@ export const prefs = {
   },
 };
 
-// On the web the default is the page's own origin ("" = relative /v1/... paths); on a phone it is extra.apiUrl from app.json.
-const DEFAULT_SERVER = WEB ? "" : String((Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl ?? "http://localhost:3000");
+// On the web the default is the page's own origin ("" = relative /v1/... paths). On a phone it is EXPO_PUBLIC_API_URL at build time, else
+// extra.apiUrl from app.json; a release build accepts only https:// (RB-09/10/11, see server-url.ts).
+const DEV = typeof __DEV__ !== "undefined" && __DEV__;
+const DEFAULT_SERVER = WEB ? "" : defaultServer(process.env["EXPO_PUBLIC_API_URL"], (Constants.expoConfig?.extra as { apiUrl?: string } | undefined)?.apiUrl, DEV);
 let server = DEFAULT_SERVER;
 export const getServer = () => server || (WEB && typeof location !== "undefined" ? location.origin : server);
 export async function loadServer(): Promise<string> {
-  server = (await prefs.get("server")) ?? DEFAULT_SERVER;
+  const stored = await prefs.get("server");
+  // a value saved by an older or development build that this build may not use (plain http) is dropped
+  server = stored && (WEB || checkServerUrl(stored, DEV).ok) ? stored : DEFAULT_SERVER;
   return server;
 }
 export async function setServer(url: string): Promise<void> {
+  if (!WEB && url.trim()) {
+    const c = checkServerUrl(url, DEV);
+    if (!c.ok) throw new ApiError(0, "server_address", c.reason);
+  }
   server = url.trim().replace(/\/+$/, "") || DEFAULT_SERVER;
   if (WEB && typeof location !== "undefined" && server === location.origin) server = "";
   await prefs.set("server", server);

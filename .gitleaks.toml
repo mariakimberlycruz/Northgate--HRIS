@@ -1,0 +1,24 @@
+# Secret scanning (RB-01 step 9, RB-12 step 5). Extends the default gitleaks rules.
+# Every allowlisted value below was reviewed on 2026-12-22 and is a published or made-up DEV value, never a real secret:
+#   - Azurite's well-known development account key (Microsoft publishes it; works only against the local emulator)
+#   - the local-kms mock's fake key ids and AKIAFAKE credentials
+#   - the base64 "dev-..." KMS master key used by docker-compose for local development only
+#   - test-only strings in unit and integration tests
+# Do not add a path here to silence a finding without the same review; rotate first if a value was ever real.
+title = "northgate-hris"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "reviewed dev/test fixtures (2026-12-22)"
+paths = [
+  '''^tests/integration/payroll-thirteenth-final\.test\.ts$''',
+  '''^tests/integration/kms-cloud\.test\.ts$''',
+  '''^tests/integration/privacy-azure\.live\.test\.ts$''',
+  '''^platform/adapters/src/storage\.azure\.live\.test\.ts$''',
+  '''^platform/documents/src/token\.test\.ts$''',
+  '''^infra/mockcloud/''',
+  '''^docker-compose\.yml$''',
+  '''^\.env\.example$''',
+]

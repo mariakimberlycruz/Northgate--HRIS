@@ -1,7 +1,7 @@
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { createEmail, createKms, createSecrets, createStorageFromSettings, kmsOptionsFromEnv } from "@northgate/platform-adapters";
-import { AuditChainVerifier, SensitiveReader } from "@northgate/platform-audit";
+import { AuditChainVerifier, SensitiveReader, logLine } from "@northgate/platform-audit";
 import { Db, systemClock } from "@northgate/platform-db";
 import { IntegrationService } from "@northgate/platform-integration";
 import { ReportingService } from "@northgate/platform-reporting";
@@ -85,7 +85,7 @@ const deps = {
 };
 
 const log = (level: string, msg: string, extra: Record<string, unknown> = {}) =>
-  console.log(JSON.stringify({ level, role: "worker", msg, ...extra }));
+  console.log(logLine({ level, role: "worker", msg, ...extra })); // RB-18: redacted
 
 const worker = new Worker(
   "default",

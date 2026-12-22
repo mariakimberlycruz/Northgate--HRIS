@@ -27,3 +27,9 @@ packages:
 allowBuilds:
   msgpackr-extract: false
   "@scarf/scarf": false  # telemetry postinstall of a swagger dependency, deliberately not run
+
+# RB-28 (2026-12-22): patched versions for advisories found by pnpm audit. Remove an entry once the parent ships the fix.
+overrides:
+  cross-spawn: "^7.1.1"          # GHSA critical/high, via eslint (dev only)
+  fast-xml-parser: "^5.12.1"     # GHSA-7cfw-w2rf-f3jc, via @azure/storage-blob (runtime)
+  minimatch@>=7.0.0 <11.0.8: "^11.0.8"  # GHSA-c859-jr93-m5j4 and follow-up, via eslint (dev only)

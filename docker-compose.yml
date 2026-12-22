@@ -23,6 +23,8 @@ x-app-env: &app-env
   EMAIL_FROM: no-reply@northgate.test
   # development only (D188): a company may point its own mail server at Mailpit (host mailpit, port 1025, security none) to try the settings
   MAIL_ALLOW_LOCAL_HOSTS: "true"
+  # the image sets NODE_ENV=production; this local stack is a test deployment with fake data and dev keys (RB-01 guard)
+  ALLOW_TEST_DEPLOYMENT: "true"
   # where the web app is (the links in invitation and password-reset e-mails open it): pnpm --filter @northgate/web dev serves it on 5173
   APP_BASE_URL: http://localhost:5173
   # Reading network time clocks by IP address (D326): off unless "true"; the server connects only inside these ranges (default: private LAN ranges)
@@ -119,7 +121,7 @@ services:
       POSTGRES_USER: northgate
       POSTGRES_PASSWORD: northgate_dev
       POSTGRES_DB: northgate
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"] # RB-25/26: this PC only, never the LAN (fake dev password)
     volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U northgate -d northgate"]
@@ -128,7 +130,7 @@ services:
       retries: 10
   redis:
     image: redis:7
-    ports: ["6379:6379"]
+    ports: ["127.0.0.1:6379:6379"] # RB-25/26: Redis has no password here; this PC only
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -138,7 +140,7 @@ services:
   seaweedfs:
     image: chrislusf/seaweedfs:4.53
     command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
-    ports: ["8333:8333"]
+    ports: ["127.0.0.1:8333:8333"]
     volumes:
       - seaweeddata:/data
       - ./infra/docker/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
@@ -159,7 +161,7 @@ services:
       start_period: 180s
   mailpit:
     image: axllent/mailpit
-    ports: ["1025:1025", "8025:8025"]
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
 
   # A mock of AWS KMS (real wire protocol, FAKE seeded keys) so the cloud key adapter can be built and tested with no AWS account.
   # Off by default: docker compose --profile mockcloud up -d local-kms   (see infra/mockcloud/)
@@ -171,7 +173,7 @@ services:
       KMS_ACCOUNT_ID: "111122223333"
     volumes:
       - ./infra/mockcloud/local-kms-seed.yaml:/init/seed.yaml:ro
-    ports: ["4599:8080"]
+    ports: ["127.0.0.1:4599:8080"]
 
   # An Azure Blob storage emulator (free; FAKE published development account and key) so the Azure storage adapter is built and tested with no
   # Azure account. Off by default: docker compose --profile mockcloud up -d azurite   (see infra/mockcloud/docker-compose.azure-storage.yml)
@@ -179,7 +181,7 @@ services:
     image: mcr.microsoft.com/azure-storage/azurite
     profiles: ["mockcloud"]
     command: azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --skipApiVersionCheck --loose
-    ports: ["10000:10000"]
+    ports: ["127.0.0.1:10000:10000"]
 
 volumes:
   pgdata:
