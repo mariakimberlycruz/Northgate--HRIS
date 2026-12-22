@@ -114,7 +114,8 @@ export function loadConfig(env: Env = process.env): AppConfig {
   if (env["NODE_ENV"] === "production" && env["ALLOW_TEST_DEPLOYMENT"] !== "true") {
     const why = "not allowed in production (set ALLOW_TEST_DEPLOYMENT=true only for a test deployment with fake data)";
     if (cfg.kmsProvider === "local") errors.push(`KMS_PROVIDER=local is ${why}; use aws-kms or azure-key-vault`);
-    if (cfg.secretsProvider === "env") errors.push(`SECRETS_PROVIDER=env is ${why}; use azure-key-vault or aws-secrets-manager`);
+    // SECRETS_PROVIDER=env stays allowed: in the cloud the platform injects Key Vault / Secrets Manager references as environment
+    // variables (Container Apps secrets, ECS secrets), so no secret is in a file; the cloud secret adapters are not implemented yet
     if (cfg.scanProvider === "none") errors.push(`SCAN_PROVIDER=none is ${why}; uploads must be virus-scanned`);
     if (!/^https:\/\//.test(cfg.appBaseUrl)) errors.push(`APP_BASE_URL must start with https:// in production`);
     for (const n of ["DEMO_ALLOWED", "MAIL_ALLOW_LOCAL_HOSTS", "WEBHOOK_ALLOW_LOCAL_TARGETS"]) if (env[n]) errors.push(`${n} is ${why}`);

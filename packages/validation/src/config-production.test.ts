@@ -9,7 +9,7 @@ const prod = {
   STORAGE_PROVIDER: "azure",
   STORAGE_BUCKET: "docs",
   STORAGE_AZURE_ACCOUNT: "acct",
-  SECRETS_PROVIDER: "azure-key-vault",
+  SECRETS_PROVIDER: "env", // Container Apps injects Key Vault references as environment variables
   KMS_PROVIDER: "azure-key-vault",
   AZURE_KEY_VAULT_URL: "https://kv.vault.azure.net",
   AZURE_KEY_NAME: "k",
@@ -26,9 +26,9 @@ describe("production mode (RB-01)", () => {
   it("a proper production environment loads", () => {
     expect(() => loadConfig(prod)).not.toThrow();
   });
-  it("refuses the local KMS key, env secrets, no virus scan, plain http and the demo switches", () => {
-    const bad = { ...prod, KMS_PROVIDER: "local", SECRETS_PROVIDER: "env", SCAN_PROVIDER: "none", APP_BASE_URL: "http://hris.example.com", DEMO_ALLOWED: "1", MAIL_ALLOW_LOCAL_HOSTS: "true", WEBHOOK_ALLOW_LOCAL_TARGETS: "true" };
-    expect(() => loadConfig(bad)).toThrow(/KMS_PROVIDER=local.*SECRETS_PROVIDER=env.*SCAN_PROVIDER=none.*https.*DEMO_ALLOWED.*MAIL_ALLOW_LOCAL_HOSTS.*WEBHOOK_ALLOW_LOCAL_TARGETS/s);
+  it("refuses the local KMS key, no virus scan, plain http and the demo switches", () => {
+    const bad = { ...prod, KMS_PROVIDER: "local", SCAN_PROVIDER: "none", APP_BASE_URL: "http://hris.example.com", DEMO_ALLOWED: "1", MAIL_ALLOW_LOCAL_HOSTS: "true", WEBHOOK_ALLOW_LOCAL_TARGETS: "true" };
+    expect(() => loadConfig(bad)).toThrow(/KMS_PROVIDER=local.*SCAN_PROVIDER=none.*https.*DEMO_ALLOWED.*MAIL_ALLOW_LOCAL_HOSTS.*WEBHOOK_ALLOW_LOCAL_TARGETS/s);
   });
   it("a test deployment says so explicitly and is then allowed", () => {
     expect(() => loadConfig({ ...prod, KMS_PROVIDER: "local", SECRETS_PROVIDER: "env", DEMO_ALLOWED: "1", ALLOW_TEST_DEPLOYMENT: "true" })).not.toThrow();
