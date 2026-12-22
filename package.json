@@ -15,15 +15,15 @@
     "check": "pnpm lint && pnpm typecheck && pnpm test"
   },
   "devDependencies": {
-    "@nestjs/common": "^12.4.1",
-    "@types/node": "^26.6.6",
+    "@nestjs/common": "^12.7.3",
+    "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
-    "eslint": "^10.14.0",
-    "jose": "^6.2.16",
+    "eslint": "^10.17.0",
+    "jose": "^6.3.1",
     "otpauth": "^9.6.0",
     "pg": "^8.23.1",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.72.1",
-    "vitest": "^5.1.0"
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
   }
 }
