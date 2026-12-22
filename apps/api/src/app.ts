@@ -17,6 +17,7 @@ import { BiometricDevicesController, DeviceIngestController, IclockController, T
 import { LeaveController } from "./controllers/leave.controller.js";
 import { PayrollController } from "./controllers/payroll.controller.js";
 import { authRateLimiter, bodyLimits, rejectNulBytes, securityHeaders, type HttpOptions } from "./security.js";
+import { IdempotencyInterceptor, MemoryIdempotencyStore } from "./idempotency.js";
 import { PayrollOutputsController } from "./controllers/payroll-outputs.controller.js";
 import { ReportingController } from "./controllers/reporting.controller.js";
 import { HelpController } from "./controllers/help.controller.js";
@@ -105,6 +106,8 @@ export async function createApp(services: Services, http: HttpOptions = {}): Pro
   app.useBodyParser("json", { limit: "16mb" });
   app.use(rejectNulBytes);
   app.useGlobalFilters(new ErrorFilter());
+  // RB-19: a write sent again with the same Idempotency-Key gets the first answer and changes nothing
+  app.useGlobalInterceptors(new IdempotencyInterceptor(http.idempotencyStore ?? new MemoryIdempotencyStore()));
   app.enableShutdownHooks();
   await app.init();
   return app;

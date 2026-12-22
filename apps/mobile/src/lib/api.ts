@@ -97,10 +97,10 @@ export const onSession = (fn: (signedIn: boolean) => void): (() => void) => {
 };
 const announce = (v: boolean) => listeners.forEach((f) => f(v));
 
-async function raw(method: string, path: string, body?: unknown, token?: string | null): Promise<Response> {
+async function raw(method: string, path: string, body?: unknown, token?: string | null, idemKey?: string): Promise<Response> {
   return fetch(`${server}${path}`, {
     method,
-    headers: { accept: "application/json", ...(body !== undefined ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: { accept: "application/json", ...(body !== undefined ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...(idemKey ? { "idempotency-key": idemKey } : {}) },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
 }
@@ -161,9 +161,14 @@ export function dropAccess(): void {
   access = null;
 }
 
+// RB-19: a random key per action (only unique per person is needed; the server scopes it to the signed-in user)
+const newKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+
 async function authed(method: string, path: string, body?: unknown): Promise<Response> {
-  let res = await raw(method, path, body, access).catch(network);
-  if (res.status === 401 && (await refresh())) res = await raw(method, path, body, access).catch(network);
+  // one key per action, reused by the retry after a token refresh, so the server does the write once
+  const key = method === "GET" ? undefined : newKey();
+  let res = await raw(method, path, body, access, key).catch(network);
+  if (res.status === 401 && (await refresh())) res = await raw(method, path, body, access, key).catch(network);
   if (res.status === 401) {
     access = null;
     await prefs.set("refresh", null);

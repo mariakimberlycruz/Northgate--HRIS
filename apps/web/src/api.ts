@@ -48,10 +48,10 @@ const store = {
   },
 };
 
-async function raw(method: string, path: string, body?: unknown, token?: string | null): Promise<Response> {
+async function raw(method: string, path: string, body?: unknown, token?: string | null, idemKey?: string): Promise<Response> {
   return fetch(path, {
     method,
-    headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...(idemKey ? { "idempotency-key": idemKey } : {}) },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
 }
@@ -101,8 +101,10 @@ export async function resume(): Promise<boolean> {
 }
 
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  let res = await raw(method, path, body, access);
-  if (res.status === 401 && (await refresh())) res = await raw(method, path, body, access);
+  // RB-19: one key per action, reused by the retry after a token refresh, so the server does the write once
+  const key = method === "GET" ? undefined : crypto.randomUUID();
+  let res = await raw(method, path, body, access, key);
+  if (res.status === 401 && (await refresh())) res = await raw(method, path, body, access, key);
   if (res.status === 401) {
     access = null;
     store.set(null);

@@ -6,6 +6,7 @@ import { loadConfig } from "@northgate/validation";
 import { ssoConfigFromEnv } from "@northgate/platform-identity";
 import { buildServices, createApp, DEFAULT_AUTH_LIMITS } from "./compose.js";
 import { RedisRateCounter } from "./security.js";
+import { RedisIdempotencyStore } from "./idempotency.js";
 
 async function bootstrap(): Promise<void> {
   const config = loadConfig(); // fail fast on bad environment
@@ -44,7 +45,7 @@ async function bootstrap(): Promise<void> {
     warned = Date.now();
     console.warn(logLine({ level: "warn", role: "api", msg: "rate-limit store unreachable; counting per replica", err: e }));
   });
-  const app = await createApp(services, { authRateLimit: DEFAULT_AUTH_LIMITS, trustProxyHops: config.trustProxyHops, rateCounter });
+  const app = await createApp(services, { authRateLimit: DEFAULT_AUTH_LIMITS, trustProxyHops: config.trustProxyHops, rateCounter, idempotencyStore: new RedisIdempotencyStore(redis) });
   const port = Number(process.env["PORT"] ?? 3000);
   await app.listen(port, "0.0.0.0");
   console.log(JSON.stringify({ level: "info", role: "api", msg: "listening", port }));

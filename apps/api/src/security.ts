@@ -1,4 +1,5 @@
 import type { Clock } from "@northgate/platform-db";
+import type { IdempotencyStore } from "./idempotency.js";
 
 // The HTTP edge's own defences, in front of every route (BRS 7.5): security headers, request-size limits, and rate limits on the
 // endpoints anyone can call without signing in. Written as plain middleware so it runs before the body is read.
@@ -25,6 +26,8 @@ export interface HttpOptions {
   trustProxyHops?: number;
   /** Where the rate-limit counts live. Default: this process's memory. Production with several API replicas: Redis (RB-07, RB-16). */
   rateCounter?: RateCounter;
+  /** Where Idempotency-Key answers are kept (RB-19). Default: this process's memory. Production: Redis, shared by all replicas. */
+  idempotencyStore?: IdempotencyStore;
 }
 
 /** Counts hits on a key within a window; returns the count after this hit. Shared by every API replica when backed by Redis. */
