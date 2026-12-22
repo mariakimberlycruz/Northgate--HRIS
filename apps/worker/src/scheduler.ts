@@ -2,6 +2,7 @@ import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import { registerSchedules } from "@northgate/platform-jobs";
 import { loadConfig } from "@northgate/validation";
+import { logLine } from "@northgate/platform-audit";
 
 // Exactly one scheduler replica runs (BRS 7.2). It only registers the recurring schedules; the worker runs the jobs.
 // Registration is idempotent by schedule id, so restarts never duplicate a schedule.
@@ -13,7 +14,7 @@ const queue = new Queue("default", {
 });
 
 const log = (level: string, msg: string, extra: Record<string, unknown> = {}) =>
-  console.log(JSON.stringify({ level, role: "scheduler", msg, ...extra }));
+  console.log(logLine({ level, role: "scheduler", msg, ...extra })); // RB-18: redacted
 
 connection.on("error", (err) => log("error", err.message));
 
