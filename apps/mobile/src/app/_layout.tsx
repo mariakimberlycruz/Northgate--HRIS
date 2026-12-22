@@ -3,7 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
 import { AppState, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { dropAccess, hasStoredSession, loadServer, onSession, prefs, request, resume } from "../lib/api";
+import { clearExports, dropAccess, hasStoredSession, loadServer, onSession, prefs, request, resume } from "../lib/api";
 import type { Me } from "../lib/access";
 import { SessionProvider } from "../lib/session";
 import { LockScreen, LoginScreen } from "../screens/auth";
@@ -22,11 +22,18 @@ function Root() {
   const [company, setCompany] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  // RB-22: while the app is not in front, a plain cover hides the screen, so the app switcher's snapshot never shows pay or personal data
+  const [covered, setCovered] = useState(false);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (s) => setCovered(s !== "active"));
+    return () => sub.remove();
+  }, []);
   const away = useRef<number | null>(null);
 
   useEffect(() => onSession((v) => setPhase(v ? "in" : "out")), []);
   useEffect(() => {
     void (async () => {
+      clearExports(); // RB-22: no payslip copy survives a restart
       await loadServer();
       if ((await hasStoredSession()) && (await prefs.get("biometric")) === "on") setPhase("locked");
       else setPhase((await resume()) ? "in" : "out");
@@ -85,6 +92,7 @@ function Root() {
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }} />
         </SessionProvider>
       )}
+      {covered && phase === "in" ? <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: c.bg }} /> : null}
     </View>
   );
 }

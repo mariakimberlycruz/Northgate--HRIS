@@ -6,7 +6,7 @@
 // The refresh token is sent only to /v1/auth/refresh.
 import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
-import { File, Paths } from "expo-file-system";
+import { Directory, File, Paths } from "expo-file-system";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 import { checkServerUrl, defaultServer } from "./server-url";
@@ -192,14 +192,34 @@ export async function health(): Promise<boolean> {
 
 const safeName = (n: string) => n.replace(/[^A-Za-z0-9._-]+/g, "_");
 
+// RB-22 / RB-50: payslips and exports are written to their own cache folder, which is emptied when the app starts and when the person
+// signs out, so a copy of a payslip does not stay on the phone after it was shared or saved.
+const exportsDir = () => new Directory(Paths.cache, "exports");
+function exportFile(filename: string): File {
+  const dir = exportsDir();
+  if (!dir.exists) dir.create();
+  const file = new File(dir, safeName(filename));
+  if (file.exists) file.delete();
+  file.create();
+  return file;
+}
+/** Deletes every payslip or export this app left in its cache. Never throws. */
+export function clearExports(): void {
+  if (WEB) return;
+  try {
+    const dir = exportsDir();
+    if (dir.exists) dir.delete();
+  } catch {
+    /* best effort */
+  }
+}
+
 /** Fetches a file (a payslip, an export) with the session, saves it in the app's cache and opens the share sheet to save or open it. */
 export async function download(path: string, filename: string): Promise<void> {
   const res = await authed("GET", path);
   if (!res.ok) return fail(res);
   if (WEB) return webSave(await res.blob(), filename);
-  const file = new File(Paths.cache, safeName(filename));
-  if (file.exists) file.delete();
-  file.create();
+  const file = exportFile(filename);
   await file.write(new Uint8Array(await res.arrayBuffer()));
   await share(file.uri, res.headers.get("content-type") ?? undefined);
 }
@@ -207,9 +227,7 @@ export async function download(path: string, filename: string): Promise<void> {
 /** Saves text the screen built (an error report, recovery codes, an export) as a file and opens the share sheet. */
 export async function saveText(filename: string, text: string, type = "text/csv"): Promise<void> {
   if (WEB) return webSave(new Blob([text], { type }), filename);
-  const file = new File(Paths.cache, safeName(filename));
-  if (file.exists) file.delete();
-  file.create();
+  const file = exportFile(filename);
   await file.write(text);
   await share(file.uri, type);
 }
@@ -350,6 +368,7 @@ export async function logout(): Promise<void> {
   }
   access = null;
   pendingSession = null;
+  clearExports();
   await prefs.set("refresh", null);
   announce(false);
 }
