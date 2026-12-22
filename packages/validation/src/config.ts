@@ -106,6 +106,17 @@ export function loadConfig(env: Env = process.env): AppConfig {
     if (cfg.clamavPort === undefined || !Number.isInteger(cfg.clamavPort) || cfg.clamavPort < 1 || cfg.clamavPort > 65535) errors.push("CLAMAV_PORT must be a port number when SCAN_PROVIDER=clamav");
   }
 
+  // RB-01 (production mode): with NODE_ENV=production (the container image sets it), the development-only switches are refused unless
+  // ALLOW_TEST_DEPLOYMENT=true says, on purpose, that this is a test deployment with fake data (the local Docker stack, the cPanel test).
+  if (env["NODE_ENV"] === "production" && env["ALLOW_TEST_DEPLOYMENT"] !== "true") {
+    const why = "not allowed in production (set ALLOW_TEST_DEPLOYMENT=true only for a test deployment with fake data)";
+    if (cfg.kmsProvider === "local") errors.push(`KMS_PROVIDER=local is ${why}; use aws-kms or azure-key-vault`);
+    if (cfg.secretsProvider === "env") errors.push(`SECRETS_PROVIDER=env is ${why}; use azure-key-vault or aws-secrets-manager`);
+    if (cfg.scanProvider === "none") errors.push(`SCAN_PROVIDER=none is ${why}; uploads must be virus-scanned`);
+    if (!/^https:\/\//.test(cfg.appBaseUrl)) errors.push(`APP_BASE_URL must start with https:// in production`);
+    for (const n of ["DEMO_ALLOWED", "MAIL_ALLOW_LOCAL_HOSTS", "WEBHOOK_ALLOW_LOCAL_TARGETS"]) if (env[n]) errors.push(`${n} is ${why}`);
+  }
+
   if (errors.length > 0) {
     throw new Error(`Invalid configuration: ${errors.join("; ")}`);
   }
