@@ -1,5 +1,5 @@
 # One image, three roles (api | worker | scheduler), selected by the ROLE env var (BRS 7).
-FROM node:24-bookworm-slim AS build
+FROM node:25-bookworm-slim AS build
 RUN corepack enable
 WORKDIR /app
 COPY . .
@@ -8,7 +8,7 @@ RUN pnpm install --frozen-lockfile \
  && pnpm --filter @northgate/api --prod deploy /out/api \
  && pnpm --filter @northgate/worker --prod deploy /out/worker
 
-FROM node:24-bookworm-slim
+FROM node:25-bookworm-slim
 ENV NODE_ENV=production
 WORKDIR /srv
 COPY --from=build /out/api ./api
