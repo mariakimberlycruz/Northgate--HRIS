@@ -448,7 +448,7 @@ function SignInCard({ tenant, isOwner, onSaved }: { tenant: Tenant | null; isOwn
         ) : null}
         {box("google", "Google", has("google") ? "Gmail and Google Workspace accounts" : "Not set up on this server yet", !has("google"))}
         {f.google || has("google") ? (
-          <TextField label="Only this Google domain (optional)" value={f.domain} onChange={(v) => setF({ ...f, domain: v })} hint="For example acme.com. Leave empty to allow any Google account you have added." />
+          <TextField label="Your Google Workspace domain" value={f.domain} onChange={(v) => setF({ ...f, domain: v })} hint="Required to switch Google on, for example acme.com. Only accounts of this domain can sign in." />
         ) : null}
         <ErrorNote error={act.error} />
         <Status message={act.done} />

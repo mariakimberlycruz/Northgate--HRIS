@@ -33,7 +33,10 @@ beforeAll(async () => {
 });
 afterAll(() => ctx.close());
 
-const owner = async () => (await ctx.signIn(T, T.owner)).accessToken;
+// one owner sign-in for the file: each sign-in of this MFA role moves the fake clock on (a fresh authenticator code), and the
+// made-up provider's tokens are stamped with real time, so too many sign-ins would make them look expired
+let ownerToken: string | undefined;
+const owner = async () => (ownerToken ??= (await ctx.signIn(T, T.owner)).accessToken);
 const setSignIn = async (body: Record<string, unknown>) => ctx.http("PATCH", "/v1/tenant/sign-in", { token: await owner(), body });
 
 function token(provider: "microsoft" | "google", nonce: string, over: Record<string, unknown> = {}, aud?: string) {
@@ -73,8 +76,12 @@ describe("the owner's settings", () => {
     expect((await setSignIn({ microsoft: true, microsoftDirectory: "not-a-guid" })).status).toBe(400);
   });
 
+  it("Google needs the company's Workspace domain (RB-03)", async () => {
+    expect((await setSignIn({ google: true })).body.code).toBe("domain_required");
+  });
+
   it("switches both on, keeps the password, and the page shows three choices", async () => {
-    const r = await setSignIn({ microsoft: true, microsoftDirectory: DIRECTORY, google: true });
+    const r = await setSignIn({ microsoft: true, microsoftDirectory: DIRECTORY, google: true, googleDomain: `${T.slug}.test` });
     expect(r.status).toBe(200);
     expect(r.body.signIn).toMatchObject({ password: true, microsoft: true, google: true, microsoftDirectory: DIRECTORY });
     expect((await ctx.http("GET", `/v1/auth/options?tenant=${T.slug}`)).body).toEqual({ password: true, microsoft: true, google: true });
@@ -161,11 +168,12 @@ describe("signing in with Google", () => {
     expect((await trip("google", { email: p3.email, email_verified: false, sub: "p3" })).done.status).toBe(401);
   });
 
-  it("can be limited to the company's own Google Workspace domain", async () => {
+  it("is limited to the company's own Google Workspace domain: a matching address from another domain is refused", async () => {
     expect((await setSignIn({ googleDomain: "acme.test" })).status).toBe(200);
     expect((await trip("google")).done.status).toBe(401);
     expect((await trip("google", { hd: "acme.test" })).done.status).toBe(200);
-    await setSignIn({ googleDomain: null });
+    expect((await setSignIn({ googleDomain: null })).body.code).toBe("domain_required");
+    await setSignIn({ googleDomain: `${T.slug}.test` });
   });
 });
 

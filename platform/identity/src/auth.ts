@@ -169,7 +169,8 @@ export class AuthService {
     const allowed =
       id.provider === "microsoft"
         ? opts.microsoft && !!opts.microsoftDirectory && id.directory === opts.microsoftDirectory.toLowerCase()
-        : opts.google && (!opts.googleDomain || id.directory === opts.googleDomain.toLowerCase() || id.email.endsWith(`@${opts.googleDomain.toLowerCase()}`));
+        : // RB-03: a company domain is required (a tenant switched on before this rule, with no domain, refuses Google until one is set)
+          opts.google && !!opts.googleDomain && (id.directory === opts.googleDomain.toLowerCase() || id.email.endsWith(`@${opts.googleDomain.toLowerCase()}`));
 
     const outcome = await this.db.withTenant(tenant.id, async (tx): Promise<{ kind: "ok"; issue: IssueData } | { kind: "refused" }> => {
       const now = this.clock.now();

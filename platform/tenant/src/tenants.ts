@@ -84,6 +84,9 @@ export class TenantService {
       if (next.microsoft && !available.includes("microsoft")) throw new DomainError(409, "sso_not_configured", "Signing in with Microsoft is not set up on this server yet.");
       if (next.google && !available.includes("google")) throw new DomainError(409, "sso_not_configured", "Signing in with Google is not set up on this server yet.");
       if (next.microsoft && !next.microsoftDirectory) throw new DomainError(400, "directory_required", "Enter your Microsoft 365 directory (tenant) ID to switch Microsoft sign-in on.");
+      // RB-03: like Microsoft's directory, Google sign-in is limited to the company's own Workspace domain, so a personal Gmail address
+      // that happens to match an employee's e-mail cannot be used to enter
+      if (next.google && !next.googleDomain?.trim()) throw new DomainError(400, "domain_required", "Enter your company's Google Workspace domain (for example acme.com) to switch Google sign-in on.");
       const working = (next.microsoft ? 1 : 0) + (next.google ? 1 : 0);
       if (!next.password && working === 0) throw new DomainError(409, "no_sign_in_way", "Keep at least one way to sign in switched on.");
       if (cur.password && !next.password) {
