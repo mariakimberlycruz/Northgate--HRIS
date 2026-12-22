@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { beginEnrollment, confirmEnrollment, saveText, startSession } from "../api";
 import { Form, TextField, useAction } from "../kit";
 import { ErrorNote, Loading, PageHeading } from "../ui";
+import { QrCode } from "./qr-code";
 
 // Two-step verification set-up, for the staff roles that must have it (owner, HR, payroll, approver). The key is shown as text to type
-// into an authenticator app (no QR code library is added); the recovery codes are shown once, and the session starts only after the
+// into an authenticator app, or scanned from the QR code drawn here in the browser; the recovery codes are shown once, and the session starts only after the
 // person says they have kept them. Nothing here is written to browser storage.
 
 export function Enrollment() {
@@ -50,8 +51,10 @@ export function Enrollment() {
       <ErrorNote error={start.error} />
       {key ? (
         <>
+          <p>In your authenticator app choose "scan a QR code" and point your phone at this code:</p>
+          <QrCode value={key.otpauthUri} label="QR code for your authenticator app" />
           <p>
-            In your authenticator app choose "enter a setup key", then type this key (spaces do not matter):
+            Cannot scan it? Choose "enter a setup key" instead, then type this key (spaces do not matter):
           </p>
           <p className="big setup-key" aria-label="Setup key">
             <code>{key.secret.replace(/(.{4})/g, "$1 ").trim()}</code>

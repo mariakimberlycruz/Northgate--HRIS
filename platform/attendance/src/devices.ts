@@ -6,7 +6,7 @@ import { DomainError, forbidden, notFound } from "@northgate/validation";
 import { admsHandshake, DEVICE_PIN, DEVICE_SERIAL, deviceLocalToInstant, directionFromStatus, parseAttlog } from "./adms.js";
 import { addDaysTo, localDate, toAbs } from "./compute.js";
 import { MAX_FILE_BYTES, parsePunchFile, type PunchFileResult } from "./punchfile.js";
-import { pullHostProblem, type PullConfig } from "./pull-config.js";
+import { allowedIpProblem, ipOnList, pullHostProblem, type PullConfig } from "./pull-config.js";
 import { CsvError, parseCsv } from "@northgate/platform-hr";
 import { probeZk, readZkAttendance, type ZkOptions, type ZkProbe, type ZkScan } from "./zk.js";
 import type { AttendanceService } from "./service.js";
@@ -74,6 +74,8 @@ export interface DeviceView {
   lastPullOkAt: string | null;
   lastPullStatus: "ok" | "error" | null;
   lastPullError: string | null;
+  /** Only these IPv4 addresses or ranges are answered. Empty: any address. */
+  allowedIps: string[];
   active: boolean;
   lastSeenAt: string | null;
   lastIp: string | null;
@@ -83,7 +85,9 @@ export interface DeviceView {
   unmatched: Array<{ pin: string; count: number; first: string; last: string }>;
 }
 
+const allowedIps = z.array(z.string().trim().max(18).superRefine((e, ctx) => { const m = allowedIpProblem(e); if (m) ctx.addIssue({ code: "custom", message: m }); })).max(20).optional();
 const pullFields = {
+  allowedIps,
   host: z.string().trim().max(64).nullable().optional(),
   port: z.number().int().min(1).max(65535).optional(),
   pullEnabled: z.boolean().optional(),
@@ -255,7 +259,7 @@ export class BiometricDeviceService {
       id: r["id"], serialNo: r["serial_no"], name: r["name"], location: r["location"] ?? null, utcOffsetMinutes: r["utc_offset_minutes"],
       directionMode: r["direction_mode"], protocol: r["protocol"], host: r["host"] ?? null, port: r["port"], pullEnabled: r["pull_enabled"],
       pullIntervalMinutes: r["pull_interval_minutes"], lastPullAt: iso(r["last_pull_at"]), lastPullOkAt: iso(r["last_pull_ok_at"]), lastPullStatus: r["last_pull_status"] ?? null, lastPullError: r["last_pull_error"] ?? null,
-      active: r["active"], lastSeenAt: iso(r["last_seen_at"]), lastIp: r["last_ip"] ?? null,
+      active: r["active"], allowedIps: r["allowed_ips"] ?? [], lastSeenAt: iso(r["last_seen_at"]), lastIp: r["last_ip"] ?? null,
       lastPunchAt: iso(r["last_punch_at"]), punchesReceived: r["punches_received"],
       unmatched: un.map((u) => ({ pin: u["pin"], count: u["n"], first: iso(u["first"])!, last: iso(u["last"])! })),
     };
@@ -296,9 +300,9 @@ export class BiometricDeviceService {
       try {
         await tx.query("SAVEPOINT device_insert");
         await tx.query(
-          `INSERT INTO biometric_device (id, tenant_id, serial_no, name, location, utc_offset_minutes, direction_mode, protocol, ingest_token_hash, ingest_token_rotated_at, host, port, pull_enabled, pull_interval_minutes, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)`,
+          `INSERT INTO biometric_device (id, tenant_id, serial_no, name, location, utc_offset_minutes, direction_mode, protocol, ingest_token_hash, ingest_token_rotated_at, host, port, pull_enabled, pull_interval_minutes, allowed_ips, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16)`,
           [id, tenantId, v.serialNo.toUpperCase(), v.name, v.location || null, v.utcOffsetMinutes ?? 480, v.directionMode ?? "status", protocol, token ? sha(token) : null, token ? this.d.clock.now() : null,
-            v.host || null, v.port ?? 4370, v.pullEnabled ?? false, v.pullIntervalMinutes ?? 15, principal.userId],
+            v.host || null, v.port ?? 4370, v.pullEnabled ?? false, v.pullIntervalMinutes ?? 15, v.allowedIps ?? [], principal.userId],
         );
         await tx.query("RELEASE SAVEPOINT device_insert");
       } catch (err) {
@@ -348,6 +352,7 @@ export class BiometricDeviceService {
       if (v.port !== undefined) cols["port"] = v.port;
       if (v.pullEnabled !== undefined) cols["pull_enabled"] = v.pullEnabled;
       if (v.pullIntervalMinutes !== undefined) cols["pull_interval_minutes"] = v.pullIntervalMinutes;
+      if (v.allowedIps !== undefined) cols["allowed_ips"] = v.allowedIps;
       if (v.host !== undefined) cols["pull_cursor_at"] = null;
       const keys = Object.keys(cols);
       if (keys.length > 0) {
@@ -506,7 +511,10 @@ export class BiometricDeviceService {
     return r && r["active"] ? { tenantId: r["tenant_id"], deviceId: r["device_id"] } : null;
   }
 
-  private async seen(tx: Tx, deviceId: string, ip: string): Promise<Row> {
+  /** Marks the device as seen. Null (and nothing is recorded) when the device has an allow-list and the caller's address is not on it. */
+  private async seen(tx: Tx, deviceId: string, ip: string): Promise<Row | null> {
+    const [lim] = await tx.query(`SELECT allowed_ips FROM biometric_device WHERE id = $1`, [deviceId]);
+    if (!lim || !ipOnList((lim["allowed_ips"] as string[] | null) ?? [], ip)) return null;
     const [r] = await tx.query(`UPDATE biometric_device SET last_seen_at = now(), last_ip = $2 WHERE id = $1 RETURNING *`, [deviceId, ip.slice(0, 64) || null]);
     return r!;
   }
@@ -517,6 +525,7 @@ export class BiometricDeviceService {
     if (!dev) return null;
     return this.d.db.withTenant(dev.tenantId, async (tx) => {
       const r = await this.seen(tx, dev.deviceId, ip);
+      if (!r) return null;
       return admsHandshake(r["serial_no"], { utcOffsetMinutes: r["utc_offset_minutes"], attlogStamp: r["attlog_stamp"] ?? null });
     });
   }
@@ -525,8 +534,8 @@ export class BiometricDeviceService {
   async poll(serial: string, ip: string): Promise<string | null> {
     const dev = await this.resolve(serial);
     if (!dev) return null;
-    await this.d.db.withTenant(dev.tenantId, (tx) => this.seen(tx, dev.deviceId, ip));
-    return "OK";
+    const r = await this.d.db.withTenant(dev.tenantId, (tx) => this.seen(tx, dev.deviceId, ip));
+    return r ? "OK" : null;
   }
 
   /**
@@ -539,6 +548,7 @@ export class BiometricDeviceService {
     const table = (q.table ?? "").toUpperCase();
     return this.d.db.withTenant(dev.tenantId, async (tx) => {
       const device = await this.seen(tx, dev.deviceId, ip);
+      if (!device) return null;
       if (table !== "ATTLOG") return "OK";
       const { records, bad } = parseAttlog(body);
       const scans: Scan[] = [];
@@ -626,6 +636,7 @@ export class BiometricDeviceService {
     const v = parse(ingestInput, input);
     return this.d.db.withTenant(dev.tenantId, async (tx) => {
       const device = await this.seen(tx, dev.deviceId, ip);
+      if (!device) return null;
       const scans: Scan[] = [];
       let bad = 0;
       v.punches.forEach((p, i) => {

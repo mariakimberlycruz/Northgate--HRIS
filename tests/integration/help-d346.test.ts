@@ -118,6 +118,11 @@ describe("D346 help hub", () => {
     expect(JSON.stringify((await ask("what is his leave balance")).body.answer)).toMatch(/only look up your own/);
     const howto = await ask("How do I file my leave?");
     expect(howto.body.from).toBe("manual");
+    // the approver's inbox holds other people's filings: the chat says plainly to open Approvals instead of quoting the manual
+    const inbox = await ask("provide the list of my approval names with reason");
+    expect(inbox.body.from).toBe("mine");
+    expect(JSON.stringify(inbox.body.answer)).toMatch(/open Approvals/);
+    expect((await ask("How do I approve a request?")).body.from).toBe("manual");
   });
 
   it("serves the same manual in Tagalog, kept apart from the English copy", async () => {

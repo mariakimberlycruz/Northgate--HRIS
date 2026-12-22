@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { request, qs, type DirectoryItem, type Me } from "./api";
+import { PunchPlaces, placesByDay, type PlacedPunch } from "./punch-places";
 import { hm, punchDays, type PunchDay, type RawPunch } from "./mytime-data";
 import { dayState, weekday } from "./mytime";
 import { hhmm, type Day } from "./ops";
@@ -20,6 +21,7 @@ interface Member {
 interface PersonDays {
   member: Member;
   rows: PunchDay[];
+  places: Map<string, PlacedPunch[]>;
   days: Map<string, Day>;
   failed: boolean;
 }
@@ -39,9 +41,9 @@ export function TeamHistoryCard({ me, from, today }: { me: Me; from: string; tod
               request<{ punches: RawPunch[] }>("GET", `/v1/attendance/employees/${member.id}/punches${qs({ from, to: today })}`),
               request<{ days: Day[] }>("GET", `/v1/attendance/employees/${member.id}/days${qs({ from, to: today })}`).catch(() => ({ days: [] as Day[] })),
             ]);
-            return { member, rows: punchDays(p.punches, from, today), days: new Map(d.days.map((x) => [x.workDate, x])), failed: false };
+            return { member, rows: punchDays(p.punches, from, today), places: placesByDay(p.punches), days: new Map(d.days.map((x) => [x.workDate, x])), failed: false };
           } catch {
-            return { member, rows: [], days: new Map(), failed: true };
+            return { member, rows: [], places: new Map(), days: new Map(), failed: true };
           }
         }),
       ),
@@ -78,6 +80,7 @@ export function TeamHistoryCard({ me, from, today }: { me: Me; from: string; tod
               <th scope="col">Time out</th>
               <th scope="col">Worked</th>
               <th scope="col">Status</th>
+              <th scope="col">Location</th>
             </tr>
           </thead>
           <tbody>
@@ -95,6 +98,9 @@ export function TeamHistoryCard({ me, from, today }: { me: Me; from: string; tod
                   <td>{worked !== null && (r.timeIn || worked > 0) ? hm(worked) : "—"}</td>
                   <td>
                     <span className={`pill pill-${st.tone}`}>{st.label}</span>
+                  </td>
+                  <td>
+                    <PunchPlaces punches={p.places.get(r.date) ?? []} who={nameOf(p.member)} empty={r.timeIn ? "Not recorded" : "—"} />
                   </td>
                 </tr>
               );

@@ -5,9 +5,10 @@ import { Linking, Platform, Pressable, Text, View } from "react-native";
 import { can, clocksInOut, type Me } from "../lib/access";
 import { download, leaveAmount, readPicked, request, type Announcement, type BalanceLine, type Correction, type DirectoryItem, type LeaveRequest, type Notice, type Overtime, type Payslip, type Task } from "../lib/api";
 import { addDays, fmtDate, fmtRange, fmtTime, mins, qs, statusLabel, todayIso } from "../lib/format";
+import { currentPlace, placeProblem } from "../lib/geo";
 import { go } from "../lib/nav";
 import { noticeLink } from "../lib/notice";
-import { flagsOf, type Day } from "../lib/ops";
+import { flagsOf, manilaDay, mapUrl, type Day } from "../lib/ops";
 import { Badge, Body, Button, Card, Confirm, DateField, Empty, ErrorNote, FormSheet, Grid, Item, List, LoadState, Note, Pager, RowWrap, Segments, SelectField, statusTone, T, TextField, useAction, useDebounced, useLoad, buzz, IconButton } from "../ui/kit";
 import { useDirectoryNames } from "../ui/shared";
 import { invalidateQueue } from "../ui/shell";
@@ -103,6 +104,8 @@ interface Punch {
   direction: string;
   source: string;
   punchedAt: string;
+  location?: { latitude: number; longitude: number; accuracyM: number | null } | null;
+  locationStatus?: string | null;
 }
 
 export function ClockCard({ employeeId, compact, onPunch }: { employeeId: string; compact?: boolean; onPunch?: () => void }) {
@@ -119,7 +122,13 @@ export function ClockCard({ employeeId, compact, onPunch }: { employeeId: string
   const last = list[list.length - 1];
   const next = last?.direction === "in" ? "out" : "in";
   async function punch() {
-    const r = await act.run(() => request<{ direction: string; punchedAt: string; duplicate: boolean }>("POST", "/v1/attendance/punches", { direction: next, deviceId: `mobile-${Platform.OS}` }));
+    const r = await act.run(async () => {
+      // the clock only records a punch with the person's location (D355); without it nothing is sent
+      const place = await currentPlace();
+      const problem = placeProblem(place);
+      if (problem || !("location" in place)) throw new Error(problem ?? "Location is needed to clock in or out.");
+      return request<{ direction: string; punchedAt: string; duplicate: boolean }>("POST", "/v1/attendance/punches", { direction: next, deviceId: `mobile-${Platform.OS}`, location: place.location });
+    });
     if (r) {
       buzz();
       punches.reload();
@@ -136,16 +145,39 @@ export function ClockCard({ employeeId, compact, onPunch }: { employeeId: string
         <Button kind="primary" icon={next === "in" ? "log-in-outline" : "log-out-outline"} label={next === "in" ? "Clock in" : "Clock out"} busy={act.busy} onPress={() => void punch()} />
       </View>
       <ErrorNote error={act.error ?? punches.error} />
-      <T v="small">The server's time is used, not the phone's. A second press within a minute is ignored.</T>
+      <T v="small">The server's time is used, not the phone's. Your location is required: allow it, or the clock in or out is not recorded. A second press within a minute is ignored.</T>
       {!compact && list.length > 0 ? (
         <RowWrap gap={6}>
           {list.map((p) => (
             <Badge key={p.id} tone={p.direction === "in" ? "ok" : "info"} text={`${p.direction} ${fmtTime(p.punchedAt)}`} />
           ))}
+          {list.map((p) =>
+            p.location ? (
+              <Button key={`m${p.id}`} small kind="ghost" icon="location-outline" label={`${p.direction === "in" ? "In" : "Out"} ${fmtTime(p.punchedAt)} · map`} onPress={() => void Linking.openURL(mapUrl(p.location!))} />
+            ) : p.locationStatus ? (
+              <T key={`m${p.id}`} v="small">{`${p.direction === "in" ? "In" : "Out"} ${fmtTime(p.punchedAt)}: ${p.locationStatus === "denied" ? "location not allowed" : "location not available"}`}</T>
+            ) : null,
+          )}
         </RowWrap>
       ) : null}
       {compact ? <Button small kind="ghost" label="My time and requests" onPress={() => go("/time")} /> : null}
     </Card>
+  );
+}
+
+/** The places of a day's punches (D355): a map button for each located punch, or why there is none. */
+function DayPlaces({ punches, worked }: { punches: Punch[]; worked: boolean }) {
+  if (punches.length === 0) return worked ? <T v="small">Location not recorded</T> : null;
+  return (
+    <RowWrap gap={6}>
+      {punches.map((p) =>
+        p.location ? (
+          <Button key={p.id} small kind="ghost" icon="location-outline" label={`${p.direction === "in" ? "In" : "Out"} ${fmtTime(p.punchedAt)} · map`} onPress={() => void Linking.openURL(mapUrl(p.location!))} />
+        ) : (
+          <T key={p.id} v="small">{`${p.direction === "in" ? "In" : "Out"} ${fmtTime(p.punchedAt)}: ${p.locationStatus === "denied" ? "location not allowed" : "location not available"}`}</T>
+        ),
+      )}
+    </RowWrap>
   );
 }
 
@@ -157,6 +189,14 @@ export function TimeScreen({ me }: { me: Me }) {
   const [from, setFrom] = useState(addDays(todayIso(), -14));
   const to = todayIso();
   const days = useLoad(() => (emp && tracks ? request<{ days: Day[] }>("GET", `/v1/attendance/employees/${emp.id}/days${qs({ from, to })}`) : Promise.resolve({ days: [] })), [emp?.id, from, tracks]);
+  // where each punch in these dates was made (D355), grouped by Manila date for the day rows
+  const placed = useLoad(() => (emp && tracks ? request<{ punches: Punch[] }>("GET", `/v1/attendance/employees/${emp.id}/punches${qs({ from, to })}`).catch(() => ({ punches: [] as Punch[] })) : Promise.resolve({ punches: [] as Punch[] })), [emp?.id, from, tracks]);
+  const placesByDay = new Map<string, Punch[]>();
+  for (const p of placed.data?.punches ?? []) {
+    if (!p.location && !p.locationStatus) continue;
+    const k = manilaDay(p.punchedAt);
+    placesByDay.set(k, [...(placesByDay.get(k) ?? []), p]);
+  }
   const ot = useLoad(() => (emp ? request<{ items: Overtime[] }>("GET", `/v1/attendance/overtime${qs({ employeeId: emp.id })}`) : Promise.resolve({ items: [] })), [emp?.id]);
   const corr = useLoad(() => (emp ? request<{ items: Correction[] }>("GET", `/v1/attendance/corrections${qs({ employeeId: emp.id })}`) : Promise.resolve({ items: [] })), [emp?.id]);
   const [sheet, setSheet] = useState<null | "ot" | "corr" | "sched">(null);
@@ -170,7 +210,7 @@ export function TimeScreen({ me }: { me: Me }) {
   return (
     <Body>
       <Grid min={400}>
-        {tracks ? <ClockCard employeeId={emp.id} onPunch={t.reload} /> : null}
+        {tracks ? <ClockCard employeeId={emp.id} onPunch={() => { t.reload(); placed.reload(); days.reload(); }} /> : null}
         <View style={{ gap: 10 }}>
           <FileTiles me={me} title="Requests" balances={t.balances.data?.balances ?? null} onOvertime={() => setSheet("ot")} onFix={() => setSheet("corr")} onSchedule={() => setSheet("sched")} />
           <WaitingRow t={t} />
@@ -185,7 +225,7 @@ export function TimeScreen({ me }: { me: Me }) {
           <List>
             {[...(days.data?.days ?? [])].sort((a, b) => b.workDate.localeCompare(a.workDate)).map((d) => {
               const f = flagsOf(d);
-              return <Item key={d.workDate} title={fmtDate(d.workDate)} sub={`Worked ${mins(d.workedMinutes)} of ${mins(d.scheduledMinutes)}${d.restDay ? " · rest day" : ""}${d.locked ? " · locked" : ""}`} lines={[f.length ? f.join(", ") : null]} right={<Badge text={statusLabel(d.status)} tone={statusTone(d.status)} />} />;
+              return <Item key={d.workDate} title={fmtDate(d.workDate)} sub={`Worked ${mins(d.workedMinutes)} of ${mins(d.scheduledMinutes)}${d.restDay ? " · rest day" : ""}${d.locked ? " · locked" : ""}`} lines={[f.length ? f.join(", ") : null]} right={<Badge text={statusLabel(d.status)} tone={statusTone(d.status)} />} extra={<DayPlaces punches={placesByDay.get(d.workDate) ?? []} worked={d.workedMinutes > 0} />} />;
             })}
           </List>
         </Card>

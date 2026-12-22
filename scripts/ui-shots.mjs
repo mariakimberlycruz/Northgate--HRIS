@@ -104,6 +104,14 @@ async function shoot(person) {
         await evaluate(s, `(() => { const q = ${JSON.stringify(phrase)}; const el = [...document.querySelectorAll('button, a')].find((b) => ((b.getAttribute('aria-label') ?? '') + ' ' + b.textContent).includes(q)); if (el) el.click(); return !!el; })()`);
         await sleep(700);
       }
+      // UI_SHOTS_TYPE="what is my leave balance" types that into the first help-chat box on the page and sends it
+      if (process.env.UI_SHOTS_TYPE) {
+        await evaluate(s, `(() => { const i = document.querySelector('.hp-ask input'); if (!i) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(process.env.UI_SHOTS_TYPE)}); i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+        await sleep(200);
+        await evaluate(s, `document.querySelector('.hp-ask button')?.click()`);
+        await sleep(2500);
+        await settle(s);
+      }
       const { cssContentSize } = await send("Page.getLayoutMetrics", {}, s);
       const height = Math.min(Math.ceil(cssContentSize.height), 6000);
       const shot = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height, scale: 1 } }, s);

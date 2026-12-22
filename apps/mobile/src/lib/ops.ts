@@ -117,7 +117,12 @@ export interface TeamPunch {
   id: string;
   direction: string; // "in" | "out"
   punchedAt: string; // ISO instant
+  /** where the person was when they punched on the web or phone (D355); null when not allowed, not available, or a clock punch */
+  location?: { latitude: number; longitude: number; accuracyM: number | null } | null;
+  locationStatus?: string | null;
 }
+/** A map link for a stored position; coordinates are numbers from our own API. Opens the Maps app on a phone. */
+export const mapUrl = (l: { latitude: number; longitude: number }) => `https://www.google.com/maps?q=${l.latitude.toFixed(6)},${l.longitude.toFixed(6)}`;
 export interface TeamDay {
   state: TeamState; // in: clocked in now (today only); out: last punch is a time out; none: no punches; missing-out: a past day that ended on a time in
   timeIn: string | null;
@@ -143,7 +148,7 @@ export interface LateDay {
   workDate: string;
   lateMinutes: number;
 }
-const manilaDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date(iso));
+export const manilaDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date(iso));
 export const addMonth = (month: string, n: number): string => {
   const [y, m] = month.split("-").map(Number) as [number, number];
   const d = new Date(Date.UTC(y, m - 1 + n, 1));

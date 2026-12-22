@@ -3,7 +3,9 @@ import { z } from "zod";
 import { isUuid, newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
 import type { Principal } from "@northgate/platform-identity";
 import type { FieldCipher } from "@northgate/platform-tenant";
-import { DomainError, forbidden, notFound } from "@northgate/validation";
+import { assertHostResolvesPublic, DomainError, forbidden, isPrivateAddress, notFound } from "@northgate/validation";
+
+export { isPrivateAddress };
 
 type Row = Record<string, any>;
 const fail = (status: number, code: string, message: string, details?: unknown) => new DomainError(status, code, message, details);
@@ -35,9 +37,17 @@ const LEASE_SECONDS = 300;
 export interface WebhookTransport {
   post(url: string, headers: Record<string, string>, body: string, timeoutMs: number): Promise<{ status: number }>;
 }
-/** A POST that never follows a redirect (a redirect could point anywhere), with a timeout. */
+/** Refuse a https target whose name resolves to a private address (a public-looking name can point inside the network). */
+export async function assertPublicResolution(url: string): Promise<void> {
+  const u = new URL(url);
+  if (u.protocol !== "https:") return; // http is only ever allowed for local development targets
+  await assertHostResolvesPublic(u.hostname, "invalid_url", "The webhook URL points at a private or local address.");
+}
+
+/** A POST that never follows a redirect (a redirect could point anywhere), with a timeout. The name is resolved and checked first. */
 export const fetchTransport: WebhookTransport = {
   async post(url, headers, body, timeoutMs) {
+    await assertPublicResolution(url);
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
     try {

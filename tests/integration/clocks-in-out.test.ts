@@ -28,7 +28,7 @@ describe("office roles have their own self-service", () => {
 
   it("an HR admin with an employee record clocks in and out, and sees the switch on their own record", async () => {
     const liza = await W.person("hr_admin");
-    const a = await A().punch(T(), liza.principal, {});
+    const a = await A().punch(T(), liza.principal, { location: { latitude: 14.6, longitude: 121, accuracyM: 10 } });
     expect(a).toMatchObject({ direction: "in", duplicate: false });
     const me = await ctx.services.portal.me(T(), liza.principal);
     expect(me["employee"]).toMatchObject({ id: liza.empId, clocksInOut: true });
@@ -42,10 +42,10 @@ describe("the switch on a person's record", () => {
     expect(await clocks(p.empId)).toBe(true);
     const off = await ctx.services.employees.update(T(), W.hr, p.empId, { clocksInOut: false });
     expect(off["clocksInOut"]).toBe(false);
-    await expect(A().punch(T(), p.principal, {})).rejects.toMatchObject({ status: 409, code: "does_not_clock" });
+    await expect(A().punch(T(), p.principal, { location: { latitude: 14.6, longitude: 121, accuracyM: 10 } })).rejects.toMatchObject({ status: 409, code: "does_not_clock" });
     expect((await ctx.services.portal.me(T(), p.principal))["employee"]).toMatchObject({ clocksInOut: false });
     await ctx.services.employees.update(T(), W.hr, p.empId, { clocksInOut: true });
-    await expect(A().punch(T(), p.principal, {})).resolves.toMatchObject({ direction: "in" });
+    await expect(A().punch(T(), p.principal, { location: { latitude: 14.6, longitude: 121, accuracyM: 10 } })).resolves.toMatchObject({ direction: "in" });
     const audit = (await ctx.admin.query(`SELECT after FROM audit_log WHERE tenant_id = $1 AND entity_id = $2 AND action = 'employee.update' ORDER BY occurred_at`, [T(), p.empId])).rows;
     expect(audit.some((r) => (r.after.changed as string[]).includes("clocksInOut"))).toBe(true);
   });

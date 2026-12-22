@@ -39,3 +39,17 @@ export function pullHostProblem(host: string, cfg: PullConfig): string | null {
   if (!cfg.cidrs.some((c) => inCidr(host, c))) return `${host} is outside the address ranges this server is allowed to connect to (${cfg.cidrs.join(", ")}). Ask the administrator to allow the range.`;
   return null;
 }
+
+/** An allow-list entry for a device that pushes to us: one IPv4 address or an IPv4 range like 192.168.1.0/24 (no /0 to /7: that is "everyone"). */
+export function allowedIpProblem(entry: string): string | null {
+  const [base, bits, extra] = entry.trim().split("/");
+  if (extra !== undefined || ipv4ToInt(base ?? "") === null) return `"${entry}" is not an IPv4 address or range like 192.168.1.0/24.`;
+  if (bits !== undefined && !(/^\d{1,2}$/.test(bits) && Number(bits) >= 8 && Number(bits) <= 32)) return `"${entry}": the range size must be from /8 to /32.`;
+  return null;
+}
+/** Is the caller's address on the list? An empty list allows everyone. An IPv4-mapped IPv6 address is read as IPv4; any other IPv6 address is refused when a list is set. */
+export function ipOnList(list: readonly string[], callerIp: string): boolean {
+  if (list.length === 0) return true;
+  const ip = callerIp.trim().replace(/^::ffff:/i, "");
+  return list.some((e) => inCidr(ip, e.trim()));
+}

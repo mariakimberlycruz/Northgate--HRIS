@@ -226,21 +226,16 @@ export function LoginPage() {
         <Field label="Company ID" hint="The short name your company uses, for example acme">
           {(p) => <input {...p} value={tenantSlug} onChange={(e) => setTenant(e.target.value)} autoComplete="organization" autoCapitalize="none" required />}
         </Field>
-        {ways.microsoft || ways.google ? (
-          <div className="sso-buttons">
-            {ways.microsoft ? (
-              <button type="button" className="sso-btn" disabled={busy || !tenantSlug.trim()} onClick={() => void withProvider("microsoft")}>
-                <MicrosoftMark /> Continue with Microsoft
-              </button>
-            ) : null}
-            {ways.google ? (
-              <button type="button" className="sso-btn" disabled={busy || !tenantSlug.trim()} onClick={() => void withProvider("google")}>
-                <GoogleMark /> Continue with Google
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-        {ways.password && (ways.microsoft || ways.google) ? <div className="sso-or" role="separator">or sign in with your password</div> : null}
+        {/* always visible; if the company has not switched a way on, the server answers with a clear message when it is tried */}
+        <div className="sso-buttons">
+          <button type="button" className="sso-btn" disabled={busy || !tenantSlug.trim()} onClick={() => void withProvider("microsoft")}>
+            <MicrosoftMark /> Continue with Microsoft
+          </button>
+          <button type="button" className="sso-btn" disabled={busy || !tenantSlug.trim()} onClick={() => void withProvider("google")}>
+            <GoogleMark /> Continue with Google
+          </button>
+        </div>
+        {ways.password ? <div className="sso-or" role="separator">or sign in with your password</div> : null}
         {ways.password ? <>
         <Field label="Work email">
           {(p) => <input {...p} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required />}

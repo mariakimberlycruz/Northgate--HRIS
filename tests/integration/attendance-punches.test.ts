@@ -3,6 +3,7 @@ import { createTestContext, type TestContext } from "./harness";
 import { attWorld, iso, type AttWorld } from "./attendance-helpers";
 
 // Raw punches: the web clock, imports with dedupe and a dry run, the append-only rule, and who can see them.
+const LOC = { latitude: 14.5995, longitude: 120.9842, accuracyM: 10 }; // the web and phone clock need the person's location (D355)
 let ctx: TestContext;
 let W: AttWorld;
 const A = () => ctx.services.attendance;
@@ -17,25 +18,41 @@ afterAll(() => ctx.close());
 
 describe("the web clock", () => {
   it("records the server's time, alternates in and out, and ignores an accidental double click", async () => {
-    const a = await A().punch(T(), W.emp.principal, {});
+    const a = await A().punch(T(), W.emp.principal, { location: LOC });
     expect(a).toMatchObject({ direction: "in", duplicate: false });
     expect(new Date(a.punchedAt).getTime()).toBeLessThanOrEqual(ctx.clock.now().getTime());
-    const again = await A().punch(T(), W.emp.principal, {});
+    const again = await A().punch(T(), W.emp.principal, { location: LOC });
     expect(again).toMatchObject({ duplicate: true, id: a.id });
     ctx.clock.advance(5 * 60_000);
-    const b = await A().punch(T(), W.emp.principal, {});
+    const b = await A().punch(T(), W.emp.principal, { location: LOC });
     expect(b).toMatchObject({ direction: "out", duplicate: false });
     ctx.clock.advance(5 * 60_000);
-    const c = await A().punch(T(), W.emp.principal, { direction: "out" }); // explicit, and the same as the last: a second out is kept (it will show as incomplete)
+    const c = await A().punch(T(), W.emp.principal, { direction: "out", location: LOC }); // explicit, and the same as the last: a second out is kept (it will show as incomplete)
     expect(c).toMatchObject({ direction: "out", duplicate: false });
     const rows = await stored(W.emp.empId);
     expect(rows.map((r) => [r.direction, r.source])).toEqual([["in", "web"], ["out", "web"], ["out", "web"]]);
   });
 
+  it("records where the person was, and refuses the punch when there is no location (D355)", async () => {
+    const who = W.emp; // after the first test, so later tests that count emp2's punches are untouched
+    const before = (await stored(who.empId)).length;
+    await expect(A().punch(T(), who.principal, { direction: "in" })).rejects.toMatchObject({ status: 400, code: "location_required" });
+    await expect(A().punch(T(), who.principal, { location: { latitude: 91, longitude: 0 } })).rejects.toMatchObject({ status: 400 });
+    expect(await stored(who.empId)).toHaveLength(before); // nothing was recorded
+    ctx.clock.advance(10 * 60_000);
+    await A().punch(T(), who.principal, { direction: "in", location: { latitude: 14.5995, longitude: 120.9842, accuracyM: 12.4 } });
+    const row = (await ctx.admin.query(`SELECT latitude, longitude, accuracy_m, location_status FROM time_log WHERE tenant_id = $1 AND employee_id = $2 AND latitude IS NOT NULL AND accuracy_m = 12`, [T(), who.empId])).rows[0];
+    expect([Number(row.latitude), Number(row.longitude), row.accuracy_m, row.location_status]).toEqual([14.5995, 120.9842, 12, "captured"]);
+    const from = new Date(ctx.clock.now().getTime() - 86_400_000).toISOString().slice(0, 10);
+    const to = new Date(ctx.clock.now().getTime() + 86_400_000).toISOString().slice(0, 10);
+    const listed = await A().listPunches(T(), W.hr, who.empId, { from, to });
+    expect(listed.punches.filter((p) => p["location"] !== null).map((p) => p["location"])).toContainEqual({ latitude: 14.5995, longitude: 120.9842, accuracyM: 12 });
+  });
+
   it("only a person with an employee record may punch, and only their own", async () => {
-    await expect(A().punch(T(), W.hr, {})).rejects.toMatchObject({ status: 403 });
-    await expect(A().punch(T(), W.emp.principal, { direction: "sideways" as any })).rejects.toMatchObject({ status: 400 });
-    await expect(A().punch(T(), W.emp.principal, { employeeId: W.emp2.empId } as any)).rejects.toMatchObject({ status: 400 });
+    await expect(A().punch(T(), W.hr, { location: LOC })).rejects.toMatchObject({ status: 403 });
+    await expect(A().punch(T(), W.emp.principal, { direction: "sideways" as any, location: LOC })).rejects.toMatchObject({ status: 400 });
+    await expect(A().punch(T(), W.emp.principal, { employeeId: W.emp2.empId, location: LOC } as any)).rejects.toMatchObject({ status: 400 });
   });
 
 });

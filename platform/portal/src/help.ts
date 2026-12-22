@@ -108,7 +108,10 @@ const MINE = {
 /** Questions about other people: "Maria's leave", "his payslip", "everyone's balance", "ni Juan". The chat never answers these, except birthdays people chose to share. */
 const OTHERS_CUE = /\b(his|her|hers|their|theirs|everyone|everybody|employees|colleagues?|co-?workers?|team ?mates?|niya|nila|kanila)\b|\b(?!(?:what|who|it|that|here|there|how|where|when|let)\b)[a-z]+'s\b|\b(ni|kay)\s+[a-z]{2,}/i;
 const PRIVATE_DATA = /\b(certificates?|coe|offset|payslips?|salary|salaries|wages?|pay|sahod|suweldo|sweldo|leave|balance|requests?|overtime|address|phone|mobile|contact|attendance|kpi|score|rating|tin|sss|philhealth|pag-?ibig|loan|records?|details|info|information|email|status|late)\b/i;
-const PAYSLIP = /\b(payslips?|salary|salaries|wages?|sahod|suweldo|sweldo|take-?home|net pay)\b/i;
+/** "List my approvals / who is waiting for my approval, with reason": the approver's inbox holds other people's filings, so the chat points to Approvals. */
+const APPROVAL_INBOX = /\b(approvals?|aprubahan|pa-?approve)\b/i;
+const INBOX_LIST = /\b(list|names?|who|whose|show|give|provide|inbox|team|reasons?|pangalan|sino)\b/i;
+const PAYSLIP =/\b(payslips?|salary|salaries|wages?|sahod|suweldo|sweldo|take-?home|net pay)\b/i;
 const BIRTHDAY = /\b(birthdays?|bday|kaarawan)\b/i;
 const PROFILE = /\b(department|position|job|title|manager|supervisor|employee (no|number|id)|date hired|hired|my details|my profile)\b/i;
 const ATTEND = /\b(attendance|clocked|punched|punch|late|present|absent|worked|time in|time out|timein|timeout)\b/i;
@@ -131,6 +134,7 @@ const SELF = {
     bdayToday: "Birthdays today:", bdayNoToday: "Nobody who shares their birthday has one today.", bdayMonth: "Birthdays this month:", bdayNoMonth: "Nobody who shares their birthday has one this month.", bdayNext: "Birthdays in the next 30 days:", bdayNoNext: "No shared birthdays in the next 30 days.",
     bdayPerson: "Shared birthdays I found:", bdayNoPerson: "I could not find a shared birthday for that. A birthday is shown only when the person chose to share it.", you: "you",
     bdayNote: "Only people who chose to share their birthday are shown, and only the day and month.",
+    openApprovals: "I can't list the requests waiting for your approval here, because they belong to other people. Please open Approvals: it shows who asked, the dates or hours, the reason and any file, and you can Approve or Reject there.",
     waiting: (n: number) => (n === 0 ? "Nothing of yours is waiting for approval." : `Waiting for approval: ${n}.`), schedHead: "Your latest schedule change requests:", noSched: "You have not filed any schedule change yet.", schedFrom: "from", schedTo: "to",
   },
   tl: {
@@ -144,6 +148,7 @@ const SELF = {
     bdayToday: "Mga birthday ngayon:", bdayNoToday: "Walang nagse-share ng birthday na may birthday ngayon.", bdayMonth: "Mga birthday ngayong buwan:", bdayNoMonth: "Walang nagse-share ng birthday na may birthday ngayong buwan.", bdayNext: "Mga birthday sa susunod na 30 araw:", bdayNoNext: "Walang naka-share na birthday sa susunod na 30 araw.",
     bdayPerson: "Mga naka-share na birthday na nakita ko:", bdayNoPerson: "Wala akong nakitang naka-share na birthday para diyan. Ipinapakita lang ang birthday kapag pinili ng tao na i-share ito.", you: "ikaw",
     bdayNote: "Ang mga taong pumili lang na i-share ang birthday nila ang ipinapakita, at araw at buwan lang.",
+    openApprovals: "Hindi ko maililista rito ang mga request na naghihintay ng approval mo, dahil sa ibang tao ang mga iyon. Pakibukas ang Approvals: nandoon kung sino ang nag-file, ang petsa o oras, ang dahilan at ang file, at doon mo rin magagawa ang Approve o Reject.",
     waiting: (n: number) => (n === 0 ? "Walang request mo na naghihintay ng approval." : `Naghihintay ng approval: ${n}.`), schedHead: "Ang mga huling schedule change request mo:", noSched: "Wala ka pang na-file na schedule change.", schedFrom: "mula", schedTo: "hanggang",
   },
 } as const;
@@ -234,6 +239,9 @@ export class HelpService {
       // someone else's data is never shown; their payslip least of all
       if (OTHERS_CUE.test(norm) && PRIVATE_DATA.test(norm)) return { found: true, from: "mine", answer: [{ kind: "warn", text: PAYSLIP.test(norm) ? SELF[lang].refusePay : SELF[lang].refuseOther }], sources: [], related: [] };
       if (mineSaid && PAYSLIP.test(norm)) return { found: true, from: "mine", answer: [{ kind: "p", text: SELF[lang].ownPay }], sources: [{ key: "payslips", title: lang === "tl" ? "Payslips" : "Payslips", articleTitle: "" }], related: [] };
+    }
+    if (APPROVAL_INBOX.test(norm) && INBOX_LIST.test(norm) && !HOW_TO.test(norm) && !BIRTHDAY.test(norm)) {
+      return { found: true, from: "mine", answer: [{ kind: "p", text: SELF[lang].openApprovals }], sources: [], related: [] };
     }
     if (BIRTHDAY.test(norm) && !HOW_TO.test(norm)) {
       const b = await this.fromBirthdays(tenantId, principal, question, lang);

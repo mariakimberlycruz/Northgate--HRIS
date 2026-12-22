@@ -39,6 +39,12 @@
       "expo-sharing",
       "expo-font",
       [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Northgate HRIS records where you are when you clock in or out."
+        }
+      ],
+      [
         "expo-local-authentication",
         {
           "faceIDPermission": "Unlock Northgate HRIS with Face ID."

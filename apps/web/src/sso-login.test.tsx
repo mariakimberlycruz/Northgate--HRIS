@@ -44,9 +44,10 @@ describe("sign-in page choices", () => {
     close();
   });
 
-  it("shows only the password form when no provider is on", async () => {
+  it("always shows the Microsoft and Google buttons, even when no provider is on", async () => {
     const { host, close } = await show({ password: true, microsoft: false, google: false });
-    expect([...host.querySelectorAll("button")].some((b) => b.textContent?.includes("Continue with"))).toBe(false);
+    const labels = [...host.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(labels).toEqual(expect.arrayContaining(["Continue with Microsoft", "Continue with Google"]));
     expect(host.querySelector('input[type="password"]')).not.toBeNull();
     close();
   });
@@ -54,7 +55,7 @@ describe("sign-in page choices", () => {
   it("hides the password form when the company turned it off", async () => {
     const { host, close } = await show({ password: false, microsoft: true, google: false });
     expect(host.querySelector('input[type="password"]')).toBeNull();
-    expect([...host.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Continue with Microsoft"]);
+    expect([...host.querySelectorAll("button")].map((b) => b.textContent?.trim()).filter((t) => t?.startsWith("Continue with"))).toEqual(["Continue with Microsoft", "Continue with Google"]);
     close();
   });
 

@@ -5,6 +5,9 @@ export interface RawPunch {
   id: string;
   direction: string; // "in" | "out"
   punchedAt: string; // ISO instant
+  /** where the person was when they punched on the web or phone (D355); not part of the day's figures */
+  location?: { latitude: number; longitude: number; accuracyM: number | null } | null;
+  locationStatus?: string | null;
 }
 export interface PunchDay {
   date: string; // YYYY-MM-DD in Manila

@@ -30,6 +30,21 @@ const entries = (p: { empId: string }, from: string, to: string) => A().timeEntr
 const recompute = (p: { empId: string }, from: string, to: string) => A().recompute(T(), W.hr, p.empId, { from, to });
 
 describe("time entries", () => {
+  it("carries where a web or phone punch was made, or why there is no location (D355)", async () => {
+    const day = ctx.clock.now().toISOString().slice(0, 10);
+    const lo = new Date(ctx.clock.now().getTime() - 2 * 86_400_000).toISOString().slice(0, 10);
+    const hi = new Date(ctx.clock.now().getTime() + 2 * 86_400_000).toISOString().slice(0, 10);
+    expect(day).toBeTruthy();
+    await A().punch(T(), W.emp.principal, { direction: "in", location: { latitude: 10.3157, longitude: 123.8854, accuracyM: 20 } });
+    ctx.clock.advance(60 * 60_000);
+    await A().punch(T(), W.emp.principal, { direction: "out", location: { latitude: 10.3161, longitude: 123.8859, accuracyM: 8 } });
+    const live = (await entries(W.emp, lo, hi)).days.flatMap((d) => d.punches).filter((p) => p.source === "web");
+    expect(live.map((p) => [p.direction, p.location, p.locationStatus])).toEqual([
+      ["in", { latitude: 10.3157, longitude: 123.8854, accuracyM: 20 }, "captured"],
+      ["out", { latitude: 10.3161, longitude: 123.8859, accuracyM: 8 }, "captured"],
+    ]);
+  });
+
   it("shows the web and the clock for the same arrival as one time in, the other marked as merged", async () => {
     await W.punches(W.emp, [["2026-03-10", "08:05", "in"], ["2026-03-10", "17:00", "out"]]);
     await B().importFile(T(), W.hr, deviceId, { text: "No\tDate\tTime\n401\t2026-03-10\t07:55:00\n401\t2026-03-10\t17:10:00\n", options: {} });

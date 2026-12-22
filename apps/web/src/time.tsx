@@ -1,9 +1,11 @@
-import { useEffect, useId, useState } from "react";
-import { request, qs, type LeaveRequest, type Me } from "./api";
+import { Fragment, useEffect, useId, useState } from "react";
+import { currentPlace, mapUrl, noPlaceText, placeProblem } from "./geo";
+import { ApiError, request, qs, type LeaveRequest, type Me } from "./api";
 import { Confirm, Dialog, Form, SelectField, TextField, statusLabel, useAction, StatusPill, IconAction } from "./kit";
 import { Icon } from "./icons";
 import { InfoTip } from "./staff/infotip";
 import { flagsOf, hhmm, type Day } from "./ops";
+import { manilaDate } from "./mytime-data";
 import { can, clocksInOut } from "./routes";
 import { TeamTimeCard } from "./teamtime";
 import { RequestApprovers } from "./approvers";
@@ -17,6 +19,8 @@ interface Punch {
   id: string;
   direction: string;
   punchedAt: string;
+  location?: { latitude: number; longitude: number; accuracyM: number | null } | null;
+  locationStatus?: string | null;
 }
 interface Overtime {
   id: string;
@@ -68,7 +72,13 @@ export function useClock(employeeId: string, onPunch?: () => void) {
   if (openSince !== null) worked += Math.max(0, now.getTime() - openSince);
   const workedMin = Math.floor(worked / 60_000);
   async function punch() {
-    const r = await act.run(() => request<{ direction: string; punchedAt: string; duplicate: boolean }>("POST", "/v1/attendance/punches", { direction: next, deviceId: "web" }), next === "in" ? "Clocked in." : "Clocked out.");
+    const r = await act.run(async () => {
+      // the clock only records a punch with the person's location (D355); without it nothing is sent
+      const place = await currentPlace();
+      const problem = placeProblem(place);
+      if (problem || !("location" in place)) throw new ApiError(400, "location_required", problem ?? "Location is needed to clock in or out.");
+      return request<{ direction: string; punchedAt: string; duplicate: boolean }>("POST", "/v1/attendance/punches", { direction: next, deviceId: "web", location: place.location });
+    }, next === "in" ? "Clocked in." : "Clocked out.");
     if (r) {
       punches.reload();
       onPunch?.();
@@ -171,9 +181,20 @@ export function ClockCard({ employeeId, more, onPunch, scheduledMinutes }: { emp
           {list.length > 0 ? (
             <ul className="plain punches" aria-label="Today's punches">
               {list.map((p) => (
-                <li key={p.id} className={`punch punch-${p.direction === "in" ? "in" : "out"}`}>
-                  {p.direction} {hhmm(p.punchedAt)}
-                </li>
+                <Fragment key={p.id}>
+                  <li className={`punch punch-${p.direction === "in" ? "in" : "out"}`}>
+                    {p.direction} {hhmm(p.punchedAt)}
+                  </li>
+                  {p.location ? (
+                    <li className="punch-place">
+                      <a href={mapUrl(p.location)} target="_blank" rel="noopener noreferrer" aria-label={`Open where your ${p.direction === "in" ? "time in" : "time out"} at ${hhmm(p.punchedAt)} was recorded, on a map (opens in a new tab)`}>
+                        View on map
+                      </a>
+                    </li>
+                  ) : noPlaceText(p.locationStatus ?? null) ? (
+                    <li className="punch-place hint">{noPlaceText(p.locationStatus ?? null)}</li>
+                  ) : null}
+                </Fragment>
               ))}
             </ul>
           ) : null}
@@ -207,6 +228,17 @@ export function TimeClockPage({ me }: { me: Me }) {
     () => (emp && clocksInOut(me) && from && to && !rangeError ? request<{ days: Day[] }>("GET", `/v1/attendance/employees/${emp.id}/days${qs({ from, to })}`) : Promise.resolve({ days: [] as Day[] })),
     [emp?.id, from, to, rangeError, clocksInOut(me)],
   );
+  // where each punch in these dates was made (D355), grouped by Manila date for the Location column
+  const placed = useLoad(
+    () => (emp && clocksInOut(me) && from && to && !rangeError ? request<{ punches: Punch[] }>("GET", `/v1/attendance/employees/${emp.id}/punches${qs({ from, to })}`).catch(() => ({ punches: [] as Punch[] })) : Promise.resolve({ punches: [] as Punch[] })),
+    [emp?.id, from, to, rangeError, clocksInOut(me)],
+  );
+  const placesByDay = new Map<string, Punch[]>();
+  for (const p of placed.data?.punches ?? []) {
+    if (!p.location && !p.locationStatus) continue;
+    const k = manilaDate(p.punchedAt);
+    placesByDay.set(k, [...(placesByDay.get(k) ?? []), p]);
+  }
   const ot = useLoad(() => (emp ? request<{ items: Overtime[] }>("GET", `/v1/attendance/overtime${qs({ employeeId: emp.id })}`) : Promise.resolve({ items: [] as Overtime[] })), [emp?.id]);
   const corr = useLoad(() => (emp ? request<{ items: Correction[] }>("GET", `/v1/attendance/corrections${qs({ employeeId: emp.id })}`) : Promise.resolve({ items: [] as Correction[] })), [emp?.id]);
   const [dialog, setDialog] = useState<null | "ot" | "corr" | "sched">(null);
@@ -250,7 +282,7 @@ export function TimeClockPage({ me }: { me: Me }) {
       <Status message={done} />
       <div className={`tc-top ${canPunch && canAsk ? "mt-top" : "tc-one"}`}>
         {/* today's shift length draws the ring of time worked against it; without a shift today the clock stands alone */}
-        {canPunch ? <ClockCard employeeId={emp.id} {...(todayShift ? { scheduledMinutes: todayShift } : {})} /> : null}
+        {canPunch ? <ClockCard employeeId={emp.id} onPunch={() => { placed.reload(); days.reload(); }} {...(todayShift ? { scheduledMinutes: todayShift } : {})} /> : null}
         {canAsk ? (
           <section className="card" aria-labelledby="tc-req-h">
             <div className="card-head">
@@ -367,12 +399,13 @@ export function TimeClockPage({ me }: { me: Me }) {
                 <th scope="col">Worked</th>
                 <th scope="col">Scheduled</th>
                 <th scope="col">Flags</th>
+                <th scope="col">Location</th>
               </tr>
             </thead>
             <tbody>
               {shownDays.length === 0 ? (
                 <tr>
-                  <td colSpan={5}>{days.data.days.length === 0 ? "No attendance days in these dates." : "No days match the filter."}</td>
+                  <td colSpan={6}>{days.data.days.length === 0 ? "No attendance days in these dates." : "No days match the filter."}</td>
                 </tr>
               ) : (
                 [...shownDays]
@@ -388,6 +421,20 @@ export function TimeClockPage({ me }: { me: Me }) {
                       <td>{mins(d.workedMinutes)}</td>
                       <td>{mins(d.scheduledMinutes)}</td>
                       <td>{flagsOf(d).join(", ") || "None"}</td>
+                      <td>
+                        {(placesByDay.get(d.workDate) ?? []).map((p) => (
+                          <div key={p.id}>
+                            {p.location ? (
+                              <a href={mapUrl(p.location)} target="_blank" rel="noopener noreferrer" aria-label={`Open where your ${p.direction === "in" ? "time in" : "time out"} at ${hhmm(p.punchedAt)} on ${fmtDate(d.workDate)} was recorded, on a map (opens in a new tab)`}>
+                                {p.direction === "in" ? "In" : "Out"} {hhmm(p.punchedAt)} · map
+                              </a>
+                            ) : (
+                              <span className="hint">{p.direction === "in" ? "In" : "Out"} {hhmm(p.punchedAt)}: {noPlaceText(p.locationStatus ?? null)?.toLowerCase()}</span>
+                            )}
+                          </div>
+                        )) || null}
+                        {(placesByDay.get(d.workDate) ?? []).length === 0 ? <span className="hint">{d.status === "restday" || d.workedMinutes === 0 ? "—" : "Not recorded"}</span> : null}
+                      </td>
                     </tr>
                   ))
               )}

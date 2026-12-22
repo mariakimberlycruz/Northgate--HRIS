@@ -3,6 +3,7 @@ import { request, qs } from "../api";
 import { Dialog, Form, SelectField, TextField, useAction } from "../kit";
 import { Card, DataTable, ErrorNote, fmtDate, Loading, todayIso, useLoad } from "../ui";
 import { clock12, hhmm } from "../ops";
+import { mapUrl, noPlaceText } from "../geo";
 import { EmployeePicker, usePeople } from "./shared";
 
 // The Time entries check (D333): every in and out of one person over a period, the time in and time out their hours come from, and what became of
@@ -16,6 +17,8 @@ interface EntryPunch {
   device: string | null;
   used: boolean;
   note: string | null;
+  location: { latitude: number; longitude: number; accuracyM: number | null } | null;
+  locationStatus: string | null;
 }
 interface EntryDay {
   date: string;
@@ -181,6 +184,17 @@ export function TimeEntriesCard({ canManage }: { canManage: boolean }) {
                                 <strong>{p.direction === "in" ? "In" : "Out"}</strong> {hhmm(p.at)} <span className="hint">{sourceOf(p)}</span>
                                 {p.used ? null : <em> Not counted</em>}
                                 {p.note ? <span className="hint"> ({p.note})</span> : null}
+                                {p.location ? (
+                                  <>
+                                    {" "}
+                                    <a href={mapUrl(p.location)} target="_blank" rel="noopener noreferrer" aria-label={`Open where the ${p.direction === "in" ? "time in" : "time out"} at ${hhmm(p.at)} was made, on a map (opens in a new tab)`}>
+                                      View on map
+                                    </a>
+                                    {p.location.accuracyM !== null ? <span className="hint"> (within about {p.location.accuracyM} m)</span> : null}
+                                  </>
+                                ) : noPlaceText(p.locationStatus) ? (
+                                  <span className="hint"> {noPlaceText(p.locationStatus)}</span>
+                                ) : null}
                               </li>
                             ))}
                           </ul>

@@ -140,13 +140,12 @@ export function LoginScreen() {
     <Frame title="Sign in to Northgate HRIS">
       <Card>
         <TextField label="Company ID" hint="The short name your company uses, for example acme" value={tenantSlug} onChange={setTenant} autoCapitalize="none" />
-        {ways.microsoft || ways.google ? (
-          <View style={{ gap: 8 }}>
-            {ways.microsoft ? <Button label="Continue with Microsoft" onPress={() => void withProvider("microsoft")} busy={busy} disabled={!tenantSlug.trim()} /> : null}
-            {ways.google ? <Button label="Continue with Google" onPress={() => void withProvider("google")} busy={busy} disabled={!tenantSlug.trim()} /> : null}
-            {ways.password ? <T v="muted" style={{ textAlign: "center" }}>or sign in with your password</T> : null}
-          </View>
-        ) : null}
+        {/* always visible; if the company has not switched a way on, the server answers with a clear message when it is tried */}
+        <View style={{ gap: 8 }}>
+          <Button label="Continue with Microsoft" onPress={() => void withProvider("microsoft")} busy={busy} disabled={!tenantSlug.trim()} />
+          <Button label="Continue with Google" onPress={() => void withProvider("google")} busy={busy} disabled={!tenantSlug.trim()} />
+          {ways.password ? <T v="muted" style={{ textAlign: "center" }}>or sign in with your password</T> : null}
+        </View>
         {ways.password ? <>
         <TextField label="Work email" value={email} onChange={setEmail} keyboard="email-address" autoCapitalize="none" autoComplete="email" />
         <TextField label="Password" value={password} onChange={setPassword} secure autoCapitalize="none" autoComplete="current-password" />

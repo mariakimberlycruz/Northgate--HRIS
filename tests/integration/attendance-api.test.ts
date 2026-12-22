@@ -44,10 +44,13 @@ describe("attendance over HTTP", () => {
   });
 
   it("an employee punches, an import adds device punches, and the day is computed", async () => {
-    const p = await api("POST", "/v1/attendance/punches", "emp", {});
+    const noLoc = await api("POST", "/v1/attendance/punches", "emp", {});
+    expect(noLoc.status).toBe(400);
+    expect(noLoc.body).toMatchObject({ code: "location_required" });
+    const p = await api("POST", "/v1/attendance/punches", "emp", { location: { latitude: 14.5995, longitude: 120.9842, accuracyM: 10 } });
     expect(p.status).toBe(201);
     expect(p.body).toMatchObject({ direction: "in", duplicate: false });
-    expect((await api("POST", "/v1/attendance/punches", "emp", { direction: "x" })).status).toBe(400);
+    expect((await api("POST", "/v1/attendance/punches", "emp", { direction: "x", location: { latitude: 14.5995, longitude: 120.9842 } })).status).toBe(400);
 
     const no = await W.empNo(W.emp);
     const dry = await api("POST", "/v1/attendance/punches/import", "hr", { dryRun: true, rows: [{ employeeNo: no, punchedAt: iso("2025-03-03", "08:00"), direction: "in" }, { employeeNo: "NOPE", punchedAt: iso("2025-03-03", "09:00"), direction: "in" }] });

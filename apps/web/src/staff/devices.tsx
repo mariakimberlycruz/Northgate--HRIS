@@ -28,6 +28,7 @@ interface Device {
   port: number;
   pullEnabled: boolean;
   pullIntervalMinutes: number;
+  allowedIps?: string[];
   lastPullAt: string | null;
   lastPullOkAt: string | null;
   lastPullStatus: "ok" | "error" | null;
@@ -547,6 +548,8 @@ function DeviceForm({ device, onClose, onDone }: { device: Device | null; onClos
   const [port, setPort] = useState(String(device?.port ?? 4370));
   const [pullOn, setPullOn] = useState(device?.pullEnabled ?? false);
   const [every, setEvery] = useState(String(device?.pullIntervalMinutes ?? 15));
+  const [allowed, setAllowed] = useState((device?.allowedIps ?? []).join(", "));
+  const allowedList = allowed.split(/[\s,;]+/).filter(Boolean);
   const isPull = (device?.protocol ?? protocol) === "pull";
   const portN = Number(port);
   const everyN = Number(every);
@@ -614,6 +617,7 @@ function DeviceForm({ device, onClose, onDone }: { device: Device | null; onClos
                     location: location.trim() || null,
                     utcOffsetMinutes: minutes,
                     directionMode: mode,
+                    allowedIps: allowedList,
                     ...pullBody,
                   }),
                 );
@@ -627,6 +631,7 @@ function DeviceForm({ device, onClose, onDone }: { device: Device | null; onClos
                     protocol,
                     utcOffsetMinutes: minutes,
                     directionMode: mode,
+                    allowedIps: allowedList,
                     ...pullBody,
                   }),
                 );
@@ -636,6 +641,7 @@ function DeviceForm({ device, onClose, onDone }: { device: Device | null; onClos
           >
             <TextField label="Name" value={name} onChange={setName} hint="For example Main gate" autoComplete="off" required maxLength={80} />
             <TextField label="Where it is" value={location} onChange={setLocation} hint="Optional, for example Head office" autoComplete="off" maxLength={120} />
+            {isPull || protocol === "file" ? null : <TextField label="Allowed IP addresses" value={allowed} onChange={setAllowed} hint="Optional but recommended: the office's public IP or range, like 203.0.113.7 or 192.168.1.0/24. Separate with commas. Empty means any address." autoComplete="off" maxLength={400} />}
             {device ? null : (
               <>
                 <SelectField

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { request, qs, type DirectoryItem, type Me } from "./api";
+import { PunchPlaces } from "./punch-places";
 import { addDays, hm, teamDay, TEAM_STATE_LABEL, type RawPunch, type TeamDay, type TeamState } from "./mytime-data";
 import { hhmm } from "./ops";
 import { DataTable, ErrorNote, Field, fmtDate, Loading, todayIso, useLoad } from "./ui";
@@ -78,6 +79,7 @@ export function TeamTimeCard({ me, everyone = false }: { me: Me; everyone?: bool
                 <th scope="col">Time out</th>
                 <th scope="col">Worked</th>
                 <th scope="col">All punches</th>
+                <th scope="col">Location</th>
               </tr>
             </thead>
             <tbody>
@@ -89,6 +91,9 @@ export function TeamTimeCard({ me, everyone = false }: { me: Me; everyone?: bool
                   <td>{day?.timeOut ? hhmm(day.timeOut) : day?.state === "in" ? "still in" : "—"}</td>
                   <td>{day?.workedMin !== null && day?.workedMin !== undefined ? hm(day.workedMin) : "—"}</td>
                   <td>{day && day.punches.length > 0 ? day.punches.map((p) => `${p.direction} ${hhmm(p.punchedAt)}`).join(" · ") : "—"}</td>
+                  <td>
+                    <PunchPlaces punches={(day?.punches ?? []).filter((p) => p.location || p.locationStatus)} who={nameOf(member)} empty={day && day.punches.length > 0 ? "Not recorded" : "—"} />
+                  </td>
                 </tr>
               ))}
             </tbody>

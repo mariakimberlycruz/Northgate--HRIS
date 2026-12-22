@@ -74,7 +74,15 @@ const shiftUpdateInput = z
   .strict();
 const assignInput =z.object({ shiftId: z.string(), effectiveFrom: z.string(), effectiveTo: z.string().optional() }).strict();
 const rosterInput = z.object({ workDate: z.string(), shiftId: z.string().nullable() }).strict();
-const punchInput = z.object({ direction: z.enum(["in", "out"]).optional(), deviceId: z.string().max(100).optional() }).strict();
+const punchLocation = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracyM: z.number().min(0).max(100000).optional() }).strict();
+const punchInput = z
+  .object({
+    direction: z.enum(["in", "out"]).optional(),
+    deviceId: z.string().max(100).optional(),
+    // where the person was (D355). Required by the check below, so a clear message can be given instead of a generic validation error.
+    location: punchLocation.optional(),
+  })
+  .strict();
 const otInput = z
   .object({
     workDate: z.string(),
@@ -125,6 +133,10 @@ export interface EntryPunch {
   device: string | null;
   /** counted in the day's time in / out and hours: false when merged into another punch of the same arrival or departure */
   used: boolean;
+  /** where the person was when they punched on the web or phone (D355); null when not allowed, not available, or a clock punch */
+  location: { latitude: number; longitude: number; accuracyM: number | null } | null;
+  /** why there is no location: "denied" or "unavailable"; null when captured or never asked (clock, import) */
+  locationStatus: string | null;
   /** why a punch needs a look, or what it was merged into, in words */
   note: string | null;
 }
@@ -851,6 +863,8 @@ export class AttendanceService {
       // HR can mark a person as not clocking in and out (D194): their web clock is hidden and a punch is refused
       if (emp["clocks_in_out"] === false) throw fail(409, "does_not_clock", "Your record is set to not clock in and out. Ask HR if this is wrong.");
       const v = parseWith(punchInput, input);
+      // the web and phone clock only record a punch with the person's location (D355): without it nothing is stored
+      if (!v.location) throw fail(400, "location_required", "Location is needed to clock in or out. Allow location for this site or app, then try again.");
       await tx.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 41))`, [`punch:${emp["id"]}`]);
       const now = new Date(Math.floor(this.d.clock.now().getTime() / 1000) * 1000);
       const [last] = await tx.query(`SELECT id, direction, source, punched_at FROM time_log WHERE employee_id = $1 AND ${LIVE("time_log")} ORDER BY punched_at DESC, created_at DESC LIMIT 1`, [emp["id"]]);
@@ -861,9 +875,12 @@ export class AttendanceService {
       const hash = sha(`${emp["id"]}|${Math.floor(now.getTime() / 1000)}|${direction}|web|`);
       const id = newId();
       const rows = await tx.query(
-        `INSERT INTO time_log (id, tenant_id, employee_id, punched_at, direction, source, device_id, source_hash, created_by) VALUES ($1,$2,$3,$4,$5,'web',$6,$7,$8)
+        `INSERT INTO time_log (id, tenant_id, employee_id, punched_at, direction, source, device_id, source_hash, created_by, latitude, longitude, accuracy_m, location_status)
+         VALUES ($1,$2,$3,$4,$5,'web',$6,$7,$8,$9,$10,$11,$12)
          ON CONFLICT (tenant_id, employee_id, source_hash) DO NOTHING RETURNING id`,
-        [id, tenantId, emp["id"], now, direction, v.deviceId ?? null, hash, principal.userId],
+        [id, tenantId, emp["id"], now, direction, v.deviceId ?? null, hash, principal.userId,
+          v.location.latitude.toFixed(6), v.location.longitude.toFixed(6),
+          v.location.accuracyM !== undefined ? Math.round(v.location.accuracyM) : null, "captured"],
       );
       if (rows.length === 0) {
         const [dup] = await tx.query(`SELECT id, direction, punched_at FROM time_log WHERE employee_id = $1 AND source_hash = $2`, [emp["id"], hash]);
@@ -932,10 +949,12 @@ export class AttendanceService {
     return this.d.db.withTenant(tenantId, async (tx) => {
       await this.employeeFor(tx, employeeId, principal, "attendance.read");
       const { from, to } = this.range(o.from, o.to);
-      const rows = await tx.query(`SELECT l.id, l.direction, l.source, l.device_id, l.punched_at, v.reason AS void_reason FROM time_log l LEFT JOIN time_log_void v ON v.time_log_id = l.id WHERE l.employee_id = $1 AND l.punched_at >= $2 AND l.punched_at < $3 ORDER BY l.punched_at, l.created_at`, [
+      const rows = await tx.query(`SELECT l.id, l.direction, l.source, l.device_id, l.punched_at, l.latitude, l.longitude, l.accuracy_m, l.location_status, v.reason AS void_reason FROM time_log l LEFT JOIN time_log_void v ON v.time_log_id = l.id WHERE l.employee_id = $1 AND l.punched_at >= $2 AND l.punched_at < $3 ORDER BY l.punched_at, l.created_at`, [
         employeeId, fromAbs(absMinute(from, 0)), fromAbs(absMinute(addDaysTo(to, 1), 0)),
       ]);
-      return { punches: rows.map((r) => ({ id: r["id"], direction: r["direction"], source: r["source"], deviceId: r["device_id"], punchedAt: (r["punched_at"] as Date).toISOString(), voided: r["void_reason"] !== null, voidReason: r["void_reason"] ?? null })) };
+      return { punches: rows.map((r) => ({ id: r["id"], direction: r["direction"], source: r["source"], deviceId: r["device_id"], punchedAt: (r["punched_at"] as Date).toISOString(), voided: r["void_reason"] !== null, voidReason: r["void_reason"] ?? null,
+        location: r["latitude"] === null || r["latitude"] === undefined ? null : { latitude: Number(r["latitude"]), longitude: Number(r["longitude"]), accuracyM: r["accuracy_m"] ?? null },
+        locationStatus: r["location_status"] ?? null })) };
     });
   }
 
@@ -957,10 +976,12 @@ export class AttendanceService {
         return s ? absMinute(date, s["start_min"]) : null;
       };
       const names = new Map((await tx.query(`SELECT serial_no, name FROM biometric_device`)).map((r) => [r["serial_no"] as string, r["name"] as string]));
-      const rows = await tx.query(`SELECT id, direction, source, device_id, punched_at FROM time_log WHERE employee_id = $1 AND punched_at >= $2 AND punched_at < $3 AND ${LIVE("time_log")}`, [
+      const rows = await tx.query(`SELECT id, direction, source, device_id, punched_at, latitude, longitude, accuracy_m, location_status FROM time_log WHERE employee_id = $1 AND punched_at >= $2 AND punched_at < $3 AND ${LIVE("time_log")}`, [
         employeeId, fromAbs(absMinute(lo, 0)), fromAbs(absMinute(addDaysTo(hi, 1), 0)),
       ]);
-      const raw = rows.map((r) => ({ id: r["id"] as string, atAbs: toAbs(r["punched_at"] as Date), direction: r["direction"] as "in" | "out", source: r["source"] as string, deviceId: (r["device_id"] as string | null) ?? null }));
+      const raw = rows.map((r) => ({ id: r["id"] as string, atAbs: toAbs(r["punched_at"] as Date), direction: r["direction"] as "in" | "out", source: r["source"] as string, deviceId: (r["device_id"] as string | null) ?? null,
+        location: r["latitude"] === null || r["latitude"] === undefined ? null : { latitude: Number(r["latitude"]), longitude: Number(r["longitude"]), accuracyM: (r["accuracy_m"] as number | null) ?? null },
+        locationStatus: (r["location_status"] as string | null) ?? null }));
       const punches = raw.map((r) => ({ id: r.id, atAbs: r.atAbs, direction: r.direction, source: r.source }));
       const { paired, outcomes } = pairPunchesDetailed(punches);
       const dateOf = new Map<string, string>();
@@ -1010,7 +1031,7 @@ export class AttendanceService {
         const d = dayFor(date);
         d.punches.push({
           id: r.id, at: clock(r.atAbs), direction: r.direction, source: r.source, device: r.deviceId ? names.get(r.deviceId) ?? r.deviceId : null,
-          used: o2.role !== "merged", note: note(o2.role, o2.into),
+          used: o2.role !== "merged", note: note(o2.role, o2.into), location: r.location, locationStatus: r.locationStatus,
         });
         if (o2.role === "open_in" && !d.problems.includes("Missing time out")) d.problems.push("Missing time out");
         if (o2.role === "orphan_out" && !d.problems.includes("Missing time in")) d.problems.push("Missing time in");

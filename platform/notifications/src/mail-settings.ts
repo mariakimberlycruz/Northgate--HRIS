@@ -1,7 +1,7 @@
 import { createEmail, type EmailAdapter, type EmailMessage } from "@northgate/platform-adapters";
 import { newId, recordAudit, type Clock, type Db, type Tx } from "@northgate/platform-db";
 import { authorize, type Principal } from "@northgate/platform-identity";
-import { DomainError, forbidden } from "@northgate/validation";
+import { assertHostResolvesPublic, DomainError, forbidden } from "@northgate/validation";
 import { z } from "zod";
 
 // A company's own mail server (D188). The owner (tenant.manage) sets host, port, security, login and sender; the password is encrypted
@@ -130,6 +130,7 @@ export class MailSettingsService {
     if (!adapter) throw fail(409, "not_configured", "Save the mail server settings first.");
     let error: string | null = null;
     try {
+      await this.assertPublic(adapter.host);
       await adapter.adapter.send({ to: v.to, subject: "Northgate HRIS: test e-mail", text: "This is a test from Northgate HRIS. Your company's mail server settings work.", ...(adapter.fromName ? { fromName: adapter.fromName } : {}) });
     } catch (e) {
       // the server's answer, without anything that could be the password
@@ -149,17 +150,23 @@ export class MailSettingsService {
   async mailFor(tenantId: string): Promise<{ send(m: EmailMessage): Promise<void> } | null> {
     const a = await this.adapter(tenantId, false);
     if (!a) return null;
-    return { send: (m) => a.adapter.send({ ...m, ...(a.fromName ? { fromName: a.fromName } : {}) }) };
+    return { send: async (m) => { await this.assertPublic(a.host); return a.adapter.send({ ...m, ...(a.fromName ? { fromName: a.fromName } : {}) }); } };
   }
 
-  private async adapter(tenantId: string, evenIfOff: boolean): Promise<{ adapter: EmailAdapter; fromName: string | null } | null> {
+  /** The name is resolved at every send: a public-looking mail host can be made to point at an address inside the network. */
+  private async assertPublic(host: string): Promise<void> {
+    if (this.d.allowLocalHosts) return;
+    await assertHostResolvesPublic(host, "invalid_mail_host", "The mail server's name points at a private or local address.");
+  }
+
+  private async adapter(tenantId: string, evenIfOff: boolean): Promise<{ adapter: EmailAdapter; fromName: string | null; host: string } | null> {
     return this.d.db.withTenant(tenantId, async (tx) => {
       const [r] = await tx.query(`SELECT * FROM tenant_mail_settings WHERE deleted_at IS NULL LIMIT 1`);
       if (!r || (!r["enabled"] && !evenIfOff)) return null;
       // a stored setting is checked again before use, in case the deployment no longer allows local hosts
       checkMailHost(r["host"], r["port"], r["security"], this.d.allowLocalHosts ?? false);
       const hit = this.cache.get(tenantId);
-      if (hit && hit.version === r["version"]) return { adapter: hit.adapter, fromName: r["from_name"] ?? null };
+      if (hit && hit.version === r["version"]) return { adapter: hit.adapter, fromName: r["from_name"] ?? null, host: r["host"] as string };
       let pass: string | undefined;
       if (r["password_enc"]) {
         if (!this.d.cipher) throw new Error("This service cannot read the company's mail password.");
@@ -169,7 +176,7 @@ export class MailSettingsService {
       const o = { host: r["host"] as string, port: r["port"] as number, security: r["security"] as "ssl" | "starttls" | "none", ...(r["username"] ? { user: r["username"] as string } : {}), ...(pass !== undefined ? { pass } : {}), from: r["from_address"] as string };
       const adapter = this.d.makeAdapter ? this.d.makeAdapter(o) : createEmail("smtp", { from: o.from, smtp: o });
       this.cache.set(tenantId, { version: r["version"], adapter });
-      return { adapter, fromName: r["from_name"] ?? null };
+      return { adapter, fromName: r["from_name"] ?? null, host: r["host"] as string };
     });
   }
 

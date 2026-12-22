@@ -38,3 +38,15 @@ describe("constants", () => {
     expect(Object.keys(SCOPES).sort()).toEqual(["attendance:read", "attendance:write", "employees:read", "employees:write", "leave:read"]);
   });
 });
+
+describe("resolved-address guard (SSRF)", () => {
+  it("treats private, loopback, link-local and mapped addresses as private", async () => {
+    const { isPrivateAddress } = await import("./service.js");
+    for (const a of ["10.1.2.3", "127.0.0.1", "169.254.169.254", "172.16.0.1", "192.168.1.1", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1"]) expect(isPrivateAddress(a), a).toBe(true);
+    for (const a of ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"]) expect(isPrivateAddress(a), a).toBe(false);
+  });
+  it("refuses a https target given as a private literal", async () => {
+    const { assertPublicResolution } = await import("./service.js");
+    await expect(assertPublicResolution("https://169.254.169.254/latest")).rejects.toThrow();
+  });
+});

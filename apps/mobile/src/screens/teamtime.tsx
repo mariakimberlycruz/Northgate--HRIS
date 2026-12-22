@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
-import { View } from "react-native";
+import { Linking, View } from "react-native";
 import type { Me } from "../lib/access";
 import { request } from "../lib/api";
 import { addDays, fmtDate, fmtTime, mins, qs, todayIso } from "../lib/format";
-import { teamDay, TEAM_STATE_LABEL, type TeamDay, type TeamPunch, type TeamState } from "../lib/ops";
+import { mapUrl, teamDay, TEAM_STATE_LABEL, type TeamDay, type TeamPunch, type TeamState } from "../lib/ops";
 import { Badge, Button, Card, Item, List, LoadState, RowWrap, T, useLoad, type Tone } from "../ui/kit";
 import { useDirectoryNames } from "../ui/shared";
 
@@ -70,6 +70,28 @@ export function TeamTimeCard({ me }: { me: Me }) {
                 }
                 lines={[day && day.punches.length > 1 ? day.punches.map((p) => `${p.direction} ${fmtTime(p.punchedAt)}`).join(" · ") : null]}
                 right={day ? <Badge text={TEAM_STATE_LABEL[day.state]} tone={TONE[day.state]} /> : undefined}
+                extra={
+                  day && day.punches.some((p) => p.location || p.locationStatus) ? (
+                    <RowWrap gap={6}>
+                      {day.punches.map((p) =>
+                        p.location ? (
+                          <Button
+                            key={p.id}
+                            small
+                            kind="ghost"
+                            icon="location-outline"
+                            label={`${p.direction === "in" ? "In" : "Out"} ${fmtTime(p.punchedAt)} · map`}
+                            onPress={() => void Linking.openURL(mapUrl(p.location!))}
+                          />
+                        ) : p.locationStatus ? (
+                          <T key={p.id} v="small">
+                            {`${p.direction === "in" ? "In" : "Out"} ${fmtTime(p.punchedAt)}: ${p.locationStatus === "denied" ? "location not allowed" : "location not available"}`}
+                          </T>
+                        ) : null,
+                      )}
+                    </RowWrap>
+                  ) : undefined
+                }
               />
             ))}
           </List>
