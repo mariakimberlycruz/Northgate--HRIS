@@ -28,6 +28,8 @@ export interface HttpOptions {
   rateCounter?: RateCounter;
   /** Where Idempotency-Key answers are kept (RB-19). Default: this process's memory. Production: Redis, shared by all replicas. */
   idempotencyStore?: IdempotencyStore;
+  /** RB-06: host names the API answers to; empty = any. */
+  allowedHosts?: string[];
 }
 
 /** Counts hits on a key within a window; returns the count after this hit. Shared by every API replica when backed by Redis. */
@@ -92,6 +94,23 @@ export const securityHeaders = (_req: Req, res: Res, next: Next): void => {
   res.setHeader("Cache-Control", "no-store");
   next();
 };
+
+/**
+ * RB-06 (trusted hosts): answers only requests addressed to our own host names, so a forged Host header cannot make the API build links
+ * or cache entries for someone else's domain. /health stays open for the platform's probes. An empty list switches the check off (dev).
+ */
+export function hostAllowList(hosts: string[]): (req: Req & { hostname?: string }, res: Res, next: Next) => void {
+  const allowed = new Set(hosts.map((h) => h.toLowerCase()));
+  return (req, res, next) => {
+    if (allowed.size === 0 || req.path === "/health") return next();
+    const host = (req.hostname ?? "").toLowerCase();
+    if (!allowed.has(host)) {
+      res.status(421).json({ code: "misdirected_request", message: "This server does not answer for that host name." });
+      return;
+    }
+    next();
+  };
+}
 
 const MB = 1024 * 1024;
 /** The only endpoints that take file or import-sized bodies. Everything else is small. */

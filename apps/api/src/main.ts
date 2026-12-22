@@ -45,7 +45,7 @@ async function bootstrap(): Promise<void> {
     warned = Date.now();
     console.warn(logLine({ level: "warn", role: "api", msg: "rate-limit store unreachable; counting per replica", err: e }));
   });
-  const app = await createApp(services, { authRateLimit: DEFAULT_AUTH_LIMITS, trustProxyHops: config.trustProxyHops, rateCounter, idempotencyStore: new RedisIdempotencyStore(redis) });
+  const app = await createApp(services, { authRateLimit: DEFAULT_AUTH_LIMITS, trustProxyHops: config.trustProxyHops, rateCounter, idempotencyStore: new RedisIdempotencyStore(redis), allowedHosts: config.allowedHosts });
   const port = Number(process.env["PORT"] ?? 3000);
   await app.listen(port, "0.0.0.0");
   console.log(JSON.stringify({ level: "info", role: "api", msg: "listening", port }));

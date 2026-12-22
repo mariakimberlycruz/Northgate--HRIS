@@ -37,6 +37,8 @@ export interface AppConfig {
   otelEndpoint: string | undefined;
   /** How many reverse proxies sit in front of the api (0 = none), so the client address and its rate limit are read correctly. */
   trustProxyHops: number;
+  /** RB-06: the host names this API answers to (ALLOWED_HOSTS, comma separated). Empty: any (development). */
+  allowedHosts: string[];
 }
 
 type Env = Record<string, string | undefined>;
@@ -84,6 +86,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     appBaseUrl: required("APP_BASE_URL"),
     otelEndpoint: env["OTEL_EXPORTER_OTLP_ENDPOINT"] || undefined,
     trustProxyHops: env["TRUST_PROXY_HOPS"] ? Number(env["TRUST_PROXY_HOPS"]) : 0,
+    allowedHosts: (env["ALLOWED_HOSTS"] ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean),
   };
   if (!Number.isInteger(cfg.trustProxyHops) || cfg.trustProxyHops < 0 || cfg.trustProxyHops > 5) errors.push("TRUST_PROXY_HOPS must be a whole number from 0 to 5");
 
@@ -115,6 +118,12 @@ export function loadConfig(env: Env = process.env): AppConfig {
     if (cfg.scanProvider === "none") errors.push(`SCAN_PROVIDER=none is ${why}; uploads must be virus-scanned`);
     if (!/^https:\/\//.test(cfg.appBaseUrl)) errors.push(`APP_BASE_URL must start with https:// in production`);
     for (const n of ["DEMO_ALLOWED", "MAIL_ALLOW_LOCAL_HOSTS", "WEBHOOK_ALLOW_LOCAL_TARGETS"]) if (env[n]) errors.push(`${n} is ${why}`);
+    // RB-06: answer only to our own host names; RB-31: every database connection is encrypted and the server certificate is checked
+    if (cfg.allowedHosts.length === 0) errors.push("ALLOWED_HOSTS is required in production (the API's own host names, comma separated)");
+    for (const n of ["DATABASE_URL", "DATABASE_PLATFORM_URL", "DATABASE_WORKER_URL", "DATABASE_ADMIN_URL"]) {
+      const v = env[n];
+      if (v && !/[?&]sslmode=(require|verify-ca|verify-full)\b/.test(v)) errors.push(`${n} must use TLS in production (add ?sslmode=verify-full)`);
+    }
   }
 
   if (errors.length > 0) {

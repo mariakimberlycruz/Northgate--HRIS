@@ -4,7 +4,7 @@ import { loadConfig } from "./config.js";
 
 const prod = {
   NODE_ENV: "production",
-  DATABASE_URL: "postgres://u:p@db:5432/db",
+  DATABASE_URL: "postgres://u:p@db:5432/db?sslmode=verify-full",
   REDIS_URL: "redis://redis:6379",
   STORAGE_PROVIDER: "azure",
   STORAGE_BUCKET: "docs",
@@ -19,6 +19,7 @@ const prod = {
   CLAMAV_HOST: "clamav",
   CLAMAV_PORT: "3310",
   APP_BASE_URL: "https://hris.example.com",
+  ALLOWED_HOSTS: "hris.example.com, api.hris.example.com",
 };
 
 describe("production mode (RB-01)", () => {
@@ -31,6 +32,12 @@ describe("production mode (RB-01)", () => {
   });
   it("a test deployment says so explicitly and is then allowed", () => {
     expect(() => loadConfig({ ...prod, KMS_PROVIDER: "local", SECRETS_PROVIDER: "env", DEMO_ALLOWED: "1", ALLOW_TEST_DEPLOYMENT: "true" })).not.toThrow();
+  });
+  it("RB-06 / RB-31: production needs ALLOWED_HOSTS and TLS on every database connection", () => {
+    expect(() => loadConfig({ ...prod, ALLOWED_HOSTS: "" })).toThrow(/ALLOWED_HOSTS is required/);
+    expect(() => loadConfig({ ...prod, DATABASE_URL: "postgres://u:p@db:5432/db" })).toThrow(/DATABASE_URL must use TLS/);
+    expect(() => loadConfig({ ...prod, DATABASE_PLATFORM_URL: "postgres://u:p@db:5432/db?sslmode=disable" })).toThrow(/DATABASE_PLATFORM_URL must use TLS/);
+    expect(loadConfig(prod).allowedHosts).toEqual(["hris.example.com", "api.hris.example.com"]);
   });
   it("outside production nothing changes", () => {
     expect(() => loadConfig({ ...prod, NODE_ENV: "development", KMS_PROVIDER: "local", SECRETS_PROVIDER: "env" })).not.toThrow();

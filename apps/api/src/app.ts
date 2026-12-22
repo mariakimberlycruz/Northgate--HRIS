@@ -16,7 +16,7 @@ import { AttendanceController } from "./controllers/attendance.controller.js";
 import { BiometricDevicesController, DeviceIngestController, IclockController, TimeClockController } from "./controllers/biometric.controller.js";
 import { LeaveController } from "./controllers/leave.controller.js";
 import { PayrollController } from "./controllers/payroll.controller.js";
-import { authRateLimiter, bodyLimits, rejectNulBytes, securityHeaders, type HttpOptions } from "./security.js";
+import { authRateLimiter, bodyLimits, hostAllowList, rejectNulBytes, securityHeaders, type HttpOptions } from "./security.js";
 import { IdempotencyInterceptor, MemoryIdempotencyStore } from "./idempotency.js";
 import { PayrollOutputsController } from "./controllers/payroll-outputs.controller.js";
 import { ReportingController } from "./controllers/reporting.controller.js";
@@ -98,6 +98,7 @@ export async function createApp(services: Services, http: HttpOptions = {}): Pro
   app.disable("x-powered-by");
   app.set("trust proxy", http.trustProxyHops ?? 0);
   app.use(securityHeaders);
+  app.use(hostAllowList(http.allowedHosts ?? []));
   app.use(bodyLimits);
   if (http.authRateLimit) app.use(authRateLimiter(http.authRateLimit, services.clock, http.rateCounter));
   // JSON bodies carry CSV imports and base64 documents (10 MB of file is about 14 MB of text); bodyLimits keeps the big ones to a few routes
