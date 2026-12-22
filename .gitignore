@@ -23,6 +23,8 @@ Thumbs.db
 *.tfvars.json
 .env.local
 secrets/
+# RB-01/RB-12 (2026-12-22): this folder is the SecretsAdapter CODE, not secrets; ignoring it broke every clean build (CI included).
+!platform/adapters/src/secrets/
 # Build info and caches
 *.tsbuildinfo
 .vitest-cache/
