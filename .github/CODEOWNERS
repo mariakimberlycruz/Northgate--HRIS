@@ -1,0 +1,14 @@
+# RB-12 step 4: security-sensitive paths need the security reviewer's approval.
+# REPLACE @OWNER-GITHUB-HANDLE with the reviewer's GitHub user or team when the repo is pushed to GitHub,
+# then turn on "Require review from Code Owners" in the main branch ruleset.
+/platform/identity/        @OWNER-GITHUB-HANDLE
+/platform/tenant/          @OWNER-GITHUB-HANDLE
+/platform/audit/           @OWNER-GITHUB-HANDLE
+/platform/adapters/        @OWNER-GITHUB-HANDLE
+/platform/db/migrations/   @OWNER-GITHUB-HANDLE
+/apps/api/src/security.ts  @OWNER-GITHUB-HANDLE
+/apps/api/src/app.ts       @OWNER-GITHUB-HANDLE
+/apps/web/csp.ts           @OWNER-GITHUB-HANDLE
+/infra/                    @OWNER-GITHUB-HANDLE
+/.github/                  @OWNER-GITHUB-HANDLE
+/.gitleaks.toml            @OWNER-GITHUB-HANDLE
