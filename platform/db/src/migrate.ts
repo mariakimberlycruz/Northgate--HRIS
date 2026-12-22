@@ -49,6 +49,12 @@ export async function ensureLoginRoles(
     await client.query(`ALTER ROLE northgate_app LOGIN PASSWORD ${client.escapeLiteral(passwords.appPassword)}`);
     await client.query(`ALTER ROLE northgate_platform LOGIN PASSWORD ${client.escapeLiteral(passwords.platformPassword)}`);
     await client.query(`ALTER ROLE northgate_worker LOGIN PASSWORD ${client.escapeLiteral(passwords.workerPassword)}`);
+    // RB-37 step 6: a runaway query or a transaction left open cannot hold the database. Request-time roles get 60 s; the worker, which
+    // runs payroll and report jobs, gets 10 minutes. Idle-in-transaction sessions are closed after 5 minutes for all three.
+    for (const [role, timeout] of [["northgate_app", "60s"], ["northgate_platform", "60s"], ["northgate_worker", "10min"]] as const) {
+      await client.query(`ALTER ROLE ${role} SET statement_timeout = '${timeout}'`);
+      await client.query(`ALTER ROLE ${role} SET idle_in_transaction_session_timeout = '5min'`);
+    }
   } finally {
     await client.end();
   }
