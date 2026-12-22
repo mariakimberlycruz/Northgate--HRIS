@@ -1,10 +1,11 @@
 terraform {
-  required_version = ">= 1.6.0"
+  # 1.11+ for write-only arguments: the database admin password never lands in the state file (RB-01, RB-26)
+  required_version = ">= 1.11.0"
 
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = "~> 4.0"
+      version = "~> 4.81"
     }
   }
 
