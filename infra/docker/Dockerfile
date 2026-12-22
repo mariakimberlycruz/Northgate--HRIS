@@ -21,4 +21,7 @@ USER node
 ENV ROLE=api
 ENV COUNTRY_PACK_DIR=/srv/country-packs
 EXPOSE 3000
+# RB-26: the api role answers /health; the worker and scheduler have no HTTP port, so they report healthy while the process runs
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD [ "$ROLE" != "api" ] || node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 ENTRYPOINT ["/entrypoint.sh"]

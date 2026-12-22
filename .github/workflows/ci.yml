@@ -46,6 +46,14 @@ jobs:
       - name: Each role starts and rejects a bad ROLE
         run: |
           ! docker run --rm -e ROLE=nope northgate-hris:ci
+      # RB-26 / RB-28: scan the built image (OS packages and node modules) and the Dockerfile; fail on fixable HIGH/CRITICAL
+      - name: Trivy 0.77.0 (checksum-verified binary)
+        run: |
+          curl -sSL -o tv.tgz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  tv.tgz" | sha256sum -c -
+          tar -xzf tv.tgz trivy
+          ./trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed northgate-hris:ci
+          ./trivy config --exit-code 1 --severity HIGH,CRITICAL infra/docker
 
   terraform:
     runs-on: ubuntu-latest
